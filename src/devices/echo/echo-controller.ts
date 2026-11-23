@@ -17,6 +17,7 @@
 import { EchoState, createEchoState } from "./types/echo-state";
 import { EchoEvent } from "./types/echo-event";
 import { ControlID } from "../../control/types";
+import { DIVISIONS } from "../../core/divisions";
 import {
   Plugin,
   PluginDescriptor,
@@ -24,6 +25,8 @@ import {
   AudioEffect,
   Learnable,
   HasPresets,
+  ClockObserver,
+  TransportAnchor,
   LearnableParam,
   PresetEntry,
 } from "../../core/types";
@@ -41,6 +44,8 @@ const timeSeconds = (raw: number) => 0.01 * Math.pow(100, raw / 127); // 10 ms..
 const feedbackGain = (raw: number) => 0.9 * (raw / 127); // 0..0.9, never self-oscillates
 const toneHz = (raw: number) => 500 * Math.pow(24, raw / 127); // 500 Hz..12 kHz, log
 
+const MAX_DELAY_S = 2;
+
 /**
  * The minimal send/return delay — the first kind:"effect" device. 100% wet
  * by design: the dry signal stays on the sending channels, the mixer's send
@@ -49,8 +54,12 @@ const toneHz = (raw: number) => 500 * Math.pow(24, raw / 127); // 500 Hz..12 kHz
  *
  *   input → delay → tone(lowpass) → output
  *                      └→ feedback → delay   (repeats darken each pass)
+ *
+ * SYNC hands the delay time to the master clock (ClockObserver): the time is
+ * DIV beats at the master tempo and re-glides on every tempo change — TIME
+ * is inert while it is on, from the knob and from MIDI-learn/automation alike.
  */
-export class EchoController extends EventTarget implements Plugin, AudioProducer, AudioEffect, Learnable, HasPresets {
+export class EchoController extends EventTarget implements Plugin, AudioProducer, AudioEffect, Learnable, HasPresets, ClockObserver {
   readonly descriptor: PluginDescriptor = {
     id: "echo",
     name: "ECHO",
@@ -67,6 +76,7 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
   private readonly output: GainNode;
   private readonly audioContext: AudioContext;
   private state: EchoState;
+  private bpm = 120;
   private controlHandlers = new Map<ControlID, ControlHandler>();
 
   constructor(audioContext: AudioContext) {
@@ -75,7 +85,7 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
     this.state = createEchoState();
 
     this.input = new GainNode(audioContext, { gain: 1 });
-    this.delay = new DelayNode(audioContext, { maxDelayTime: 2 });
+    this.delay = new DelayNode(audioContext, { maxDelayTime: MAX_DELAY_S });
     // Lowpass Q is in dB (Web Audio): -3.01 dB == Butterworth, the steepest
     // MONOTONE response. Anything peakier multiplies into the loop — at
     // Q "0" (== linear 1, +1.25 dB peak) the loop gain hit 0.9 × 1.15 > 1
@@ -104,6 +114,32 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
 
   init() {
     this.syncParams(true);
+  }
+
+  /** ClockObserver — fires on observe, start, stop and every tempo change. */
+  onClock(anchor: TransportAnchor, _playing: boolean): void {
+    if (anchor.bpm === this.bpm) return;
+    this.bpm = anchor.bpm;
+    if (this.synced) this.retime();
+  }
+
+  private get synced(): boolean {
+    return this.state.delay.sync.value >= 64;
+  }
+
+  /** Free: the TIME knob. Synced: DIV beats at the master tempo, halved
+   * until it fits the delay line so a long division stays on the grid. */
+  private delaySeconds(): number {
+    const d = this.state.delay;
+    if (!this.synced) return timeSeconds(d.time.value);
+    const beats = DIVISIONS[Math.round(d.div.value)]?.beats ?? 0.75;
+    let seconds = (beats * 60) / this.bpm;
+    while (seconds > MAX_DELAY_S) seconds /= 2;
+    return seconds;
+  }
+
+  private retime() {
+    this.delay.delayTime.setTargetAtTime(this.delaySeconds(), this.audioContext.currentTime, TIME_RAMP_TC);
   }
 
   connectAudio(destination: AudioNode): void {
@@ -174,7 +210,19 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
 
   setTime(value: number) {
     this.state.delay.time.value = value;
-    this.delay.delayTime.setTargetAtTime(timeSeconds(value), this.audioContext.currentTime, TIME_RAMP_TC);
+    this.retime();
+    this.dispatch(EchoEvent.DELAY, { ...this.state.delay });
+  }
+
+  setSync(value: number) {
+    this.state.delay.sync.value = value >= 64 ? 127 : 0;
+    this.retime();
+    this.dispatch(EchoEvent.DELAY, { ...this.state.delay });
+  }
+
+  setDiv(value: number) {
+    this.state.delay.div.value = Math.max(0, Math.min(DIVISIONS.length - 1, Math.round(value)));
+    this.retime();
     this.dispatch(EchoEvent.DELAY, { ...this.state.delay });
   }
 
@@ -199,12 +247,12 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
     const now = this.audioContext.currentTime;
     const d = this.state.delay;
     if (snap) {
-      this.delay.delayTime.value = timeSeconds(d.time.value);
+      this.delay.delayTime.value = this.delaySeconds();
       this.feedback.gain.value = feedbackGain(d.feedback.value);
       this.tone.frequency.value = toneHz(d.tone.value);
       return;
     }
-    this.delay.delayTime.setTargetAtTime(timeSeconds(d.time.value), now, TIME_RAMP_TC);
+    this.delay.delayTime.setTargetAtTime(this.delaySeconds(), now, TIME_RAMP_TC);
     this.feedback.gain.setTargetAtTime(feedbackGain(d.feedback.value), now, RAMP_TC);
     this.tone.frequency.setTargetAtTime(toneHz(d.tone.value), now, RAMP_TC);
   }
@@ -213,7 +261,9 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
     const reg = (id: ControlID, update: (v: number) => void) => {
       this.controlHandlers.set(id, update);
     };
-    reg(ControlID.ECHO_TIME, (v) => this.setTime(v));
+    // The gate sits where every external writer converges: under SYNC the
+    // master clock owns the time, so learn/automation writes are inert.
+    reg(ControlID.ECHO_TIME, (v) => { if (!this.synced) this.setTime(v); });
     reg(ControlID.ECHO_FEEDBACK, (v) => this.setFeedback(v));
     reg(ControlID.ECHO_TONE, (v) => this.setTone(v));
   }

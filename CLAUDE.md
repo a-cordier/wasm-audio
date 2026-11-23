@@ -128,7 +128,9 @@ pads the unused capacity with prepared strips (16 cap). Per-channel chain:
 (`fader-law.ts`: +6 dB top, unity at 3/4 throw, −∞ at 0) while STATE stays
 linear amplitude. **Effect loops**: one send bus per mounted `kind:"effect"`
 device (`getInputNode()` in — the `AudioEffect` contract; output returns on
-the device's own ⏎ channel). The suite: ECHO (native delay), DRIVE (native
+the device's own ⏎ channel). The suite: ECHO (native delay; SYNC + DIV put
+its time on the master clock through ClockObserver — the native-node
+reference for a tempo-following effect), DRIVE (native
 saturation), CHORUS (native doubling), VERB (worklet FDN reverb).
 **Separate outs** (`HasAuxOutputs` in `core/types.ts`, optional): a
 multi-voice device routes individual voices onto their own strips — the
@@ -244,7 +246,8 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   local transport & BPM under SYNC, bus strips' pan/M/S, send knobs on
   return strips, MOTION's RATE/RUN↔DIV under SYNC and its step lane
   outside the STEP shape, every instrument LFO's RATE under its own SYNC
-  (DIV ghosts when free; monolog's KEY phase-reset ghosts under SYNC).
+  (DIV ghosts when free; monolog's KEY phase-reset ghosts under SYNC),
+  ECHO's TIME under its SYNC.
 - **No explainer copy in panels**: if a device panel or strip needs a caption
   to explain routing or behavior, the UX is wrong — fix the affordance
   (label, placement, ghosting, accent link) instead. `title=` tooltips on

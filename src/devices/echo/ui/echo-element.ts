@@ -16,17 +16,21 @@
 
 import { LitElement, html, css } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { EchoController } from "../echo-controller";
 import { EchoState } from "../types/echo-state";
 import { EchoEvent } from "../types/echo-event";
+import { DIVISIONS, stepDivision } from "../../../core/divisions";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import "../../../components/common/lcd/lcd-element";
 
 /**
- * The echo panel: one zone, three MIDI-learnable knobs. 100% wet by design —
+ * The echo panel: one zone — SYNC + DIV (the delay time on the master clock)
+ * over three MIDI-learnable knobs. 100% wet by design —
  * the mix lives on the mixer strips (per-channel SEND = amount, this
  * device's own strip = return level).
  */
@@ -68,12 +72,37 @@ export class EchoElement extends LitElement {
 
   render() {
     if (!this.delay) return html``;
+    const synced = this.delay.sync.value >= 64;
+    const stepDiv = (delta: number) => {
+      this.controller.setDiv(stepDivision(this.delay!.div.value, delta));
+      this.notifyChanged();
+    };
     return html`
       <div class="effect">
         <div class="zone">
           <label class="zone-label">DELAY</label>
+          <div class="sync-row">
+            <button
+              class=${classMap({ "sync-btn": true, active: synced })}
+              title="follow the master clock"
+              @click=${() => { this.controller.setSync(synced ? 0 : 127); this.notifyChanged(); }}
+            >SYNC</button>
+            <div class="stepper" title=${synced ? "Delay time — follows the master tempo" : "Free time — SYNC hands the delay to the master clock"}>
+              <label class="ctrl-label">DIV</label>
+              <button class="inc-btn" ?disabled=${!synced} @click=${() => stepDiv(-1)}>-</button>
+              <lcd-element .text=${DIVISIONS[this.delay.div.value]?.label ?? "?"}></lcd-element>
+              <button class="inc-btn" ?disabled=${!synced} @click=${() => stepDiv(1)}>+</button>
+            </div>
+          </div>
           <div class="knobs">
-            ${this.knob("TIME", ControlID.ECHO_TIME, this.delay.time.value, (v) => this.controller.setTime(v))}
+            ${this.knob(
+              "TIME",
+              ControlID.ECHO_TIME,
+              this.delay.time.value,
+              (v) => this.controller.setTime(v),
+              synced,
+              "Free delay time — the master clock sets it while SYNC is on"
+            )}
             ${this.knob("FDBK", ControlID.ECHO_FEEDBACK, this.delay.feedback.value, (v) => this.controller.setFeedback(v))}
             ${this.knob("TONE", ControlID.ECHO_TONE, this.delay.tone.value, (v) => this.controller.setTone(v))}
           </div>
@@ -82,7 +111,14 @@ export class EchoElement extends LitElement {
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, onChange: (v: number) => void) {
+  private knob(
+    label: string,
+    controlID: ControlID,
+    value: number,
+    onChange: (v: number) => void,
+    disabled = false,
+    title = ""
+  ) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
         <knob-element
@@ -90,6 +126,8 @@ export class EchoElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          ?disabled=${disabled}
+          title=${title}
           @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}
         ></knob-element>
       </control-learn-wrapper>
@@ -131,6 +169,60 @@ export class EchoElement extends LitElement {
       letter-spacing: 0.08em;
       color: var(--light-secondary);
     }
+
+    .sync-row {
+      display: flex;
+      align-items: center;
+      gap: 0.6em;
+      --control-label-font-size: 0.62em;
+    }
+
+    .sync-btn {
+      padding: 0.35em 0.8em;
+      border: 1px solid var(--light-secondary);
+      border-radius: 3px;
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      font-size: 0.62em;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background var(--ui-transition-time);
+    }
+    .sync-btn:hover { background: var(--medium); }
+    .sync-btn.active {
+      background: var(--echo-accent, #d97f43);
+      border-color: var(--echo-accent, #d97f43);
+      color: var(--darker);
+    }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 0.3em;
+      --lcd-screen-width: 2.6em;
+    }
+    .ctrl-label {
+      font-size: var(--control-label-font-size);
+      color: var(--light-secondary);
+      margin-right: 0.2em;
+    }
+    .inc-btn {
+      width: 20px;
+      height: 20px;
+      border: 1px solid var(--light-secondary);
+      border-radius: 3px;
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      font-size: 0.8em;
+      cursor: pointer;
+    }
+    .inc-btn:hover { background: var(--medium); }
+    /* Conditional relevance: DIV ghosts while the delay runs free. */
+    .inc-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    .inc-btn:disabled:hover { background: var(--dark-secondary); }
 
     .knobs {
       display: flex;

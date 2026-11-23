@@ -22,11 +22,18 @@ interface Field {
 }
 
 export interface EchoState {
-  delay: { time: Field; feedback: Field; tone: Field };
+  // sync (0|127) hands TIME to the master clock; div indexes DIVISIONS.
+  delay: { time: Field; feedback: Field; tone: Field; sync: Field; div: Field };
 }
 
 const DEFAULTS: EchoState = {
-  delay: { time: { value: 74 }, feedback: { value: 45 }, tone: { value: 90 } },
+  delay: {
+    time: { value: 74 },
+    feedback: { value: 45 },
+    tone: { value: 90 },
+    sync: { value: 0 },
+    div: { value: 11 }, // 3/16 — the dotted eighth
+  },
 };
 
 function mergeSection<T extends Record<string, Field>>(

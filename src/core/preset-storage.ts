@@ -27,6 +27,7 @@
 
 import { RackSession, RACK_VERSION, sanitizeRackSession } from "./rack-storage";
 import { SIDE_DOOR_SESSION } from "./factory-presets/side-door";
+import { COLD_FRONT_SESSION } from "./factory-presets/cold-front";
 
 export const INIT_PRESET_ID = "init";
 export const INIT_PRESET_NAME = "INIT";
@@ -40,6 +41,7 @@ export interface AppPreset {
 
 const FACTORY_SOURCES: Array<{ id: string; name: string; session: unknown }> = [
   { id: "factory-side-door", name: "SIDE DOOR", session: SIDE_DOOR_SESSION },
+  { id: "factory-cold-front", name: "COLD FRONT", session: COLD_FRONT_SESSION },
 ];
 
 let factoryCache: AppPreset[] | null = null;
