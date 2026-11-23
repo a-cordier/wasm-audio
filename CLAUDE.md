@@ -108,7 +108,17 @@ as "<NAME> WIP" — and never switches the working copy.
 turns one into a factory source file. Dirty = the
 canonical preset-shaped JSON differs from the baseline taken once the
 rack has rendered after an open/save (slot elements push config on
-render). `openPreset` is a deliberate switch: queued (latest wins),
+render). **Automation never dirties and never bakes**: modules write
+through `ParamDirectory.automate(owner, slot, controlId, raw)`, which keeps
+a HOLD per automated address — its state leaves (learnt by diffing the
+target's state around a write) and their REST value, what the param held
+before the module took it — and `snapshot()` stores
+`restState(slotId, getState())`, so the dirty check, the session, saved
+presets and exports all read the rest value while engine and panel follow
+the sweep. A module `park()`s when it stops writing (hold kept; a value
+that moved while parked is a real edit and becomes the new rest) and
+`release()`s on retarget/eject (the param is an ordinary setting again,
+wherever the motion left it). `openPreset` is a deliberate switch: queued (latest wins),
 transport stopped, board blacked out (`MixerEngine.setBlackout` — a stage
 after the master meter, never state), `teardownRack` (modules first) via
 `unmountSlot(…, {silent})`, `restoreSession(session, fromPreset)`,
@@ -163,7 +173,9 @@ reads level pre-monitor).
 shell registers every Learnable plugin on mount (and unregisters first
 thing on eject, before teardown), and automation dispatches straight to
 `plugin.handleControlChange(ControlID, raw)` — the same addresses
-MIDI-learn uses, so the target's engine AND panel knob follow. Dispatch
+MIDI-learn uses, so the target's engine AND panel knob follow. Modules
+never call it directly: they go through `directory.automate()` (rest-value
+holds — see App presets). Dispatch
 deliberately bypasses the BindingManager event bus: a control-rate tick
 stream must not fan out through slot listeners or trigger session saves.
 Modules are not Learnable themselves (no self-modulation feedback). MOTION

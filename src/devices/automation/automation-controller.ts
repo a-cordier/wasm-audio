@@ -113,6 +113,7 @@ export class AutomationController extends EventTarget implements Plugin, Transpo
   }
 
   dispose(): void {
+    getParamDirectory().release(this);
     this.node?.port.postMessage({ type: "__dispose" });
     this.node?.disconnect();
     this.pull?.disconnect();
@@ -127,7 +128,10 @@ export class AutomationController extends EventTarget implements Plugin, Transpo
   }
 
   setState(newState: unknown) {
+    const from = this.state.target;
     this.state = createAutomationState(newState as Partial<AutomationState>);
+    const to = this.state.target;
+    if (to.slotId !== from.slotId || to.controlId !== from.controlId) getParamDirectory().release(this);
     this.lastSentRaw = -1;
     this.updateClockGate();
     this.dispatch(AutomationEvent.SIGNAL, { ...this.state.signal });
@@ -166,6 +170,7 @@ export class AutomationController extends EventTarget implements Plugin, Transpo
   private updateClockGate() {
     const on = this.isRunning();
     if (on && !this.clockGateOn) this.resetMotion();
+    if (!on && this.clockGateOn) getParamDirectory().park(this);
     this.clockGateOn = on;
     this.node?.port.postMessage({ type: "__run", on });
   }
@@ -235,9 +240,9 @@ export class AutomationController extends EventTarget implements Plugin, Transpo
 
     if (raw !== this.lastSentRaw) {
       this.lastSentRaw = raw;
-      getParamDirectory()
-        .resolve(this.state.target.slotId)
-        ?.plugin.handleControlChange(this.state.target.controlId, raw);
+      // Through the directory, not straight into the plugin: it keeps the
+      // target's rest value so the sweep never reads as an edit.
+      getParamDirectory().automate(this, this.state.target.slotId, this.state.target.controlId, raw);
     }
   }
 
@@ -299,6 +304,7 @@ export class AutomationController extends EventTarget implements Plugin, Transpo
   }
 
   setTarget(slotId: string | null, controlId: number) {
+    getParamDirectory().release(this);
     this.state.target = { slotId, controlId };
     this.lastSentRaw = -1;
     this.targetSetAt = performance.now();

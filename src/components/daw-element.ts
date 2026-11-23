@@ -726,7 +726,9 @@ export class Daw extends LitElement {
           collapsed: slot.collapsed === true,
           sync: slot.sync === true,
           row: rowIndex,
-          state: plugin ? plugin.getState() : undefined,
+          // Rest values: an automated param reads what it held before the
+          // module took it, never the mid-sweep value.
+          state: plugin ? getParamDirectory().restState(slot.id, plugin.getState()) : undefined,
         });
       }
     });

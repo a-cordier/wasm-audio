@@ -23,7 +23,9 @@ import { Plugin, Learnable, LearnableParam, isLearnable } from "../core/types";
  * automation modules enumerate targets here and dispatch straight into
  * `plugin.handleControlChange`, which moves the engine AND the panel — no
  * learn ceremony, no event fan-out, and the session-save hook stays out of
- * the per-tick path (automation wiggle is not user intent).
+ * the per-tick path (automation wiggle is not user intent). Modules write
+ * through `automate()`, which also keeps the HOLDS: the rest value of every
+ * automated address, so snapshots never see the wiggle either.
  */
 export interface AutomationTargetEntry {
   slotId: string;
@@ -33,9 +35,75 @@ export interface AutomationTargetEntry {
   plugin: Plugin & Learnable;
 }
 
+/** One state leaf an automated address writes, and what it held at rest. */
+interface HeldLeaf {
+  path: (string | number)[];
+  rest: unknown;
+}
+
+/**
+ * An address under automation. Automation moves the target's engine, panel
+ * AND stored state, but the swept value is motion, not a setting: the hold
+ * remembers what the address held before the automation took it (its REST
+ * value), and `restState` reports that to snapshots — so a running module
+ * never dirties a preset, and a save never bakes a mid-sweep value.
+ */
+interface AutomationHold {
+  slotId: string;
+  controlId: number;
+  /** Modules addressing this param / the ones currently writing it. */
+  owners: Set<object>;
+  driving: Set<object>;
+  /** Where the address lives in the target's state — learnt by diffing the
+   * state around a write (null until a write actually moves something). */
+  leaves: HeldLeaf[] | null;
+  writes: number;
+  /** Leaf values as the automation left them when it last stopped: a
+   * different value later means someone else set the param — a real edit. */
+  parked: unknown[] | null;
+}
+
+const clone = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+/** Leaf paths where two JSON values differ (a shape change is one leaf). */
+function diffLeaves(before: unknown, after: unknown, path: (string | number)[], out: HeldLeaf[]) {
+  if (isObject(before) && isObject(after) && Array.isArray(before) === Array.isArray(after)) {
+    const keys = Object.keys(before);
+    if (keys.length === Object.keys(after).length && keys.every((k) => k in after)) {
+      for (const k of keys) diffLeaves(before[k], after[k], [...path, k], out);
+      return;
+    }
+  }
+  if (!same(before, after)) out.push({ path, rest: before });
+}
+
+function readPath(root: unknown, path: (string | number)[]): unknown {
+  let node = root;
+  for (const key of path) {
+    if (!isObject(node)) return undefined;
+    node = node[key as string];
+  }
+  return node;
+}
+
+function writePath(root: unknown, path: (string | number)[], value: unknown) {
+  let node = root;
+  for (let i = 0; i < path.length - 1; i++) {
+    if (!isObject(node)) return;
+    node = node[path[i] as string];
+  }
+  const last = path[path.length - 1];
+  if (isObject(node) && (last as string) in node) node[last as string] = value;
+}
+
 export class ParamDirectory extends EventTarget {
   /** Insertion order is mount order — the steppers walk it as-is. */
   private entries = new Map<string, AutomationTargetEntry>();
+  /** Keyed `slotId:controlId`; each module holds at most one address. */
+  private holds = new Map<string, AutomationHold>();
+  private holdOf = new Map<object, AutomationHold>();
 
   /** No-op for non-learnable plugins: the shell registers every mount. */
   register(slotId: string, name: string, plugin: Plugin): void {
@@ -45,6 +113,11 @@ export class ParamDirectory extends EventTarget {
   }
 
   unregister(slotId: string): void {
+    for (const [key, hold] of this.holds) {
+      if (hold.slotId !== slotId) continue;
+      this.holds.delete(key);
+      for (const owner of hold.owners) this.holdOf.delete(owner);
+    }
     if (this.entries.delete(slotId)) this.notify();
   }
 
@@ -56,6 +129,103 @@ export class ParamDirectory extends EventTarget {
   resolve(slotId: string | null): AutomationTargetEntry | null {
     if (!slotId) return null;
     return this.entries.get(slotId) ?? null;
+  }
+
+  // --- Automation writes (the only path a module dispatches through) ---
+
+  /**
+   * Write an automation value: `plugin.handleControlChange`, plus the hold
+   * bookkeeping. `owner` is the writing module (any stable object). The
+   * per-tick cost is a map lookup — the state is only read to learn the
+   * address's leaves (first writes, backing off while nothing moves) and
+   * when a parked hold resumes.
+   */
+  automate(owner: object, slotId: string | null, controlId: number, raw: number): void {
+    const entry = this.resolve(slotId);
+    if (!entry) return;
+    const key = `${entry.slotId}:${controlId}`;
+    let hold = this.holdOf.get(owner);
+    if (hold && hold !== this.holds.get(key)) {
+      this.release(owner);
+      hold = undefined;
+    }
+    if (!hold) {
+      hold = this.holds.get(key) ?? {
+        slotId: entry.slotId,
+        controlId,
+        owners: new Set(),
+        driving: new Set(),
+        leaves: null,
+        writes: 0,
+        parked: null,
+      };
+      this.holds.set(key, hold);
+      hold.owners.add(owner);
+      this.holdOf.set(owner, hold);
+    }
+    // Resuming: an edit made while parked is the new rest value.
+    if (hold.parked) this.reconcile(hold, entry.plugin.getState());
+    hold.parked = null;
+    hold.driving.add(owner);
+
+    hold.writes++;
+    const learn = !hold.leaves && (hold.writes & (hold.writes - 1)) === 0;
+    if (!learn) {
+      entry.plugin.handleControlChange(controlId, raw);
+      return;
+    }
+    const before = clone(entry.plugin.getState());
+    entry.plugin.handleControlChange(controlId, raw);
+    const leaves: HeldLeaf[] = [];
+    diffLeaves(before, clone(entry.plugin.getState()), [], leaves);
+    if (leaves.length) hold.leaves = leaves;
+  }
+
+  /** The module stopped writing (run off, master stopped) but still
+   * addresses the param: the hold stays, and remembers where it left it. */
+  park(owner: object): void {
+    const hold = this.holdOf.get(owner);
+    if (!hold || !hold.driving.delete(owner) || hold.driving.size > 0) return;
+    const state = this.entries.get(hold.slotId)?.plugin.getState();
+    hold.parked = hold.leaves ? hold.leaves.map((leaf) => clone(readPath(state, leaf.path))) : null;
+  }
+
+  /** The module let go of its address (retarget, eject): the param is an
+   * ordinary setting again, wherever the motion left it. */
+  release(owner: object): void {
+    const hold = this.holdOf.get(owner);
+    if (!hold) return;
+    this.holdOf.delete(owner);
+    hold.owners.delete(owner);
+    hold.driving.delete(owner);
+    if (hold.owners.size === 0) this.holds.delete(`${hold.slotId}:${hold.controlId}`);
+  }
+
+  /**
+   * A device's state as it is at REST: every held address reads its
+   * pre-automation value. What snapshots (dirty check, session, presets,
+   * export) must store instead of `plugin.getState()`. Untouched states
+   * pass through by reference.
+   */
+  restState<T>(slotId: string, state: T): T {
+    let out: T | null = null;
+    for (const hold of this.holds.values()) {
+      if (hold.slotId !== slotId || !hold.leaves) continue;
+      out ??= clone(state);
+      if (hold.parked) this.reconcile(hold, out);
+      for (const leaf of hold.leaves) writePath(out, leaf.path, clone(leaf.rest));
+    }
+    return out ?? state;
+  }
+
+  /** Parked and the value moved since → someone else set it (panel knob,
+   * MIDI-learn, a device preset): adopt it as the rest value. */
+  private reconcile(hold: AutomationHold, state: unknown) {
+    if (!hold.leaves || !hold.parked) return;
+    const now = hold.leaves.map((leaf) => clone(readPath(state, leaf.path)));
+    if (now.every((value, i) => same(value, hold.parked![i]))) return;
+    hold.leaves.forEach((leaf, i) => (leaf.rest = now[i]));
+    hold.parked = now;
   }
 
   private notify() {
