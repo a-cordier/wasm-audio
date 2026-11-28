@@ -17,6 +17,7 @@ const workletFiles: Record<string, string> = {
   "automation-processor.js": "src/devices/automation",
   "song-processor.js": "src/devices/song",
   "verb-processor.js": "src/devices/verb",
+  "tape-processor.js": "src/devices/tape",
 };
 
 const BASE = "/wasm-audio/";

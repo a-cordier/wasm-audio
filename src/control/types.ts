@@ -149,6 +149,15 @@ export enum ControlID {
   RUD_BPM,
   RUD_SWING,
   RUD_GATE,
+
+  // TAPE (effect) — appended
+  TAPE_WOW,
+  TAPE_FLUTTER,
+  TAPE_RATE,
+  TAPE_CRUSH,
+  TAPE_SAT,
+  TAPE_AGE,
+  TAPE_HISS,
 }
 
 export interface ControlSignal {

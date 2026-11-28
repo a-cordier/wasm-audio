@@ -1,0 +1,180 @@
+# Niun Niggung study — the sound we're chasing (2026-11)
+
+Reference study for ROADMAP **Phase 5 — the Niun Niggung pass**. Mouse on
+Mars' *Niun Niggung* (1999) is the target aesthetic: woozy, granular, lo-fi,
+organic, unstable — the opposite pole of the rack's clean analog-modeled
+precision. This ledger records what was measured on the record, what the rack
+already covers, what's missing, and a design sketch per roadmap item. Sketches
+are **starting points, not specs** — the real spec is each item's just-in-time
+plan, per the ROADMAP process.
+
+## Method
+
+Measured from the CD-rip WAVs (13 tracks, 44.1 kHz/16-bit stereo) with ffmpeg
+only, so it's reproducible anywhere:
+
+- Loudness/dynamics: `astats` (peak/RMS) + `ebur128` (integrated LUFS, LRA),
+  full tracks.
+- Spectrum: `aspectralstats` (centroid/flatness/rolloff averaged over a
+  mid-track 60 s segment) and band RMS via `highpass`+`lowpass`+`astats` in
+  six bands (20–60, 60–150, 150–500, 500–2k, 2k–6k, 6k–16k Hz).
+- Stereo: `aphasemeter` phase correlation averaged over the same segment.
+
+## The fingerprint
+
+### Loudness & dynamics (full tracks)
+
+| # | Track | Integrated | LRA | Peak | RMS |
+|---|---|---|---|---|---|
+| 01 | Download Sofist | −13.5 LUFS | 14.0 LU | −0.09 dB | −16.9 dB |
+| 02 | Yippie | −12.1 | 8.4 | −1.27 | −14.0 |
+| 03 | Mykologics | −12.4 | 6.4 | −0.08 | −13.9 |
+| 04 | Gogonal | −11.7 | 6.6 | −0.08 | −13.2 |
+| 05 | Diskdusk | −10.1 | 8.7 | −0.08 | −12.7 |
+| 06 | Pinwheel Herman | −11.7 | 6.9 | −0.33 | −13.5 |
+| 07 | Dispothek | −12.6 | 5.5 | −0.51 | −14.0 |
+| 08 | Albion Rose | −9.9 | 8.1 | −0.02 | −12.4 |
+| 09 | Tensual | −10.7 | 16.0 | −0.20 | −12.1 |
+| 10 | Distroia | −11.4 | 8.5 | −0.00 | −13.8 |
+| 11 | Booosc | −12.6 | 9.8 | −0.08 | −14.5 |
+| 12 | Mompou | −13.2 | 14.2 | −0.08 | −13.8 |
+| 13 | Wald F.X. | −11.3 | 6.1 | −0.06 | −12.6 |
+
+Crest factors 12–17 dB, LRA up to 16 LU: unsquashed, breathing arrangements.
+**Our open dynamics are already right** — no glue/pump compressor needed.
+
+### Spectrum & stereo (60 s mid-track segments)
+
+| Track | Centroid | Flatness | Rolloff | Corr | Band RMS (sub/bass/lowmid/mid/himid/high, dB) |
+|---|---|---|---|---|---|
+| 01 Download Sofist | 1254 Hz | 0.057 | 2111 Hz | 0.26 | −33 / −26 / −18 / −21 / −30 / −40 |
+| 02 Yippie | 1433 Hz | 0.078 | 2781 Hz | 0.56 | −21 / −19 / −19 / −21 / −32 / −40 |
+| 04 Gogonal | 3184 Hz | 0.228 | 6433 Hz | 0.67 | −20 / −19 / −21 / −25 / −28 / −33 |
+| 08 Albion Rose | 1289 Hz | 0.059 | 2216 Hz | 0.57 | −23 / −24 / −15 / −15 / −28 / −39 |
+| 10 Distroia | 4554 Hz | 0.298 | 10004 Hz | 0.58 | −19 / −16 / −21 / −22 / −26 / −27 |
+| 12 Mompou | 2164 Hz | 0.153 | 4308 Hz | 0.15 | −16 / −19 / −22 / −23 / −34 / −42 |
+
+What the numbers say:
+
+- **Dark, warm, lo-fi tilt.** Energy lives in 60 Hz–2 kHz; the 6–16 kHz band
+  sits 15–25 dB under the low mids on most tracks, rolloff mostly 2–6 kHz.
+  Tape/sampler-grade HF loss as an aesthetic, not an accident.
+- **Two spectral modes.** Melodic tracks are tonal (flatness 0.06–0.15);
+  Gogonal and Distroia run broadband granular noise as first-class musical
+  material (flatness 0.23–0.30, centroid 3–4.5 kHz).
+- **Deep melodic sub.** Mompou's 20–60 Hz band is its *loudest* band.
+- **Wide, decorrelated stereo.** Correlation 0.15–0.67; Mompou (0.15) is
+  near-independent channels — heavy doubling/detune, not pan-potted mono.
+
+### Heard character (what measurements can't carry)
+
+- **Pitch instability everywhere** — wow/flutter, tape warble, slow analog
+  drift on melodic lines.
+- **Granular/microsound** — grain clouds, stutters, clicks, reversed micro
+  edits, resampled acoustic sources. Sampler music at heart.
+- **Lo-fi artifacts as timbre** — bitcrush fizz, sample-rate aliasing, hiss,
+  saturation glue on nearly every element.
+- **Stumbling rhythm** — irregular swing, humanized micro-timing, ratchets,
+  polyrhythm, events that feel probabilistic.
+- **Rubbery squelch bass/blips** — FM-ish, formant-y, transient-rich.
+
+## Gap analysis (2026-11 rack)
+
+Covered already: sub bass (monolog sub/glide/accent), FM blips (poly-ticks
+true PM, index 0–8, oversampled), filtered-noise percussion (drumlin), many
+saturation stages (tanh/fold/ladder models, DRIVE), open dynamics,
+tempo-locked modulation (ClockObserver), polymeter (RUDIMENT).
+
+| Fingerprint | Gap |
+|---|---|
+| Lo-fi tilt, tape warmth | No degrade device at all: no bitcrusher, sample-rate reducer, hiss, HF-loss stage, tape emulation. DRIVE is one clean tanh curve on a send. |
+| Pitch instability | Nothing drifts continuously. poly-ticks PHASE_DRIFT randomizes start phase once; ECHO bends pitch only while TIME moves. No smooth-random source in `src/dsp/`. |
+| Granular / sampled material | Zero sample playback paths in the app (no `decodeAudioData`, no buffer sources, AUDIO IN is live-only). No granular engine. |
+| Micro-edit stutters | No buffer-repeat/stutter/freeze device. |
+| Stumbling rhythm | No per-step probability, ratchets, micro-timing or humanize in any sequencer (deferred in docs/scalability-audit.md). Swing is global. |
+| Decorrelated width | CHORUS is two voices on one shared sine; no random modulation, no ensemble. |
+
+Missing `src/dsp/` primitives: delay-line/ring-buffer class, smooth-random
+(drift) kernel, crush/sample-rate reducer, sample reader. The only delay
+lines live hand-written in `verb-processor.js`.
+
+## Design sketches per roadmap item
+
+### 14. TAPE — lo-fi colour box — LANDED 2026-11-28
+
+Shipped as sketched, with these deviations: the wow/flutter zone is named
+**MOTOR** (TRANSPORT collided with the master transport strip); hiss is
+injected **before** AGE so the bed darkens with the signal, and its gain
+window sits ~9 dB above the dialed −72…−30 dBFS to pay for the noise's own
+RMS; the motor ranges opened far past the sketch after ear QA twice called the
+calibrated ceilings shy: wow tops at 25 ms excursion (±115 cents) and
+flutter at 400 µs (±40 cents) on a pow-2.5 taper, defaults wow 40 /
+flutter 30 (±5 cents); the read base rides the smoothed depths
+(2 ms + wow + flutter) because the sketch's fixed 8 ms base let a deep wow
+read past the write head (out-of-bounds NaN latched the chain silent);
+RATE / CRUSH / AGE floors likewise opened to 500 Hz / 3 bits / 1 kHz; the
+saturator is normalized to unity
+small-signal gain instead of 1/√g makeup, leaving ~+3 dB at max drive
+(accepted by ear). Measurements live in the ROADMAP entry.
+
+Worklet effect `src/devices/tape` on the VERB pattern (port-message params
+raw 0..127 smoothed in-processor, stable in/out GainNodes, `__dispose`,
+`workletFiles` entry; send/return wet-only — channel fader vs return fader is
+the dry/wet). Chain per channel: sample-rate reducer (RATE: zero-order hold,
+no interpolation, down to ~2 kHz — the aliasing fizz is the point) → bit
+quantizer (CRUSH, 16→4 bits) → wow/flutter: ~50 ms fractional delay whose
+read offset is slow smooth-random (WOW ≈0.3–2 Hz, up to ±30 cents) plus
+faster jittered flutter (~6–12 Hz, small depth), L/R slightly decorrelated →
+asymmetric tanh with bias for even harmonics, 2× oversampled (SAT) → one-pole
+HF loss 14 k→2 kHz (AGE) → filtered noise bed (HISS) → DC block, denormal
+flushes at every state write. Seven continuous knobs (WOW FLUTTER RATE CRUSH
+SAT AGE HISS), all MIDI-learnable. Mixer insert hosting is explicitly out of
+scope (possible later item — the insert chain already takes residents).
+
+### 15. DRIFT — continuous pitch instability in the synths
+
+New `src/dsp/drift.h`: smooth-random kernel (filtered sample-and-hold /
+bounded walk) + the JS twin in the template processor (the living reference).
+DRIFT param appended to monolog (cents applied coherently to osc/sub) and
+poly-ticks (**per-voice independent** drift — chords decorrelate, width for
+free). PARAM_COUNT bumped in all three layers per synth; `mergeSection`
+defaults 0 so old presets load. TAPE's wow reuses the same algorithm in JS.
+
+### 16. Granular sampler instrument
+
+The app's first sample path: file upload → `decodeAudioData` → IndexedDB
+store keyed by content hash; slot state references the sample id; preset
+EXPORT embeds the sample (size-capped) so presets still travel; import
+restores. Engine: JS worklet per the flavour rule (grain count may be the
+wasm/SIMD crossover — profile before porting). Hann-windowed grains:
+POSITION / SIZE (10–500 ms) / DENSITY / JITTER / PITCH (note + semis) /
+SPREAD (per-grain pan) / REVERSE chance / scan rate; amp ADSR; drumlin-style
+sample-accurate frame-stamped triggers so the sequencers drive it. Panel:
+waveform canvas with position/grain markers + standard knob/LCD idioms.
+Deferred within the item: resampling AUDIO IN, factory samples.
+
+### 17. STUTTER — clock-synced beat repeat
+
+Worklet effect: ~2 s input ring; ClockObserver + `core/divisions.ts` size the
+slice; CHANCE arms a repeat at division boundaries, REPS/DECAY shape the
+burst, PITCH ramps the replays, REV plays them backwards; a momentary TRIG
+(learnable) forces one. Wet-only send = parallel glitch layer; MOTION sweeps
+CHANCE.
+
+### 18. Sequencer feel pack — probability, ratchets, micro-timing
+
+Builds on the deferred items in docs/scalability-audit.md. RUDIMENT: per-step
+CHANCE and RATCHET as parallel per-step byte arrays (stride-16, append-safe),
+resolved at schedule time in the processor — ratchet sub-hits frame-stamped
+inside the step honoring the chord-safe ring discipline (reserve the whole
+burst). HUMAN knob (all three sequencers) = bounded random stamp offset, kept
+under the 24 ms lookahead margin. SEQUELS grows per-step CHANCE (new parallel
+array; the slide bit stays); DISCHORD uses its reserved fourth step byte for
+CHANCE. SONG/mute semantics untouched.
+
+### 19. ENSEMBLE — CHORUS grows up
+
+VOICES 2/4/6 with per-voice random modulation (looped noise
+AudioBufferSource → lowpass → gain → `delayTime` AudioParam — stays native),
+per-voice pan spread, equal-power sum. Target: Mompou-grade decorrelation
+(correlation ≈ 0.15 measured).

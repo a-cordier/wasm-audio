@@ -360,3 +360,75 @@ RUDIMENT wires its OUT to a mounted DRUMLIN instead of the first
 instrument. **Step record, ratchets/probability and direction modes
 deferred** — dispositions in
 [docs/scalability-audit.md](docs/scalability-audit.md).
+
+## Phase 5 — the Niun Niggung pass
+
+The rack is clean, precise and analog-modeled; the target record (Mouse on
+Mars, *Niun Niggung*, 1999) is woozy, granular, lo-fi and unstable. The
+measured fingerprint, gap analysis and a design sketch per item live in
+[docs/niun-niggung-study.md](docs/niun-niggung-study.md) — sketches are
+starting points, the real spec is each item's just-in-time plan. Ordered by
+timbral impact per effort; the study doc is the shared reference.
+
+### 14. [x] TAPE — lo-fi colour box — done 2026-11-28
+One build batch + ear QA. Worklet send effect on the VERB pattern
+(`src/devices/tape`), stereo-through (unlike VERB's mono sum): ZOH
+sample-rate reducer (shared hold clock keeps the image) → bit quantizer
+(16→4 bits, continuous) → wow/flutter — slewed-S&H and jittered-sine
+modulated fractional delay reads, L/R sharing 70% of the wow so bass stays
+coherent — → asymmetric tanh, 2× oversampled (half-band mirrored from
+`dsp/oversampling.h`), normalized to unity small-signal gain so SAT grabs
+peaks → hiss injected **before** AGE so the bed darkens with the signal →
+AGE one-pole → DC blocker, denormals flushed. Measured on an offline-render
+harness: wow to ±115 cents full-throw (over a semitone of wander — two
+shyer calibrations, ±29 and ±58, were ear-rejected on the way) and ±5 at
+the default of 40 on a pow-2.5 taper; flutter to ±40 cents at ~8 Hz; SRR
+holds down to 500 Hz (images at −8 dB), crush to 3 bits (quantization
+noise within 2 dB of theory), AGE floor 1 kHz (−18.5 dB at 8 kHz), hiss
+bed −30.4 dBFS (the gain window sits ~9 dB above the dial to pay for the
+noise's own RMS), unity clean gain, ~140× realtime. The read base RIDES
+the smoothed wobble depths (2 ms + wow + flutter → ~3.4 ms wet latency at
+the defaults): the first build's fixed 8 ms base let a full-throw wow read
+past the write head — out-of-bounds NaN latched the one-poles silent,
+caught in ear QA as "the sound stops" and regression-tested since (30 s
+full-wobble render, zero non-finite samples). Panel zones **MOTOR · SAMPLER · HEAD** (born TRANSPORT; renamed —
+it collided with the master transport strip), tape-oxide accent `#b08a5a`,
+seven learnable knobs through the ParamDirectory, CASSETTE and DICTAPHONE
+factory presets. Verified live: two instances isolated, eject sweeps the
+return strip, session and reload round-trip; SAT at max rides ~+3 dB louder
+(accepted by ear). Send-DAG rules are inherited shell code (not separately
+exercised). Mixer insert hosting stayed out of scope.
+
+### 15. [ ] DRIFT — continuous pitch instability
+`src/dsp/drift.h` smooth-random kernel + JS twin in the template. DRIFT
+param appended to monolog (coherent cents on osc/sub) and poly-ticks
+(per-voice independent — chords decorrelate). PARAM_COUNT bumped in all
+three layers per synth, `mergeSection` defaults keep old presets loading.
+
+### 16. [ ] Granular sampler instrument
+The app's first sample path: file upload → decodeAudioData → IndexedDB by
+content hash; slot state references the id; preset EXPORT embeds samples
+(size-capped). JS-worklet grain engine (POSITION SIZE DENSITY JITTER PITCH
+SPREAD REVERSE scan; amp ADSR; drumlin-style sample-accurate triggers),
+waveform-canvas panel. Deferred inside the item: resampling AUDIO IN,
+factory samples.
+
+### 17. [ ] STUTTER — clock-synced beat repeat
+Worklet send effect: ~2 s input ring, slice sized by `core/divisions.ts`
+under ClockObserver; CHANCE arms repeats at division boundaries, REPS/DECAY
+shape the burst, PITCH ramps replays, REV reverses, momentary TRIG
+(learnable) forces one. MOTION sweeps CHANCE.
+
+### 18. [ ] Sequencer feel pack — probability, ratchets, micro-timing
+The deferred RUDIMENT items land: per-step CHANCE + RATCHET as parallel
+stride-16 byte arrays, resolved at schedule time under the chord-safe ring
+discipline (reserve the whole burst; ratchet sub-hits frame-stamped inside
+the step). HUMAN knob on all three sequencers = bounded random stamp offset
+under the 24 ms lookahead margin. SEQUELS gains per-step CHANCE (parallel
+array), DISCHORD spends its reserved step byte on CHANCE. SONG/mute
+semantics untouched.
+
+### 19. [ ] ENSEMBLE — CHORUS grows up
+VOICES 2/4/6 with per-voice random modulation (looped-noise buffer →
+lowpass → gain → delayTime, stays native), per-voice pan spread,
+equal-power sum. Target: Mompou-grade decorrelation (corr ≈ 0.15).
