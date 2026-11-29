@@ -167,6 +167,7 @@ export const darkTheme = `
     --chorus-accent: #c86fb4;
     --verb-accent: #93c5cf;
     --tape-accent: #b08a5a;
+    --stutter-accent: #5a8dee;
 
     /* MOTION (automation module): amber accent + three-zone camaïeu. */
     --automation-accent: #f2a33c;
@@ -342,6 +343,7 @@ export const retroTheme = `
     --chorus-accent: #c86fb4;
     --verb-accent: #93c5cf;
     --tape-accent: #b08a5a;
+    --stutter-accent: #5a8dee;
 
     /* MOTION (automation module): warm amber accent + three-zone camaïeu. */
     --automation-accent: #e8963c;

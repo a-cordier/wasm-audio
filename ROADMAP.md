@@ -449,11 +449,36 @@ FOG BED opened empty → ready → audible, all 6 files hash-match. Six
 factory device presets pair bank samples with grain settings. Still
 deferred: resampling AUDIO IN.
 
-### 17. [ ] STUTTER — clock-synced beat repeat
-Worklet send effect: ~2 s input ring, slice sized by `core/divisions.ts`
-under ClockObserver; CHANCE arms repeats at division boundaries, REPS/DECAY
-shape the burst, PITCH ramps replays, REV reverses, momentary TRIG
-(learnable) forces one. MOTION sweeps CHANCE.
+### 17. [x] STUTTER — clock-synced beat repeat — done 2026-11-29
+One build batch + ear QA. The app's first clock-synced worklet effect
+(`src/devices/stutter/`): the processor takes the instrument-LFO `__clock`
+anchor and derives beats itself — division boundaries land at exact
+in-block offsets, no tick messages. A 2 s stereo ring is always written;
+at each boundary CHANCE (square taper) may seize the division that just
+ended (copied, not frozen — history keeps flowing) and hammer it REPS
+times: window n gains `DECAY^n`, reads at `2^(n·pitchStep/12)` clamped
+[1/16, 4] (±5 st/repeat, squared taper), REV rolls per-window reversal;
+~3 ms equal-power edge fades + read-end fade keep it click-free. Params
+shape future windows only. Two more firsts ride along: TRIG is the first
+**edge-detecting learnable** (handleControlChange fires on the rise across
+64, swallows a momentary's 127→0 release; unquantized — capture and burst
+NOW, mid-burst press retriggers; volatile, never in state) and the first
+effect processor posting back to the main thread (`{type:"burst", on}` →
+panel LED). One real bug found by measurement: on fractional grids
+(1/16 @ 120 = 5512.5 frames) frame-counted bursts drifted up to REPS/2
+samples past the true grid and silently swallowed a division per cycle —
+fixed structurally by making grid bursts transition windows AT the
+sample-exact boundaries themselves (TRIG bursts stay frame-counted,
+deliberately off-grid; `_gridBurst` flag, 2×sf failsafe). Measured: repeat
+joins exactly divFrames apart; decay ratios 0.245–0.254 vs mapped 0.25;
+PITCH ladder 440→587→784→1047→1397→1760 Hz vs exact `2^(5n/12)`, clamp
+holds; REV plays a rising chirp falling in every window; CHANCE 25/~80
+boundaries at p 0.254; stopped master free-wheels on the grid, tempo jump
+while stopped re-syncs without machine-gunning; stress (REPS 16, 1/32,
+full PITCH+REV) finite; two instances isolated; eject clean. Factory
+presets EIGHTH / RISER / SLACKEN. MOTION sweeps CHANCE through the
+ParamDirectory for free; its SQR shape on TRIG = periodic forced bursts
+(a feature).
 
 ### 18. [ ] Sequencer feel pack — probability, ratchets, micro-timing
 The deferred RUDIMENT items land: per-step CHANCE + RATCHET as parallel

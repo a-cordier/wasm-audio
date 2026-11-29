@@ -72,6 +72,7 @@ import "../devices/drive/register";
 import "../devices/chorus/register";
 import "../devices/verb/register";
 import "../devices/tape/register";
+import "../devices/stutter/register";
 import "../devices/audio-in/register";
 import "../devices/automation/register";
 import "../devices/song/register";

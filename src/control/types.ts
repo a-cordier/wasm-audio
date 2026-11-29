@@ -178,6 +178,13 @@ export enum ControlID {
   GF_SUSTAIN,
   GF_RELEASE,
   GF_LEVEL,
+
+  // STUTTER (beat repeat effect, ROADMAP item 17) — appended
+  ST_CHANCE,
+  ST_DECAY,
+  ST_PITCH,
+  ST_REV,
+  ST_TRIG,
 }
 
 export interface ControlSignal {

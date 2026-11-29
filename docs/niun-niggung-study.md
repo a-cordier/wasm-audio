@@ -183,7 +183,24 @@ frame-stamped triggers so the sequencers drive it. Panel: waveform canvas
 with position/size markers + standard knob/LCD idioms. Still deferred:
 resampling AUDIO IN.
 
-### 17. STUTTER — clock-synced beat repeat
+### 17. STUTTER — clock-synced beat repeat — LANDED 2026-11-29
+
+Shipped as sketched, with these deviations: **grid bursts transition
+windows at the division boundaries themselves**, not by frame count —
+measurement caught frame-counted bursts drifting past fractional grids
+(1/16 @ 120 BPM = 5512.5 frames) and silently dropping a division per
+cycle; only TRIG bursts stay frame-counted (they're deliberately
+off-grid). **TRIG is unquantized** — capture and burst immediately, a
+mid-burst press retriggers (a 1-bar DIV would otherwise mean a 2 s wait);
+it's also the first edge-detecting learnable (fires on the CC rise across
+64, swallows the release) and volatile — never in state, never dirties.
+REPS landed as an LCD stepper (1–16), not a knob. **No SYNC toggle**: the
+device is clock-born — it free-wheels on the stopped master at tempo like
+every house LFO, so there's no free-run mode to toggle against. CHANCE
+got a square taper (resolution where stutters live, 5–25%); PITCH is ±5
+semitones per repeat, squared taper, rate clamped [1/16, 4]. The burst
+LED rides the app's first effect→main-thread port messages. Measurements
+live in the ROADMAP entry.
 
 Worklet effect: ~2 s input ring; ClockObserver + `core/divisions.ts` size the
 slice; CHANCE arms a repeat at division boundaries, REPS/DECAY shape the
