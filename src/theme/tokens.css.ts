@@ -83,6 +83,14 @@ export const darkTheme = `
     --template-amp-panel-color: #2d2f30;
     --template-lfo-panel-color: #2e2d32; /* dusk — modulation */
 
+    /* GRAINFIELD (granular sampler): sage accent + four-zone camaïeu. */
+    --grainfield-accent: #a8c686;
+    --grainfield-sample-panel-color: #2d312e; /* moss — the source */
+    --grainfield-grain-panel-color: #2f2f33;  /* dusk — the cloud */
+    --grainfield-field-panel-color: #32302e;  /* earth — placement */
+    --grainfield-amp-panel-color: #302e32;    /* violet — output */
+    --grainfield-wave-bed-color: #232324;
+
     --monolog-panel-color: #1a1a1a;
     --monolog-osc-panel-color: #2e2e2e;
     --monolog-filter-panel-color: #383830;
@@ -249,6 +257,14 @@ export const retroTheme = `
     --template-osc-panel-color: #332d2e;
     --template-amp-panel-color: #312d28;
     --template-lfo-panel-color: #322e31; /* dusk — modulation */
+
+    /* GRAINFIELD (granular sampler): warm sage accent + four-zone camaïeu. */
+    --grainfield-accent: #a9bd72;
+    --grainfield-sample-panel-color: #30332a; /* moss — the source */
+    --grainfield-grain-panel-color: #332f2c;  /* dusk — the cloud */
+    --grainfield-field-panel-color: #352f27;  /* earth — placement */
+    --grainfield-amp-panel-color: #322d2c;    /* violet — output */
+    --grainfield-wave-bed-color: #262420;
 
     --monolog-panel-color: #1a1a1a;
     --monolog-osc-panel-color: #2e2e2e;

@@ -11,6 +11,7 @@ const workletFiles: Record<string, string> = {
   "monolog-processor.js": "src/instruments/monolog",
   "monolog-kernel.wasmmodule.js": "src/instruments/monolog/engine",
   "template-processor.js": "src/instruments/template",
+  "grainfield-processor.js": "src/instruments/grainfield",
   "drumlin-processor.js": "src/instruments/drumlin",
   "dischord-processor.js": "src/instruments/dischord",
   "rudiment-processor.js": "src/instruments/rudiment",

@@ -30,6 +30,11 @@ export interface PluginRegistration {
    * slot running this plugin id (RUDIMENT → "drumlin", whose receive notes
    * its lanes default to), falling back to the first instrument. */
   preferredTarget?: string;
+  /** Sample-store ids referenced by a saved state snapshot of this plugin.
+   * Preset EXPORT calls it per slot to know which IndexedDB samples to
+   * embed in the bundle; core stays device-agnostic. Pure, never throws on
+   * malformed state (return []). */
+  collectSampleIds?: (state: unknown) => string[];
 }
 
 class PluginRegistry {

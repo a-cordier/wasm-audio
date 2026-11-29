@@ -163,6 +163,21 @@ export enum ControlID {
   ML_DRIFT,
   PITCH_DRIFT,
   TPL_DRIFT,
+
+  // GRAINFIELD (granular sampler, ROADMAP item 16) — appended
+  GF_POSITION,
+  GF_SIZE,
+  GF_DENSITY,
+  GF_JITTER,
+  GF_PITCH,
+  GF_SPREAD,
+  GF_REVERSE,
+  GF_SCAN,
+  GF_ATTACK,
+  GF_DECAY,
+  GF_SUSTAIN,
+  GF_RELEASE,
+  GF_LEVEL,
 }
 
 export interface ControlSignal {

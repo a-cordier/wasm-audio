@@ -123,6 +123,10 @@ function sanitizePresetList(raw: unknown[]): AppPreset[] {
 
 export const BUNDLE_FORMAT = "wasm-audio.presets";
 
+/** Per-sample embed ceiling: a sample past this travels as a reference only
+ * (it lands "MISSING" on the other side and a later import can heal it). */
+export const EXPORT_SAMPLE_MAX_BYTES = 8 * 1024 * 1024;
+
 /** The live workspace at export time — unsaved edits included. */
 export interface BundleCurrent {
   presetId: string;
@@ -131,7 +135,11 @@ export interface BundleCurrent {
   session: RackSession;
 }
 
-export function buildPresetBundle(presets: AppPreset[], current: BundleCurrent): string {
+/** Sample bytes embedded in a bundle, keyed by content hash (base64 data).
+ * An ADDITIVE field: v1 importers ignore it, so format/version stay put. */
+export type BundleSamples = Record<string, { name: string; type: string; data: string }>;
+
+export function buildPresetBundle(presets: AppPreset[], current: BundleCurrent, samples?: BundleSamples): string {
   return JSON.stringify(
     {
       format: BUNDLE_FORMAT,
@@ -139,20 +147,40 @@ export function buildPresetBundle(presets: AppPreset[], current: BundleCurrent):
       exportedAt: new Date().toISOString(),
       presets: presets.filter((p) => !isReadOnlyPreset(p.id)),
       current,
+      ...(samples && Object.keys(samples).length > 0 ? { samples } : {}),
     },
     null,
     2
   );
 }
 
+function sanitizeBundleSamples(raw: unknown): BundleSamples {
+  const out: BundleSamples = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^[0-9a-f]{64}$/.test(id)) continue; // ids are SHA-256 hex
+    const e = entry as { name?: unknown; type?: unknown; data?: unknown };
+    if (typeof e?.data !== "string" || e.data.length === 0) continue;
+    out[id] = {
+      name: typeof e.name === "string" ? e.name : "sample",
+      type: typeof e.type === "string" ? e.type : "",
+      data: e.data,
+    };
+  }
+  return out;
+}
+
 /** Null for anything that isn't a preset export. */
-export function parsePresetBundle(text: string): { presets: AppPreset[]; current: BundleCurrent | null } | null {
+export function parsePresetBundle(
+  text: string
+): { presets: AppPreset[]; current: BundleCurrent | null; samples: BundleSamples } | null {
   try {
     const parsed = JSON.parse(text) as {
       format?: unknown;
       version?: unknown;
       presets?: unknown;
       current?: Partial<BundleCurrent>;
+      samples?: unknown;
     };
     if (parsed?.format !== BUNDLE_FORMAT || parsed.version !== PRESETS_VERSION) return null;
     const presets = Array.isArray(parsed.presets) ? sanitizePresetList(parsed.presets) : [];
@@ -165,7 +193,7 @@ export function parsePresetBundle(text: string): { presets: AppPreset[]; current
           session: toPresetSession(session),
         }
       : null;
-    return { presets, current };
+    return { presets, current, samples: sanitizeBundleSamples(parsed.samples) };
   } catch {
     return null;
   }

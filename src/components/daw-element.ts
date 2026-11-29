@@ -42,7 +42,10 @@ import {
   parsePresetBundle,
   savePresets,
   toPresetSession,
+  BundleSamples,
+  EXPORT_SAMPLE_MAX_BYTES,
 } from "../core/preset-storage";
+import { getSample, putSampleBytes, bytesToBase64, base64ToBytes } from "../core/sample-store";
 import { getBindingManager } from "../control/binding-manager";
 import { getParamDirectory } from "../control/param-directory";
 import { MidiControlAdapter } from "../control/adapters/midi-adapter";
@@ -63,6 +66,7 @@ import "../instruments/sequels/register";
 import "../instruments/drumlin/register";
 import "../instruments/dischord/register";
 import "../instruments/rudiment/register";
+import "../instruments/grainfield/register";
 import "../devices/echo/register";
 import "../devices/drive/register";
 import "../devices/chorus/register";
@@ -73,6 +77,41 @@ import "../devices/automation/register";
 import "../devices/song/register";
 
 const SESSION_SAVE_DEBOUNCE_MS = 500;
+
+/** Every sample-store id the sessions reference (via each plugin's
+ * registration hook), read from IndexedDB and base64-packed for the export
+ * bundle. Over-cap or unreadable samples are skipped — the preset still
+ * travels and lands "MISSING" on the other side, healable by a later
+ * import. */
+async function collectBundleSamples(sessions: RackSession[]): Promise<BundleSamples> {
+  const ids = new Set<string>();
+  for (const session of sessions) {
+    for (const entry of session.slots) {
+      const collect = pluginRegistry.get(entry.pluginId)?.collectSampleIds;
+      if (!collect || entry.state == null) continue;
+      try {
+        for (const id of collect(entry.state)) ids.add(id);
+      } catch {
+        /* a malformed snapshot never blocks the export */
+      }
+    }
+  }
+  const samples: BundleSamples = {};
+  for (const id of ids) {
+    try {
+      const record = await getSample(id);
+      if (!record) continue;
+      if (record.size > EXPORT_SAMPLE_MAX_BYTES) {
+        console.warn(`preset export: sample ${record.name} exceeds the embed cap, exported as a reference only`);
+        continue;
+      }
+      samples[id] = { name: record.name, type: record.type, data: bytesToBase64(record.bytes) };
+    } catch (err) {
+      console.warn("preset export: sample read failed", id, err);
+    }
+  }
+  return samples;
+}
 
 /**
  * The DAW shell. Owns the rack (a mutable, persisted tree of slots), the
@@ -868,23 +907,27 @@ export class Daw extends LitElement {
   }
 
   /** The export file: every saved preset plus the live workspace (`current`,
-   * unsaved edits included) — what moves between browsers. */
-  presetBundle(): string {
+   * unsaved edits included) — what moves between browsers. Samples the
+   * bundled sessions reference are embedded from the store (size-capped),
+   * so sample-playing presets travel too. */
+  async presetBundle(): Promise<string> {
     const name =
       this.currentPresetId === INIT_PRESET_ID
         ? "INIT"
         : (this.findPreset(this.currentPresetId)?.name ?? "PRESET");
-    return buildPresetBundle(this.presets, {
+    const current = {
       presetId: this.currentPresetId,
       name,
       dirty: this.presetDirty,
       session: toPresetSession(this.snapshot()),
-    });
+    };
+    const sessions = [...this.presets.map((p) => p.session), current.session];
+    return buildPresetBundle(this.presets, current, await collectBundleSamples(sessions));
   }
 
-  exportPresets() {
+  async exportPresets() {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-");
-    const url = URL.createObjectURL(new Blob([this.presetBundle()], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([await this.presetBundle()], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = `wasm-audio-presets-${stamp}.json`;
@@ -898,9 +941,23 @@ export class Daw extends LitElement {
    * working copy is never switched. Returns the number of presets taken,
    * null for an unreadable file, -1 when storage refused the write.
    */
-  importPresets(text: string): number | null {
+  async importPresets(text: string): Promise<number | null> {
     const bundle = parsePresetBundle(text);
     if (!bundle) return null;
+    // Embedded samples first, so a "MISSING" slot heals the moment its
+    // preset opens. putSampleBytes recomputes the content hash: an entry
+    // whose data doesn't match its claimed id stores under the TRUE hash
+    // and the forged reference simply stays missing.
+    for (const [id, entry] of Object.entries(bundle.samples)) {
+      try {
+        const record = await putSampleBytes(base64ToBytes(entry.data), entry.name, entry.type);
+        if (record.id !== id) {
+          console.warn("preset import: sample data does not match its id, skipped", id);
+        }
+      } catch (err) {
+        console.warn("preset import: sample store write failed", id, err);
+      }
+    }
     const next = [...this.presets];
     let count = 0;
     for (const p of bundle.presets) {
@@ -1105,11 +1162,12 @@ export class Daw extends LitElement {
   private onPresetDelete = (e: CustomEvent<{ id: string }>) =>
     this.presetWrite(this.deletePreset(e.detail.id));
 
-  private onPresetExport = () => this.exportPresets();
+  private onPresetExport = () => void this.exportPresets();
 
   private onPresetImport = (e: CustomEvent<{ text: string }>) => {
-    const count = this.importPresets(e.detail.text);
-    this.presetBar()?.flash(count === null ? "BAD FILE" : count < 0 ? "FULL" : `IMPORTED ${count}`);
+    void this.importPresets(e.detail.text).then((count) => {
+      this.presetBar()?.flash(count === null ? "BAD FILE" : count < 0 ? "FULL" : `IMPORTED ${count}`);
+    });
   };
 
   private onDeviceMount(e: CustomEvent<{ pluginId: string }>) {
