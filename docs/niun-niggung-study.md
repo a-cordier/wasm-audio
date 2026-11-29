@@ -131,14 +131,29 @@ flushes at every state write. Seven continuous knobs (WOW FLUTTER RATE CRUSH
 SAT AGE HISS), all MIDI-learnable. Mixer insert hosting is explicitly out of
 scope (possible later item — the insert chain already takes residents).
 
-### 15. DRIFT — continuous pitch instability in the synths
+### 15. DRIFT — continuous pitch instability in the synths — LANDED 2026-11-29
+
+Shipped as sketched, with these deviations: the kernel steps at **block
+rate** (`nextBlock(frames)`, block-scaled slew coefficient — drift moves
+well under a cent per 128 frames, so per-sample stepping and a per-sample
+exp2 buy nothing); monolog is **not** coherent after all — a first coherent
+build (one ratio moving osc1 + detuned osc2 + sub together) was ear-rejected
+as inaudible solo, so each "VCO" rides its own trace: osc1 + sub on trace 1,
+the DETUNE unison osc2 on trace 2 (stored relative to trace 1, since the
+frequency osc2 reads already carries ratio 1), making the detune beat
+breathe (locked 1.08 Hz at drift 0 → 1.8–14 Hz wander at max); poly-ticks'
+new param is named **PITCH_DRIFT** and the SPACE panel's start-phase knob
+relabeled DRIFT → PHASE (label only) because `drift` already meant
+start-phase randomization there; depth is a squared taper to ±50 cents
+(the TAPE don't-be-shy precedent, noon ≈ ±12). Measurements live in the
+ROADMAP entry.
 
 New `src/dsp/drift.h`: smooth-random kernel (filtered sample-and-hold /
 bounded walk) + the JS twin in the template processor (the living reference).
-DRIFT param appended to monolog (cents applied coherently to osc/sub) and
-poly-ticks (**per-voice independent** drift — chords decorrelate, width for
-free). PARAM_COUNT bumped in all three layers per synth; `mergeSection`
-defaults 0 so old presets load. TAPE's wow reuses the same algorithm in JS.
+DRIFT param appended to monolog and poly-ticks (**per-voice independent**
+drift — chords decorrelate, width for free). PARAM_COUNT bumped in all
+three layers per synth; `mergeSection`
+defaults 0 so old presets load. TAPE's wow is the same algorithm in JS.
 
 ### 16. Granular sampler instrument
 

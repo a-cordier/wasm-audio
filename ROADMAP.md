@@ -399,11 +399,26 @@ return strip, session and reload round-trip; SAT at max rides ~+3 dB louder
 (accepted by ear). Send-DAG rules are inherited shell code (not separately
 exercised). Mixer insert hosting stayed out of scope.
 
-### 15. [ ] DRIFT — continuous pitch instability
-`src/dsp/drift.h` smooth-random kernel + JS twin in the template. DRIFT
-param appended to monolog (coherent cents on osc/sub) and poly-ticks
-(per-voice independent — chords decorrelate). PARAM_COUNT bumped in all
-three layers per synth, `mergeSection` defaults keep old presets loading.
+### 15. [x] DRIFT — continuous pitch instability — done 2026-11-29
+Two build batches + ear QA. `src/dsp/drift.h` promotes TAPE's WowGen to a
+shared C++ kernel: slewed S&H random (target every 0.8–2.5 s jittered, two
+cascaded ~150 ms one-poles), **stepped at block rate** (`nextBlock(frames)`,
+block-scaled slew coefficient — drift moves well under a cent per 128
+frames, so per-sample stepping buys nothing; one exp2 per voice per block).
+Depth map everywhere: squared taper to ±50 cents, raw default 0 so old
+presets stay byte-identical. Monolog's DRIFT knob sits next to DETUNE, and
+each "VCO" rides its own trace — osc1 + sub (its divider) on trace 1, the
+DETUNE unison osc2 on trace 2 (stored relative, `exp2(c·(v2−v1)/1200)`, so
+the pair's beat breathes: measured locked 1.08 Hz at drift 0 vs 1.8–14 Hz
+wander at max; a first coherent build was ear-rejected as inaudible solo).
+Poly-ticks gained `PITCH_DRIFT` with one kernel per voice: a held A3+E4
+chord's traces wander ±~45 cents each at full throw with −0.11 correlation
+(independent) and dead flat at 0; the SPACE panel's start-phase knob
+**relabeled DRIFT → PHASE** (label only — ControlID/ParamId/state key
+unchanged) to free the name. Template carries the JS twin (`DriftGen`,
+WowGen at block rate) as the reference idiom. PARAM_COUNT trios 32/44/10
+guarded by check:conventions; max-everything stress (drift + detune + full
+pitch LFO) renders finite.
 
 ### 16. [ ] Granular sampler instrument
 The app's first sample path: file upload → decodeAudioData → IndexedDB by

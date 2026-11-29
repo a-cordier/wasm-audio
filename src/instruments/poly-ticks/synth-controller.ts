@@ -188,6 +188,7 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
       ControlID.GLIDE_TIME,
       ControlID.FM_INDEX, ControlID.SUB_LEVEL,
       ControlID.STEREO_SPREAD, ControlID.STEREO_WIDTH, ControlID.PHASE_DRIFT,
+      ControlID.PITCH_DRIFT,
     ].map((id) => ({ id, name: ControlID[id].replace(/_/g, " ") }));
   }
 
@@ -356,6 +357,12 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
   setPhaseDrift(newDrift: number) {
     this.state.space.drift.value = newDrift;
     this.sendParam(ParamId.PHASE_DRIFT, newDrift);
+    return this;
+  }
+
+  setPitchDrift(newDrift: number) {
+    this.state.space.pitchDrift.value = newDrift;
+    this.sendParam(ParamId.PITCH_DRIFT, newDrift);
     return this;
   }
 
@@ -596,6 +603,8 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
       (v) => { this.state.space.width.value = v; }, () => this.state.space);
     reg(ControlID.PHASE_DRIFT, ParamId.PHASE_DRIFT, VoiceEvent.SPACE,
       (v) => { this.state.space.drift.value = v; }, () => this.state.space);
+    reg(ControlID.PITCH_DRIFT, ParamId.PITCH_DRIFT, VoiceEvent.SPACE,
+      (v) => { this.state.space.pitchDrift.value = v; }, () => this.state.space);
   }
 
   private sendParam(id: number, value: number) {
@@ -648,5 +657,6 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
     this.sendParam(ParamId.STEREO_SPREAD, s.space.spread.value as number);
     this.sendParam(ParamId.STEREO_WIDTH, s.space.width.value as number);
     this.sendParam(ParamId.PHASE_DRIFT, s.space.drift.value as number);
+    this.sendParam(ParamId.PITCH_DRIFT, s.space.pitchDrift.value as number);
   }
 }

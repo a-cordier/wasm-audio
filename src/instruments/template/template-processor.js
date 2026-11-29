@@ -32,7 +32,8 @@ const LFO_RATE = 5;
 const LFO_AMOUNT = 6;
 const LFO_SYNC = 7;
 const LFO_DIV = 8;
-const PARAM_COUNT = 9;
+const DRIFT = 9;
+const PARAM_COUNT = 10;
 
 // Raw 0..127 → real units. The engine owns the mapping (controller sends raw).
 const attackSeconds = (raw) => 0.002 + (raw / 127) * 1.5;
@@ -59,6 +60,44 @@ const polyBlep = (t, dt) => {
 // boundaries and zipper without it.
 const LEVEL_SMOOTH_ALPHA = 1 - Math.exp(-1 / (0.010 * sampleRate));
 
+// xorshift32 in [-1, 1] — per-instance seeds keep mounts decorrelated.
+const makeNoise = (seed) => {
+  let s = seed | 0 || 0x9e3779b9;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return ((s | 0) / 2147483648) * 0.9999;
+  };
+};
+
+// Continuous pitch drift — the JS twin of dsp/drift.h DriftKernel (TAPE's
+// WowGen stepped at BLOCK rate): a new target every 0.8..2.5 s, eased
+// through two cascaded ~150 ms one-poles with a block-scaled coefficient.
+// Drift moves well under a cent per 128 frames, so per-sample stepping
+// buys nothing. Instantiated per processor (per-instance state rule).
+class DriftGen {
+  constructor(seed) {
+    this.rng = makeNoise(seed);
+    this.target = this.rng();
+    this.timer = 0;
+    this.s1 = 0;
+    this.s2 = 0;
+  }
+
+  nextBlock(frames) {
+    this.timer -= frames;
+    if (this.timer <= 0) {
+      this.target = this.rng();
+      this.timer = ((0.8 + 0.85 * (this.rng() + 1)) * sampleRate) | 0;
+    }
+    const k = 1 - Math.exp(-frames / (0.15 * sampleRate));
+    this.s1 += k * (this.target - this.s1);
+    this.s2 += k * (this.s1 - this.s2);
+    return this.s2;
+  }
+}
+
 class TemplateProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -75,6 +114,7 @@ class TemplateProcessor extends AudioWorkletProcessor {
     // derived locally from `currentFrame` every block, never streamed).
     this._lfoPhase = 0;
     this._clock = { anchorFrame: 0, bpm: 120, playing: false };
+    this._drift = new DriftGen((Math.random() * 0xffffffff) | 0);
     this._alive = true;
     this.port.onmessage = (e) => {
       if (e.data && e.data.type === "__init_sab") {
@@ -119,7 +159,15 @@ class TemplateProcessor extends AudioWorkletProcessor {
     const octaveShift = (p[OCTAVE] | 0) - 2;
     const level = p[LEVEL] / 127;
     const freq = this._freq * Math.pow(2, octaveShift);
-    const baseInc = freq / sampleRate;
+    // Continuous pitch drift, block-cached like the C++ kernels: squared
+    // taper to ±50 cents, ratio folded into the base increment. The
+    // generator ticks even at depth 0 so turning the knob up resumes an
+    // in-flight wander instead of easing away from a parked zero.
+    const driftT = p[DRIFT] / 127;
+    const driftCents = driftT * driftT * 50;
+    const driftV = this._drift.nextBlock(128);
+    const driftRatio = driftCents > 0 ? Math.pow(2, (driftCents * driftV) / 1200) : 1;
+    const baseInc = (freq * driftRatio) / sampleRate;
     const aRate = 1 / Math.max(1, attackSeconds(p[ATTACK]) * sampleRate);
     const rRate = 1 / Math.max(1, releaseSeconds(p[RELEASE]) * sampleRate);
 

@@ -143,6 +143,7 @@ export class TemplateController extends EventTarget implements InstrumentPlugin,
       ControlID.TPL_LEVEL,
       ControlID.TPL_LFO_RATE,
       ControlID.TPL_LFO_AMT,
+      ControlID.TPL_DRIFT,
     ].map((id) => ({
       id,
       name: ControlID[id].replace(/^TPL_/, "").replace(/_/g, " "),
@@ -164,6 +165,12 @@ export class TemplateController extends EventTarget implements InstrumentPlugin,
   setOctave(value: number) {
     this.state.osc.octave.value = value;
     this.sendParam(TemplateParamId.OCTAVE, value);
+    this.dispatch(TemplateEvent.OSC, { ...this.state.osc });
+  }
+
+  setDrift(value: number) {
+    this.state.osc.drift.value = value;
+    this.sendParam(TemplateParamId.DRIFT, value);
     this.dispatch(TemplateEvent.OSC, { ...this.state.osc });
   }
 
@@ -236,6 +243,7 @@ export class TemplateController extends EventTarget implements InstrumentPlugin,
     const s = this.state;
     this.sendParam(TemplateParamId.WAVE, s.osc.wave.value);
     this.sendParam(TemplateParamId.OCTAVE, s.osc.octave.value);
+    this.sendParam(TemplateParamId.DRIFT, s.osc.drift.value);
     this.sendParam(TemplateParamId.ATTACK, s.amp.attack.value);
     this.sendParam(TemplateParamId.RELEASE, s.amp.release.value);
     this.sendParam(TemplateParamId.LEVEL, s.amp.level.value);
@@ -254,5 +262,6 @@ export class TemplateController extends EventTarget implements InstrumentPlugin,
     this.controlHandlers.set(ControlID.TPL_LEVEL, (v) => this.setLevel(v));
     this.controlHandlers.set(ControlID.TPL_LFO_RATE, (v) => this.setLfoRate(v));
     this.controlHandlers.set(ControlID.TPL_LFO_AMT, (v) => this.setLfoAmount(v));
+    this.controlHandlers.set(ControlID.TPL_DRIFT, (v) => this.setDrift(v));
   }
 }

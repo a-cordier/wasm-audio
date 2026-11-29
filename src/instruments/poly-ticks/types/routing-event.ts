@@ -25,4 +25,5 @@ export enum SpaceEvent {
   SPREAD = "SPREAD",
   WIDTH = "WIDTH",
   DRIFT = "DRIFT",
+  PITCH_DRIFT = "PITCH_DRIFT",
 }

@@ -114,6 +114,9 @@ export class TemplateElement extends LitElement {
             <lcd-element .text=${`${shift > 0 ? "+" : ""}${shift}`}></lcd-element>
             <button class="inc-btn" @click=${() => this.setOctave(this.osc!.octave.value + 1)}>+</button>
           </div>
+          <div class="knobs">
+            ${this.knob("DRIFT", ControlID.TPL_DRIFT, this.osc.drift.value, (v) => this.controller.setDrift(v))}
+          </div>
         </div>
 
         <div class="zone amp">

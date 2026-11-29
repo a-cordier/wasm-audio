@@ -17,7 +17,7 @@ import { createWasmProcessor } from "./wasm-worklet-processor.js";
 import { createMidiDrain } from "./worklet-drain.js";
 import createModule from "./voice-kernel.wasmmodule.js";
 
-const PARAM_COUNT = 43;
+const PARAM_COUNT = 44;
 
 const wasm = await createModule();
 

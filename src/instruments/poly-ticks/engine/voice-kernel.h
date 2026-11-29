@@ -17,6 +17,7 @@
 
 #include "constants.h"
 #include "dc-blocker.h"
+#include "drift.h"
 #include "envelope.h"
 #include "filter.h"
 #include "lfo.h"
@@ -132,6 +133,8 @@ namespace Voice {
 		float lfo2SyncPhase01;
 		float lfo2SyncInc;
 		float lfo2SyncHz;
+		// Continuous pitch drift depth (appended), raw 0..127.
+		float pitchDrift;
 	};
 
 	class Kernel {
@@ -147,6 +150,7 @@ namespace Voice {
 			// sample-and-hold, and nextSampleAt is the tempo-sync path.
 			lfo1(sampleRate),
 			lfo2(sampleRate),
+			drift(sampleRate),
 			amplitudeEnvelope(Envelope::Kernel{ sampleRate, 1.f, 0.f, 0.5f, 0.5f, 0.9f }),
 			filter(sampleRate),
 			dcBlockerLeft(sampleRate),
@@ -160,6 +164,16 @@ namespace Voice {
 		// matching the layout the worklet reads back out of the WASM heap.
 		void process(uintptr_t outputPtr, unsigned channelCount) {
 			float *outputBuffer = reinterpret_cast<float *>(outputPtr);
+
+			// Continuous pitch drift, ticked once per block: one exp2 here,
+			// one multiply per sample in applyModulations. Each voice owns
+			// its kernel (static-counter seeding), so a chord's notes wander
+			// apart instead of in formation. At depth 0 the ratio is exactly
+			// 1.f and the per-sample multiply is bit-inert.
+			const float driftV = drift.nextBlock(static_cast<int>(renderFrames));
+			driftRatio = (driftCents > 0.f)
+				? std::exp2(driftCents * driftV * (1.f / 1200.f))
+				: 1.f;
 
 			if (channelCount < 2) {
 				for (unsigned sample = 0; sample < renderFrames; ++sample) {
@@ -221,6 +235,9 @@ namespace Voice {
 			lfo2SyncPhase = block->lfo2SyncPhase01;
 			lfo2SyncInc = block->lfo2SyncInc;
 			lfo2SyncHz = block->lfo2SyncHz;
+			// Squared taper, ±50 cents at full throw (shared DRIFT map).
+			float driftT = zeroOneRange.map(block->pitchDrift, midiRange);
+			driftCents = driftT * driftT * 50.f;
 
 			sampleParameters.frequencyValues = reinterpret_cast<float *>(block->frequencyPtr);
 			sampleParameters.osc2AmplitudeValues = reinterpret_cast<float *>(block->osc2AmplitudePtr);
@@ -584,6 +601,9 @@ namespace Voice {
 		}
 
 		void applyModulations() {
+			// Pitch drift: block-cached ratio (see process); exactly 1.f at
+			// depth 0, so the multiply leaves old presets bit-identical.
+			sampleParameters.frequency *= driftRatio;
 			// Synced: the phase is forced from the master clock (advanced per
 			// sample from the block-start seed), so every voice of a chord
 			// wobbles together on the shared downbeat and PHASE_DRIFT's
@@ -691,6 +711,11 @@ namespace Voice {
 		float lfo2SyncPhase = 0.f;
 		float lfo2SyncInc = 0.f;
 		float lfo2SyncHz = 1.f;
+
+		// Continuous pitch drift (dsp/drift.h), one kernel per voice.
+		DriftKernel drift;
+		float driftCents = 0.f;
+		float driftRatio = 1.f;
 
 		Envelope::Kernel amplitudeEnvelope;
 

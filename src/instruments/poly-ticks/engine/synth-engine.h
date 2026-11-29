@@ -68,9 +68,10 @@ enum class ParamId : int {
 	LFO1_DIV,
 	LFO2_SYNC,
 	LFO2_DIV,
+	PITCH_DRIFT,
 	// Explicit value so the check:conventions regex sees this layer too
 	// (an implicit trailing member is invisible to it). Append-only.
-	PARAM_COUNT = 43,
+	PARAM_COUNT = 44,
 };
 
 class SynthEngine {
@@ -295,6 +296,7 @@ public:
 			block.lfo2SyncPhase01 = lfo2Sync.phase01;
 			block.lfo2SyncInc = lfo2Sync.incPerSample;
 			block.lfo2SyncHz = lfo2Sync.hz;
+			block.pitchDrift = params[pi(ParamId::PITCH_DRIFT)];
 
 			slot.kernel.setParameters(reinterpret_cast<uintptr_t>(&block));
 			slot.kernel.process(reinterpret_cast<uintptr_t>(voiceOutputBuf), stereoChannels);

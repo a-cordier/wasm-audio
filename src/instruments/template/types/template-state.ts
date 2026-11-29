@@ -23,13 +23,15 @@ interface Field {
 }
 
 export interface TemplateState {
-  osc: { wave: Field; octave: Field };
+  osc: { wave: Field; octave: Field; drift: Field };
   amp: { attack: Field; release: Field; level: Field };
   lfo: { rate: Field; amount: Field; sync: Field; div: Field };
 }
 
 const DEFAULTS: TemplateState = {
-  osc: { wave: { value: TemplateWave.SAW }, octave: { value: 2 } }, // octave 2 == 0 shift
+  // drift 0: old saved states keep sounding byte-identical (mergeSection
+  // back-fills the missing field with this default).
+  osc: { wave: { value: TemplateWave.SAW }, octave: { value: 2 }, drift: { value: 0 } }, // octave 2 == 0 shift
   amp: { attack: { value: 6 }, release: { value: 40 }, level: { value: 100 } },
   // amount 0: INIT sounds exactly like the pre-LFO template. div 4 = "1/4"
   // (one beat — 2 Hz at 120), the house default for a synced instrument LFO.

@@ -187,6 +187,7 @@ export class WasmPoly extends LitElement {
       case SpaceEvent.SPREAD: this.voiceManager.setStereoSpread(event.detail.value as number); break;
       case SpaceEvent.WIDTH: this.voiceManager.setStereoWidth(event.detail.value as number); break;
       case SpaceEvent.DRIFT: this.voiceManager.setPhaseDrift(event.detail.value as number); break;
+      case SpaceEvent.PITCH_DRIFT: this.voiceManager.setPitchDrift(event.detail.value as number); break;
       default: assertNever(event.detail.type);
     }
   }

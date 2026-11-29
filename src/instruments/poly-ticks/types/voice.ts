@@ -61,7 +61,10 @@ export interface RoutingState {
 export interface SpaceState {
   spread: Control;
   width: Control;
+  // Start-phase randomization (the SPACE panel's PHASE knob).
   drift: Control;
+  // Continuous pitch wander, per voice (the SPACE panel's DRIFT knob).
+  pitchDrift: Control;
 }
 
 export interface VoiceState {
@@ -98,7 +101,7 @@ const DEFAULTS: VoiceState = {
   lfo2: { mode: { value: 0 }, frequency: { value: 0 }, modAmount: { value: 0 }, destination: { value: 0 }, sync: { value: 0 }, div: { value: 4 } },
   voiceConfig: { voiceMode: { value: 0 }, glideTime: { value: 0 }, retrigger: { value: 1 } },
   routing: { routing: { value: 0 }, fmIndex: { value: 0 }, subLevel: { value: 31.75 } },
-  space: { spread: { value: 0 }, width: { value: 0 }, drift: { value: 0 } },
+  space: { spread: { value: 0 }, width: { value: 0 }, drift: { value: 0 }, pitchDrift: { value: 0 } },
 };
 
 function mergeControl(defaultControl: Control, saved?: Control): Control {

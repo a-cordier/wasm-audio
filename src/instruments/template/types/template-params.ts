@@ -28,7 +28,8 @@ export const TemplateParamId = Object.freeze({
   LFO_AMOUNT: 6, // continuous 0..127 → 0..±1 st vib   → knob
   LFO_SYNC: 7,   // toggle 0|127: follow master clock  → SYNC button
   LFO_DIV: 8,    // discrete: index into DIVISIONS     → stepper (ghosted when free)
-  PARAM_COUNT: 9,
+  DRIFT: 9,      // continuous 0..127 → ±50 cents wander → knob (dsp/drift.h twin)
+  PARAM_COUNT: 10,
 });
 
 // Discrete option sets, mirrored by the worklet.

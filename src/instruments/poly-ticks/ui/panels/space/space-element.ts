@@ -52,11 +52,22 @@ export class Space extends SynthPanel {
             <label>width</label>
           </div>
           <div class="space-control">
-            <div class="knob-control drift-control">
+            <div class="knob-control phase-control">
               <control-learn-wrapper controlID=${ControlID.PHASE_DRIFT}>
                 <knob-element
                   .value=${this.state.drift.value as number}
                   @change=${(e: CustomEvent) => this.dispatchChange(SpaceEvent.DRIFT, e.detail.value)}
+                ></knob-element>
+              </control-learn-wrapper>
+            </div>
+            <label>phase</label>
+          </div>
+          <div class="space-control">
+            <div class="knob-control drift-control">
+              <control-learn-wrapper controlID=${ControlID.PITCH_DRIFT}>
+                <knob-element
+                  .value=${this.state.pitchDrift.value as number}
+                  @change=${(e: CustomEvent) => this.dispatchChange(SpaceEvent.PITCH_DRIFT, e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>
             </div>
@@ -97,12 +108,13 @@ export class Space extends SynthPanel {
         width: 100%;
       }
 
-      .spread-control { --knob-size: 36px; }
-      .width-control { --knob-size: 36px; }
-      .drift-control { --knob-size: 32px; }
+      .spread-control { --knob-size: 32px; }
+      .width-control { --knob-size: 32px; }
+      .phase-control { --knob-size: 30px; }
+      .drift-control { --knob-size: 30px; }
 
       @container (max-width: 100px) {
-        .spread-control, .width-control, .drift-control { --knob-size: 30px; }
+        .spread-control, .width-control, .phase-control, .drift-control { --knob-size: 28px; }
       }
 
       label {
