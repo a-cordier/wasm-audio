@@ -165,7 +165,12 @@ export class RudimentController
     if (!this.node) {
       return {
         version: STATE_VERSION,
-        config: { ...DEFAULT_CONFIG, laneNotes: [...DEFAULT_CONFIG.laneNotes], laneMutes: [...DEFAULT_CONFIG.laneMutes] },
+        config: {
+          ...DEFAULT_CONFIG,
+          laneNotes: [...DEFAULT_CONFIG.laneNotes],
+          laneMutes: [...DEFAULT_CONFIG.laneMutes],
+          laneLabels: [...DEFAULT_CONFIG.laneLabels],
+        },
         patterns: [],
         activePattern: 0,
         bank: this._bank,
@@ -340,6 +345,17 @@ export class RudimentController
 
   setLaneNote(lane: number, note: number): void {
     this.node?.config.setLaneNote(lane, note);
+    this.scheduleAutosave();
+    this.dispatchEvent(new CustomEvent("config-change"));
+  }
+
+  /** "" = no label: the lane shows its note. */
+  getLaneLabel(lane: number): string {
+    return this.node?.config.getLaneLabel(lane) ?? "";
+  }
+
+  setLaneLabel(lane: number, label: string): void {
+    this.node?.config.setLaneLabel(lane, label);
     this.scheduleAutosave();
     this.dispatchEvent(new CustomEvent("config-change"));
   }

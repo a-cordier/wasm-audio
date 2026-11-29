@@ -46,6 +46,8 @@ export const LANE_COUNT = 11;
 export const LANE_CAPACITY = 16;
 
 export interface LaneSpec {
+  /** Authoring alias for factory presets only — never displayed: a lane
+   * shows its note (or the user's label), whatever kit it drives. */
   name: string;
   note: number;
 }
@@ -69,6 +71,9 @@ export const DEFAULT_LANES: readonly LaneSpec[] = [
 /** The three brush levels (velocity). Accent is simply the loudest hit. */
 export const VELOCITY_LEVELS = [60, 100, 127] as const;
 export const VELOCITY_LEVEL_NAMES = ["SOFT", "MID", "ACC"] as const;
+
+/** Lane label length cap (the lane header is narrow). */
+export const LANE_LABEL_MAX = 6;
 
 export const enum ConfigParam {
   BPM = 0,
@@ -99,6 +104,9 @@ export interface RudimentConfig {
   laneNotes: number[];
   /** LANE_COUNT entries. */
   laneMutes: boolean[];
+  /** LANE_COUNT entries; "" = the lane header shows its note. Main-thread
+   * only (the worklet never needs it). */
+  laneLabels: string[];
 }
 
 export const MAX_STEPS = 64;
@@ -132,7 +140,14 @@ export const DEFAULT_CONFIG: RudimentConfig = {
   metronome: false,
   laneNotes: DEFAULT_LANES.map((l) => l.note),
   laneMutes: DEFAULT_LANES.map(() => false),
+  laneLabels: DEFAULT_LANES.map(() => ""),
 };
+
+/** Canonical label form: one-spaced, trimmed, upper-case, capped. */
+export function sanitizeLabel(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/\s+/g, " ").trim().toUpperCase().slice(0, LANE_LABEL_MAX);
+}
 
 // --- Serialization ---
 

@@ -23,7 +23,6 @@ import { TransportKeys } from "./transport-keys";
 import {
   BANK_SIZE,
   DEFAULT_CONFIG,
-  DEFAULT_LANES,
   DEFAULT_PATTERN_STEPS,
   LANE_COUNT,
   MAX_STEPS,
@@ -39,6 +38,7 @@ import { ControlID } from "../../../control/types";
 import { ToolbarEvent } from "./panels/rudiment-toolbar";
 import { PatternEvent } from "./panels/drum-selector-panel";
 import { PAGE_STEPS } from "./panels/drum-grid-panel";
+import type { DrumGridPanel } from "./panels/drum-grid-panel";
 import { SynthChangeEvent } from "../../../types/events";
 import type { Plugin } from "../../../core/types";
 
@@ -86,6 +86,7 @@ export class RudimentElement extends LitElement {
   @state() private page = 0;
   @state() private switchMode: number = DEFAULT_CONFIG.switchMode;
   @state() private laneNotes: number[] = [...DEFAULT_CONFIG.laneNotes];
+  @state() private laneLabels: string[] = [...DEFAULT_CONFIG.laneLabels];
   /** Raw per-lane length of the selected pattern (0 = follows STEPS). */
   @state() private laneLengthsRaw: number[] = new Array(LANE_COUNT).fill(0);
   @state() private filled: boolean[] = new Array(PATTERN_COUNT).fill(false);
@@ -149,6 +150,7 @@ export class RudimentElement extends LitElement {
     this.gate = config.gate;
     this.laneMutes = [...config.laneMutes];
     this.laneNotes = [...config.laneNotes];
+    this.laneLabels = [...config.laneLabels];
     this.switchMode = config.switchMode;
     this.transport = this.sequencer.transportState;
   }
@@ -301,7 +303,8 @@ export class RudimentElement extends LitElement {
             </div>
             <drum-grid-panel
               .pattern=${this.pattern}
-              .laneNames=${DEFAULT_LANES.map((l) => l.name)}
+              .laneTitles=${this.laneTitles}
+              .laneNoteNames=${this.laneNotes.map(noteName)}
               .laneLengths=${this.laneLengths}
               .laneMutes=${this.laneMutes}
               .selectedLane=${this.selectedLane}
@@ -311,6 +314,7 @@ export class RudimentElement extends LitElement {
               @hit-change=${this.onHitChange}
               @lane-select=${(e: CustomEvent) => (this.selectedLane = e.detail.lane)}
               @lane-mute=${this.onLaneMute}
+              @lane-label=${(e: CustomEvent) => this.sequencer.setLaneLabel(e.detail.lane, e.detail.label)}
             ></drum-grid-panel>
           </div>
         </row-element>
@@ -327,7 +331,11 @@ export class RudimentElement extends LitElement {
     return html`
       <div class="lane-strip">
         <div class="lcd-control lane-name">
-          <lcd-element .text=${DEFAULT_LANES[lane].name}></lcd-element>
+          <lcd-element
+            .text=${this.laneTitles[lane]}
+            title="double-click to label this lane"
+            @dblclick=${() => this.renameLane(lane)}
+          ></lcd-element>
         </div>
         <div class="lcd-control">
           <label class="ctrl-label">NOTE</label>
@@ -348,6 +356,16 @@ export class RudimentElement extends LitElement {
         <button class="toggle-btn" title="clear this lane in this pattern" @click=${() => this.sequencer.clearLane(lane)}>CLR</button>
       </div>
     `;
+  }
+
+  /** Header text per lane: the user's label, else the note it sends. */
+  private get laneTitles(): string[] {
+    return this.laneNotes.map((note, lane) => this.laneLabels[lane] || noteName(note));
+  }
+
+  private renameLane(lane: number) {
+    const grid = this.shadowRoot?.querySelector("drum-grid-panel") as DrumGridPanel | null;
+    void grid?.beginRename(lane);
   }
 
   private setLaneNote(lane: number, note: number) {

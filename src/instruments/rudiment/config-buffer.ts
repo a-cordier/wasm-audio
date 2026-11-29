@@ -22,6 +22,7 @@ import {
   LANE_COUNT,
   PATTERN_COUNT,
   RudimentConfig,
+  sanitizeLabel,
   Subdivision,
   SUBDIVISIONS,
   SwitchMode,
@@ -31,6 +32,8 @@ import {
 export class RudimentConfigBuffer {
   readonly buffer: SharedArrayBuffer;
   private readonly view: Float32Array;
+  // Labels ride along main-thread only — the worklet never reads them.
+  private readonly labels: string[] = DEFAULT_CONFIG.laneLabels.map(() => "");
 
   constructor() {
     this.buffer = new SharedArrayBuffer(CONFIG_PARAM_COUNT * Float32Array.BYTES_PER_ELEMENT);
@@ -95,6 +98,15 @@ export class RudimentConfigBuffer {
     return this.view[ConfigParam.LANE_MUTE_BASE + lane] === 1;
   }
 
+  setLaneLabel(lane: number, label: string): void {
+    if (lane < 0 || lane >= LANE_COUNT) return;
+    this.labels[lane] = sanitizeLabel(label);
+  }
+
+  getLaneLabel(lane: number): string {
+    return this.labels[lane] ?? "";
+  }
+
   setConfig(config: RudimentConfig): void {
     this.setBpm(config.bpm);
     this.setSubdivision(config.subdivision);
@@ -106,6 +118,7 @@ export class RudimentConfigBuffer {
     for (let lane = 0; lane < LANE_COUNT; lane++) {
       this.setLaneNote(lane, config.laneNotes[lane] ?? DEFAULT_CONFIG.laneNotes[lane]);
       this.setLaneMute(lane, config.laneMutes[lane] === true);
+      this.setLaneLabel(lane, config.laneLabels?.[lane] ?? "");
     }
   }
 
@@ -126,6 +139,7 @@ export class RudimentConfigBuffer {
       metronome: this.view[ConfigParam.METRONOME] === 1,
       laneNotes,
       laneMutes,
+      laneLabels: [...this.labels],
     };
   }
 }

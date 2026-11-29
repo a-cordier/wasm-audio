@@ -15,9 +15,9 @@
  */
 
 import { LitElement, html, css } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
-import { VELOCITY_LEVELS } from "../../types";
+import { LANE_LABEL_MAX, VELOCITY_LEVELS } from "../../types";
 
 /** Steps on screen at once; longer patterns page through. */
 export const PAGE_STEPS = 16;
@@ -34,8 +34,20 @@ export class DrumGridPanel extends LitElement {
   @property({ attribute: false })
   pattern: number[][] = [];
 
+  /** What each lane header reads: the user's label, else the note name. */
   @property({ attribute: false })
-  laneNames: string[] = [];
+  laneTitles: string[] = [];
+
+  /** The note each lane sends, named (tooltip — a label never hides it). */
+  @property({ attribute: false })
+  laneNoteNames: string[] = [];
+
+  /** Lane whose header is an inline label editor; −1 = none. */
+  @state()
+  private editingLane = -1;
+
+  @state()
+  private editValue = "";
 
   /** Effective cycle length per lane. */
   @property({ attribute: false })
@@ -112,11 +124,23 @@ export class DrumGridPanel extends LitElement {
     }
     return html`
       <div class=${classMap({ lane: true, muted, selected: lane === this.selectedLane })}>
-        <button
-          class="lane-name"
-          title="edit this lane"
-          @click=${() => this.emit("lane-select", { lane })}
-        >${this.laneNames[lane] ?? ""}</button>
+        ${lane === this.editingLane
+          ? html`<input
+              class="lane-input"
+              .value=${this.editValue}
+              maxlength=${LANE_LABEL_MAX}
+              spellcheck="false"
+              @input=${(e: Event) => (this.editValue = (e.target as HTMLInputElement).value.toUpperCase())}
+              @keydown=${this.onEditKey}
+              @keyup=${(e: KeyboardEvent) => e.stopPropagation()}
+              @blur=${() => (this.editingLane = -1)}
+            />`
+          : html`<button
+              class="lane-name"
+              title=${`${this.laneNoteNames[lane] ?? ""} — double-click to label`}
+              @click=${() => this.emit("lane-select", { lane })}
+              @dblclick=${() => this.beginRename(lane)}
+            >${this.laneTitles[lane] ?? ""}</button>`}
         <button
           class=${classMap({ "mute-btn": true, active: muted })}
           title=${muted ? "unmute lane" : "mute lane"}
@@ -126,6 +150,31 @@ export class DrumGridPanel extends LitElement {
       </div>
     `;
   }
+
+  /** Opens the inline label editor on a lane header (also driven by the
+   * lane strip's name LCD). An empty label falls back to the note name. */
+  async beginRename(lane: number) {
+    const title = this.laneTitles[lane] ?? "";
+    // Start from the label itself, never from the note-name fallback.
+    this.editValue = title === this.laneNoteNames[lane] ? "" : title;
+    this.editingLane = lane;
+    await this.updateComplete;
+    const input = this.shadowRoot?.querySelector<HTMLInputElement>(".lane-input");
+    input?.focus();
+    input?.select();
+  }
+
+  private onEditKey = (e: KeyboardEvent) => {
+    // Typing a label must never reach armed devices or transport shortcuts.
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      const lane = this.editingLane;
+      this.editingLane = -1;
+      this.emit("lane-label", { lane, label: this.editValue });
+    } else if (e.key === "Escape") {
+      this.editingLane = -1;
+    }
+  };
 
   private onCellDown(e: PointerEvent, lane: number, step: number, velocity: number) {
     if (e.button !== 0) return;
@@ -205,6 +254,23 @@ export class DrumGridPanel extends LitElement {
     .lane-name {
       text-align: left;
       padding-left: 0.4em;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .lane-input {
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 0 0.3em;
+      border: 1px solid var(--rudiment-accent);
+      border-radius: 2px;
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      font: inherit;
+      font-size: 0.6em;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      outline: none;
     }
 
     .lane.selected .lane-name {

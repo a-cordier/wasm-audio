@@ -26,6 +26,7 @@ import {
   PATTERN_COUNT,
   RudimentConfig,
   RudimentState,
+  sanitizeLabel,
   SerializedDrumPattern,
   SerializedHit,
   STATE_VERSION,
@@ -47,6 +48,7 @@ export function sanitizeConfig(raw: unknown): RudimentConfig {
   const c = (raw ?? {}) as Partial<RudimentConfig>;
   const notes = Array.isArray(c.laneNotes) ? c.laneNotes : [];
   const mutes = Array.isArray(c.laneMutes) ? c.laneMutes : [];
+  const labels = Array.isArray(c.laneLabels) ? c.laneLabels : [];
   return {
     bpm: num(c.bpm, DEFAULT_CONFIG.bpm),
     subdivision: num(c.subdivision, DEFAULT_CONFIG.subdivision) as Subdivision,
@@ -59,6 +61,8 @@ export function sanitizeConfig(raw: unknown): RudimentConfig {
     // new ones from the defaults.
     laneNotes: DEFAULT_CONFIG.laneNotes.map((d, i) => num(notes[i], d)),
     laneMutes: DEFAULT_CONFIG.laneMutes.map((d, i) => (typeof mutes[i] === "boolean" ? mutes[i] : d)),
+    // Saves from before labels existed load with note names.
+    laneLabels: DEFAULT_CONFIG.laneLabels.map((_, i) => sanitizeLabel(labels[i])),
   };
 }
 

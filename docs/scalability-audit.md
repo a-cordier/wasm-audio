@@ -149,9 +149,13 @@ Item 13 shipped (RUDIMENT, `src/instruments/rudiment`); dispositions:
 - **Ratchets/flams, per-step probability and direction modes deferred** —
   drums run forward and loop; the processor has no `_resolveStep` modes
   and no end-of-sequence path.
-- **Lanes stay fixed at 11 names** — NOTE edits retarget a lane but its
-  label stays (KICK sending 40 still reads KICK). Buffers stride by 16
-  lanes, so appending lanes needs no re-layout of saved patterns.
+- **Lane headers show the NOTE, not a voice name** (follow-up, user
+  request): a lane reads its assigned note ("C2") unless the user gives it
+  a label (double-click the header or the lane strip's LCD; ≤6 chars, empty
+  = back to the note; the note stays in the tooltip and the NOTE stepper).
+  Labels are main-thread config (`laneLabels`), travel with presets, and
+  label-less saves load with note names. Lane COUNT stays 11; buffers
+  stride by 16, so appending lanes needs no re-layout of saved patterns.
 - **LEN stepping lands on STEPS before PAT** (17 → 16 → 15 … 1 → PAT):
   an explicit length equal to STEPS sounds identical to PAT until STEPS
   changes. Accepted.

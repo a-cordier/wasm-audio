@@ -60,6 +60,7 @@ function state(patterns: SerializedDrumPattern[], overrides: Partial<RudimentCon
       ...DEFAULT_CONFIG,
       laneNotes: [...DEFAULT_CONFIG.laneNotes],
       laneMutes: [...DEFAULT_CONFIG.laneMutes],
+      laneLabels: [...DEFAULT_CONFIG.laneLabels],
       ...overrides,
     },
     patterns,
