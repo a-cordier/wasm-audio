@@ -56,9 +56,10 @@ namespace Monolog {
 		LFO_KEY_SYNC,
 		LFO_SYNC,
 		LFO_DIV,
+		DRIFT,
 		// Explicit value so the check:conventions regex sees this layer too
 		// (an implicit trailing member is invisible to it). Append-only.
-		PARAM_COUNT = 31,
+		PARAM_COUNT = 32,
 	};
 
 	class Engine {
@@ -175,6 +176,7 @@ namespace Monolog {
 
 			applyParams();
 			refreshGlideCache();
+			voice.tickDrift(static_cast<int>(renderFrames));
 
 			for (unsigned s = 0; s < renderFrames; ++s) {
 				updateGlide();
@@ -226,6 +228,10 @@ namespace Monolog {
 			voice.setSubMode(static_cast<Oscillator::Mode>(static_cast<uint32_t>(params[pi(ParamId::SUB_WAVE)])));
 			// Unison detune amount: 0..50 cents on the second main oscillator.
 			voice.setDetune(zeroOneRange.map(params[pi(ParamId::DETUNE)], midiRange) * 50.f);
+			// Continuous pitch drift depth, 0..±50 cents, squared taper (the
+			// glideTimeSec idiom) for fine control in the low throw.
+			float driftT = zeroOneRange.map(params[pi(ParamId::DRIFT)], midiRange);
+			voice.setDriftDepth(driftT * driftT * 50.f);
 			voice.setCutoff(cutoffRange.map(params[pi(ParamId::CUTOFF)], midiRange));
 			voice.setResonance(resonanceRange.map(params[pi(ParamId::RESONANCE)], midiRange));
 			voice.setDrive(driveRange.map(params[pi(ParamId::DRIVE)], midiRange));

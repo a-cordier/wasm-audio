@@ -7,6 +7,7 @@ export interface MonologState {
     subWave: { value: number };
     subOctave: { value: number };
     detune: { value: number };
+    drift: { value: number };
   };
   filter: {
     model: { value: number };
@@ -54,6 +55,9 @@ export function createMonologState(partial?: Partial<any>): MonologState {
       subWave: { value: 2 },
       subOctave: { value: 0 },
       detune: { value: 0 },
+      // 0 so every old preset keeps sounding byte-identical (mergeSection
+      // back-fills missing fields with this default).
+      drift: { value: 0 },
     },
     filter: {
       model: { value: 0 },

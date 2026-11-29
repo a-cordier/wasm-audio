@@ -17,6 +17,7 @@
 
 #include "constants.h"
 #include "dc-blocker.h"
+#include "drift.h"
 #include "envelope.h"
 #include "filter.h"
 #include "lfo.h"
@@ -65,6 +66,8 @@ namespace Monolog {
 			screamerFilter(sampleRate),
 			korgFilter(sampleRate),
 			lfo(sampleRate),
+			drift(sampleRate),
+			drift2(sampleRate),
 			dcBlocker(sampleRate),
 			ampEnv(sampleRate, 1.f, 0.f, 0.01f, 0.3f, 0.5f),
 			// 50 ms filter-env release: with 0 the cutoff modulation vanished in
@@ -127,6 +130,14 @@ namespace Monolog {
 			float lfoMod = sLfoAmount * lfoFade * lfoSample;
 			applyLfo(lfoMod, frequency);
 
+			// Continuous pitch drift: ratios refresh once per block in
+			// tickDrift(), so the per-sample cost is a multiply. Applied
+			// after glide and LFO, before the oscillator reads. Each "VCO"
+			// wanders on its own trace: osc1 (and the sub, its divider)
+			// follow trace 1 here; osc2 folds in trace 2 at its read below,
+			// so the DETUNE pair beats at a living rate instead of a fixed one.
+			if (driftDepthCents > 0.f) frequency *= driftRatio;
+
 			osc.setDutyCycle(pulseWidth);
 			osc2.setDutyCycle(pulseWidth);
 			// Detuned unison: a second main oscillator offset by a few cents. At
@@ -135,7 +146,7 @@ namespace Monolog {
 			// when it re-enters, so its stale phase is irrelevant).
 			float oscOut = (detuneCents == 0.f)
 				? osc.nextSample(frequency)
-				: 0.5f * (osc.nextSample(frequency) + osc2.nextSample(frequency));
+				: 0.5f * (osc.nextSample(frequency) + osc2.nextSample(frequency * drift2Ratio));
 			float subOut = (sSubLevel > 0.f) ? subOsc.nextSample(frequency) * sSubLevel : 0.f;
 			float noiseOut = noise.nextSample() * sNoiseLevel;
 			// Deliberately unnormalised. The sum can exceed unity and push the
@@ -278,6 +289,28 @@ namespace Monolog {
 		}
 		void setAccentAmount(float a) { accentAmount = a; }
 		void setDirt(float d) { dirtAmount = d; }
+		// Continuous pitch drift depth (dsp/drift.h), in cents.
+		void setDriftDepth(float cents) { driftDepthCents = cents; }
+
+		// Once per block from Engine::process: advance the drift kernels and
+		// cache the pitch ratios — two exp2 per block, none per sample. The
+		// kernels keep wandering at depth 0 so dialing the knob up resumes
+		// an in-flight trace instead of easing away from a parked zero.
+		// osc2's trace is stored RELATIVE to osc1's (v2 − v1): frequency
+		// already carries driftRatio when osc2 reads it, so the relative
+		// form lands osc2 on exactly base·2^(cents·v2/1200) — two VCOs,
+		// each on its own full-depth wander.
+		void tickDrift(int frames) {
+			float v1 = drift.nextBlock(frames);
+			float v2 = drift2.nextBlock(frames);
+			if (driftDepthCents > 0.f) {
+				driftRatio = std::exp2(driftDepthCents * v1 * (1.f / 1200.f));
+				drift2Ratio = std::exp2(driftDepthCents * (v2 - v1) * (1.f / 1200.f));
+			} else {
+				driftRatio = 1.f;
+				drift2Ratio = 1.f;
+			}
+		}
 
 		void setFilterModel(FilterModel model) {
 			if (model == filterModel) return;
@@ -384,6 +417,8 @@ namespace Monolog {
 		Filter::Screamer::ScreamerKernel screamerFilter;
 		Filter::Korg::Korg35Kernel korgFilter;
 		LFOKernel lfo;
+		DriftKernel drift;
+		DriftKernel drift2;
 		Oversampler2x dirtOversampler;
 		DCBlocker dcBlocker;
 
@@ -420,6 +455,9 @@ namespace Monolog {
 		float accentAmount = 0.0f;
 		float dirtAmount = 0.0f;
 		float detuneCents = 0.0f;
+		float driftDepthCents = 0.0f;
+		float driftRatio = 1.0f;
+		float drift2Ratio = 1.0f; // osc2's trace, relative to osc1's
 		static constexpr float ACCENT_CUTOFF = 0.30f;    // cutoff add at full accent
 		static constexpr float ACCENT_AMP = 0.30f;       // amp boost at full accent
 		// 0.75 so the default keyboard/sequencer velocity of 100 (curved:

@@ -2,7 +2,7 @@ import { createWasmProcessor } from "./wasm-worklet-processor.js";
 import { createMidiDrain } from "./worklet-drain.js";
 import createModule from "./monolog-kernel.wasmmodule.js";
 
-const PARAM_COUNT = 31;
+const PARAM_COUNT = 32;
 
 const wasm = await createModule();
 

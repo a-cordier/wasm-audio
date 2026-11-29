@@ -31,7 +31,8 @@ export const MonologParamId = Object.freeze({
   LFO_KEY_SYNC: 28,
   LFO_SYNC: 29, // toggle 0|127: LFO follows the master clock
   LFO_DIV: 30, // discrete: index into DIVISIONS (core/divisions.ts)
-  PARAM_COUNT: 31,
+  DRIFT: 31, // continuous pitch drift depth (dsp/drift.h), 0..±50 cents
+  PARAM_COUNT: 32,
 });
 
 // Must match wasm_audio::Monolog::FilterModel

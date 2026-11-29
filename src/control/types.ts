@@ -158,6 +158,11 @@ export enum ControlID {
   TAPE_SAT,
   TAPE_AGE,
   TAPE_HISS,
+
+  // DRIFT, continuous pitch wander (ROADMAP item 15) — appended
+  ML_DRIFT,
+  PITCH_DRIFT,
+  TPL_DRIFT,
 }
 
 export interface ControlSignal {

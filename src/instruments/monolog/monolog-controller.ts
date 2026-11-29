@@ -125,6 +125,7 @@ export class MonologController extends EventTarget implements InstrumentPlugin, 
       ControlID.ML_LFO_RATE, ControlID.ML_LFO_AMOUNT, ControlID.ML_LFO_DELAY,
       ControlID.ML_GLIDE,
       ControlID.ML_DETUNE, ControlID.ML_ACCENT, ControlID.ML_DIRT,
+      ControlID.ML_DRIFT,
     ].map((id) => ({ id, name: ControlID[id].replace(/^ML_/, "").replace(/_/g, " ") }));
   }
 
@@ -176,6 +177,12 @@ export class MonologController extends EventTarget implements InstrumentPlugin, 
   setDetune(value: number) {
     this.state.osc.detune.value = value;
     this.sendParam(MonologParamId.DETUNE, value);
+    this.dispatch(MonologEvent.OSC, { ...this.state.osc });
+  }
+
+  setDrift(value: number) {
+    this.state.osc.drift.value = value;
+    this.sendParam(MonologParamId.DRIFT, value);
     this.dispatch(MonologEvent.OSC, { ...this.state.osc });
   }
 
@@ -382,6 +389,7 @@ export class MonologController extends EventTarget implements InstrumentPlugin, 
     this.sendParam(MonologParamId.SUB_OCTAVE, s.osc.subOctave.value);
     this.sendParam(MonologParamId.SUB_WAVE, OscModeToCpp[s.osc.subWave.value]);
     this.sendParam(MonologParamId.DETUNE, s.osc.detune.value);
+    this.sendParam(MonologParamId.DRIFT, s.osc.drift.value);
     this.sendParam(MonologParamId.ACCENT, s.performance.accent.value);
     this.sendParam(MonologParamId.DIRT, s.performance.dirt.value);
   }
@@ -441,6 +449,8 @@ export class MonologController extends EventTarget implements InstrumentPlugin, 
 
     reg(ControlID.ML_DETUNE, MonologParamId.DETUNE, MonologEvent.OSC,
       (v) => { this.state.osc.detune.value = v; }, () => this.state.osc);
+    reg(ControlID.ML_DRIFT, MonologParamId.DRIFT, MonologEvent.OSC,
+      (v) => { this.state.osc.drift.value = v; }, () => this.state.osc);
     reg(ControlID.ML_ACCENT, MonologParamId.ACCENT, MonologEvent.PERFORMANCE,
       (v) => { this.state.performance.accent.value = v; }, () => this.state.performance);
     reg(ControlID.ML_DIRT, MonologParamId.DIRT, MonologEvent.PERFORMANCE,

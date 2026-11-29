@@ -179,6 +179,10 @@ export class MonologElement extends LitElement {
               <knob-element .value=${this.oscState.detune.value} .label=${"DETUNE"}
                 @change=${(e: CustomEvent) => this.controller.setDetune(e.detail.value)}></knob-element>
             </control-learn-wrapper>
+            <control-learn-wrapper .controlID=${ControlID.ML_DRIFT}>
+              <knob-element .value=${this.oscState.drift.value} .label=${"DRIFT"}
+                @change=${(e: CustomEvent) => this.controller.setDrift(e.detail.value)}></knob-element>
+            </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.ML_PW}>
               <knob-element .value=${this.oscState.pulseWidth.value} .label=${"PW"}
                 @change=${(e: CustomEvent) => this.controller.setPulseWidth(e.detail.value)}></knob-element>
