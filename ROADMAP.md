@@ -420,13 +420,34 @@ WowGen at block rate) as the reference idiom. PARAM_COUNT trios 32/44/10
 guarded by check:conventions; max-everything stress (drift + detune + full
 pitch LFO) renders finite.
 
-### 16. [ ] Granular sampler instrument
-The app's first sample path: file upload → decodeAudioData → IndexedDB by
-content hash; slot state references the id; preset EXPORT embeds samples
-(size-capped). JS-worklet grain engine (POSITION SIZE DENSITY JITTER PITCH
-SPREAD REVERSE scan; amp ADSR; drumlin-style sample-accurate triggers),
-waveform-canvas panel. Deferred inside the item: resampling AUDIO IN,
-factory samples.
+### 16. [x] GRAINFIELD — granular sampler instrument — done 2026-11-29
+Three build batches + ear QA. The app's first sample path:
+`core/sample-store.ts` (the first IndexedDB code) keeps the ORIGINAL
+ENCODED file keyed by its SHA-256 — dedupe by construction, ids never
+collide, nothing deletes (eject leaves IDB alone; GC is a future
+sample-manager item) — slot state carries only `{id, name}`, and decoded
+PCM reaches the worklet as the app's first transferable postMessage.
+Pure-JS grain engine: 8 note-keyed voices (steal-oldest) over one global
+64-grain pool, shared 2048-float Hann table, linear-interp wrapped reads,
+drumlin's frame-stamped trigger idiom with note-OFFs kept for the ADSR,
+per-block SCAN playhead, overlap gain `1/√(density·size)`. 13 params, all
+learnable; sage accent; the panel's waveform is the app's first `<canvas>`
+(dpr-aware, redraws on update — nothing animates). Measured: C4→C5 doubles
+the spectral peak; density character confirmed after a degenerate first
+test (pure tone + zero jitter phase-combs between identical grains) was
+rebuilt — low density CV 3.56 with 92% near-silent windows vs 0.06/0% high.
+Preset EXPORT embeds referenced samples base64 under a top-level additive
+`samples` field (8 MB/sample cap; over-cap travels as a reference and lands
+MISSING); import re-hashes, so a forged id stores under its true hash and
+the forged reference stays missing. **Factory samples un-deferred**: 6
+synthesized mono WAVs (998 KB — rust/fog/murk/thud/grit/chime, rendered
+deterministically by `scripts/factory-samples.mjs`, licensing-free by
+construction), manifest `core/factory-samples.ts` with known content
+hashes; a `getSample()` miss on a factory id fetches from the app's own
+origin, hash-verifies and heals into IDB — verified from a wiped store:
+FOG BED opened empty → ready → audible, all 6 files hash-match. Six
+factory device presets pair bank samples with grain settings. Still
+deferred: resampling AUDIO IN.
 
 ### 17. [ ] STUTTER — clock-synced beat repeat
 Worklet send effect: ~2 s input ring, slice sized by `core/divisions.ts`

@@ -155,18 +155,33 @@ drift — chords decorrelate, width for free). PARAM_COUNT bumped in all
 three layers per synth; `mergeSection`
 defaults 0 so old presets load. TAPE's wow is the same algorithm in JS.
 
-### 16. Granular sampler instrument
+### 16. GRAINFIELD — granular sampler instrument — LANDED 2026-11-29
+
+Shipped as sketched, with these deviations: **factory samples un-deferred**
+mid-item (the user's call) — but synthesized, not sourced: a deterministic
+Node script (`scripts/factory-samples.mjs`, seeded xorshift + the house
+polyBLEP idiom) renders the 6-sample bank into `public/samples/`, so the
+repo redistributes nothing it doesn't own; the shipped format is plain
+16-bit mono **WAV** (998 KB total — small enough that FLAC/MP3 encoding
+complexity bought nothing); a store miss on a factory id heals by fetching
+from the app's own origin and verifying the manifest hash, which is also
+what makes factory GRAINFIELD presets sound on first launch. The waveform
+canvas redraws from Lit `updated()` on prop change, no rAF — nothing
+animates continuously. Grain spawning keeps note-OFFs (unlike drumlin) —
+they gate the amp ADSR. No per-grain markers in v1: position marker + SIZE
+window over 1024-bin min/max peaks. Measurements live in the ROADMAP entry.
 
 The app's first sample path: file upload → `decodeAudioData` → IndexedDB
 store keyed by content hash; slot state references the sample id; preset
 EXPORT embeds the sample (size-capped) so presets still travel; import
-restores. Engine: JS worklet per the flavour rule (grain count may be the
-wasm/SIMD crossover — profile before porting). Hann-windowed grains:
-POSITION / SIZE (10–500 ms) / DENSITY / JITTER / PITCH (note + semis) /
-SPREAD (per-grain pan) / REVERSE chance / scan rate; amp ADSR; drumlin-style
-sample-accurate frame-stamped triggers so the sequencers drive it. Panel:
-waveform canvas with position/grain markers + standard knob/LCD idioms.
-Deferred within the item: resampling AUDIO IN, factory samples.
+restores (re-hashed — a forged id can't poison the store). Engine: JS
+worklet per the flavour rule (grain count may be the wasm/SIMD crossover —
+profile before porting). Hann-windowed grains: POSITION / SIZE (10–500 ms)
+/ DENSITY / JITTER / PITCH (note + semis) / SPREAD (per-grain pan) /
+REVERSE chance / scan rate; amp ADSR; drumlin-style sample-accurate
+frame-stamped triggers so the sequencers drive it. Panel: waveform canvas
+with position/size markers + standard knob/LCD idioms. Still deferred:
+resampling AUDIO IN.
 
 ### 17. STUTTER — clock-synced beat repeat
 

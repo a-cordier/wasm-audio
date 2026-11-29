@@ -22,6 +22,7 @@ import { MidiEvent, MidiTarget } from "../../midi/types";
 import { isNoteOn, isNoteOff } from "../../midi/codec/decode";
 import { ControlID } from "../../control/types";
 import { getSample, putSampleFile, MAX_SAMPLE_BYTES, SampleRecord } from "../../core/sample-store";
+import { FACTORY_SAMPLE_ID } from "../../core/factory-samples";
 import {
   InstrumentPlugin,
   PluginDescriptor,
@@ -163,9 +164,31 @@ export class GrainfieldController extends EventTarget implements InstrumentPlugi
   }
 
   getFactoryPresets(): PresetEntry[] {
-    // Sample-less INIT only; factory presets with samples are deferred
-    // (the factory-preset script does not carry sample bytes).
-    return [{ name: "INIT", state: createGrainfieldState() }];
+    // Each preset references a factory-bank sample by its content hash:
+    // the store heals a miss from public/samples (fetch + hash-verify), so
+    // these sound right on first launch with nothing in IndexedDB yet.
+    const p = (
+      name: string,
+      sample: string,
+      grain: Partial<Record<"size" | "density" | "jitter" | "reverse", number>>,
+      field: Partial<Record<"position" | "scan" | "spread" | "pitch", number>>,
+      amp: Partial<Record<"attack" | "decay" | "sustain" | "release" | "level", number>> = {},
+    ): PresetEntry => {
+      const state = createGrainfieldState({ sample: { id: FACTORY_SAMPLE_ID[sample], name: sample } });
+      for (const [k, v] of Object.entries(grain)) state.grain[k as keyof typeof state.grain].value = v;
+      for (const [k, v] of Object.entries(field)) state.field[k as keyof typeof state.field].value = v;
+      for (const [k, v] of Object.entries(amp)) state.amp[k as keyof typeof state.amp].value = v;
+      return { name, state };
+    };
+    return [
+      { name: "INIT", state: createGrainfieldState() },
+      p("FOG BED", "fog", { size: 95, density: 100, jitter: 45, reverse: 20 }, { position: 25, scan: 72, spread: 85 }, { attack: 60, release: 85 }),
+      p("RUST DUST", "rust", { size: 25, density: 55, jitter: 85, reverse: 45 }, { position: 5, spread: 95 }, { attack: 5, release: 50 }),
+      p("MURK PAD", "murk", { size: 110, density: 90, jitter: 25 }, { position: 30, scan: 68, spread: 60 }, { attack: 70, release: 95 }),
+      p("THUD KEYS", "thud", { size: 105, density: 110, jitter: 5 }, { position: 0, spread: 10 }, { attack: 0, release: 30 }),
+      p("SURFACE", "grit", { size: 60, density: 105, jitter: 70, reverse: 30 }, { position: 15, scan: 70, spread: 75 }, { attack: 40, release: 70 }),
+      p("GLASS", "chime", { size: 45, density: 85, jitter: 60, reverse: 35 }, { position: 8, scan: 66, spread: 100 }, { attack: 20, release: 75 }),
+    ];
   }
 
   // --- Sample path ---

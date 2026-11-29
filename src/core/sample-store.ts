@@ -30,6 +30,8 @@
  * item, deliberately out of v1.
  */
 
+import { FACTORY_SAMPLES } from "./factory-samples";
+
 export interface SampleRecord {
   id: string; // SHA-256 hex of bytes
   name: string; // original file name (display only)
@@ -107,7 +109,33 @@ export async function getSample(id: string): Promise<SampleRecord | null> {
   const rec = await requestAsPromise<SampleRecord | undefined>(
     db.transaction(STORE, "readonly").objectStore(STORE).get(id),
   );
-  return rec ?? null;
+  if (rec) return rec;
+  return healFactorySample(id);
+}
+
+/**
+ * A store miss on a factory id fetches the shipped file from the app's own
+ * origin, verifies its content hash and heals it into the store — after
+ * which the sample behaves exactly like an upload. Misses on anything else
+ * stay misses ("MISSING", healable by a preset import).
+ */
+async function healFactorySample(id: string): Promise<SampleRecord | null> {
+  const entry = FACTORY_SAMPLES.find((s) => s.id === id);
+  if (!entry) return null;
+  try {
+    const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
+    const res = await fetch(`${base}${entry.file}`);
+    if (!res.ok) return null;
+    const bytes = await res.arrayBuffer();
+    if ((await hashBytes(bytes)) !== id) {
+      console.warn(`sample store: shipped ${entry.file} does not match its manifest hash`);
+      return null;
+    }
+    return putSampleBytes(bytes, entry.name, "audio/wav");
+  } catch (err) {
+    console.warn(`sample store: factory fetch failed for ${entry.file}`, err);
+    return null;
+  }
 }
 
 export async function hasSample(id: string): Promise<boolean> {
