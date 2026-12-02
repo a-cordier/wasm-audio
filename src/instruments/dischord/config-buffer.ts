@@ -126,6 +126,10 @@ export class DischordConfigBuffer {
     this.view[ConfigParam.STRUM] = Math.max(0, Math.min(MAX_STRUM_MS, ms));
   }
 
+  setHuman(human: number): void {
+    this.view[ConfigParam.HUMAN] = Math.max(0, Math.min(100, human));
+  }
+
   getActivePattern(): number {
     return Math.round(this.view[ConfigParam.ACTIVE_PATTERN]);
   }
@@ -146,6 +150,7 @@ export class DischordConfigBuffer {
     this.setVoicing(config.voicing);
     this.setOrder(config.order);
     this.setStrum(config.strum);
+    this.setHuman(config.human);
   }
 
   getConfig(): DischordConfig {
@@ -165,6 +170,7 @@ export class DischordConfigBuffer {
       voicing: (this.view[ConfigParam.VOICING] === 1 ? 1 : 0) as Voicing,
       order: (this.view[ConfigParam.ORDER] === 1 ? 1 : 0) as EmitOrder,
       strum: this.view[ConfigParam.STRUM],
+      human: this.view[ConfigParam.HUMAN],
     };
   }
 }

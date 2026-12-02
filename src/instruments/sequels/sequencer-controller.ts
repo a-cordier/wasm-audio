@@ -392,6 +392,11 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     this.scheduleAutosave();
   }
 
+  setHuman(human: number): void {
+    this.node?.config.setHuman(human);
+    this.scheduleAutosave();
+  }
+
   // --- Patterns ---
 
   get patternCount(): number {
@@ -498,6 +503,12 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     this.scheduleAutosave();
   }
 
+  /** Sets a step's fire probability (0 = always), keeping the rest of it. */
+  setChance(index: number, chance: number): void {
+    this.node?.pattern.setChance(this.selectedPattern, index, chance);
+    this.scheduleAutosave();
+  }
+
   clearStep(index: number): void {
     this.node?.pattern.clearStep(this.selectedPattern, index);
     this.scheduleAutosave();
@@ -516,15 +527,17 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     return true;
   }
 
-  getStep(index: number): { note: number; velocity: number; slide: boolean } {
-    return this.node?.pattern.getStep(this.selectedPattern, index) ?? { note: 0, velocity: 0, slide: false };
+  getStep(index: number): { note: number; velocity: number; slide: boolean; chance: number } {
+    return (
+      this.node?.pattern.getStep(this.selectedPattern, index) ?? { note: 0, velocity: 0, slide: false, chance: 0 }
+    );
   }
 
   /** Snapshot of a whole pattern, for the UI to mirror. */
-  readPattern(index = this.selectedPattern): { note: number; velocity: number; slide: boolean }[] {
+  readPattern(index = this.selectedPattern): { note: number; velocity: number; slide: boolean; chance: number }[] {
     const out = [];
     for (let i = 0; i < MAX_STEPS; i++) {
-      out.push(this.node?.pattern.getStep(index, i) ?? { note: 0, velocity: 0, slide: false });
+      out.push(this.node?.pattern.getStep(index, i) ?? { note: 0, velocity: 0, slide: false, chance: 0 });
     }
     return out;
   }
@@ -686,6 +699,7 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
       { id: ControlID.SEQ_BPM, name: "BPM" },
       { id: ControlID.SEQ_SWING, name: "SWING" },
       { id: ControlID.SEQ_GATE, name: "GATE" },
+      { id: ControlID.SEQ_HUMAN, name: "HUMAN" },
     ];
   }
 
@@ -708,6 +722,10 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
         break;
       case ControlID.SEQ_GATE:
         this.setGate(5 + (value / 127) * 95);
+        this.dispatchEvent(new CustomEvent("config-change"));
+        break;
+      case ControlID.SEQ_HUMAN:
+        this.setHuman((value / 127) * 100);
         this.dispatchEvent(new CustomEvent("config-change"));
         break;
     }

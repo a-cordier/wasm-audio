@@ -124,6 +124,12 @@ export class SequencerElement extends LitElement {
   private slideMode = false;
 
   @state()
+  private chanceMode = false;
+
+  @state()
+  private human = DEFAULT_CONFIG.human;
+
+  @state()
   private transpose = DEFAULT_CONFIG.transpose;
 
   // 7/16 by default: a dense Euclidean ratio that yields a musical pattern the
@@ -188,7 +194,7 @@ export class SequencerElement extends LitElement {
   private onRecorded = (e: Event) => {
     const { index, note, velocity } = (e as CustomEvent).detail;
     const next = [...this.pattern];
-    next[index] = { note, velocity, slide: false };
+    next[index] = { note, velocity, slide: false, chance: this.pattern[index]?.chance ?? 0 };
     this.pattern = next;
     // Mirror what was captured into the brush so the next manual step matches.
     this.selectedNote = note;
@@ -264,6 +270,7 @@ export class SequencerElement extends LitElement {
     this.switchMode = config.switchMode;
     this.transpose = config.transpose;
     this.metronome = config.metronome;
+    this.human = config.human;
     this.scale = this.sequencer.scale;
     this.contour = this.sequencer.contour;
     this.transport = this.sequencer.transportState;
@@ -421,6 +428,17 @@ export class SequencerElement extends LitElement {
                   @change=${(e: CustomEvent) => this.setGate(e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>
+              <control-learn-wrapper .controlID=${ControlID.SEQ_HUMAN}>
+                <knob-element
+                  .value=${this.human}
+                  .range=${{ min: 0, max: 100 }}
+                  .step=${1}
+                  .label=${"HUMAN"}
+                  label-position="left"
+                  title="Micro-timing: every step lands a touch early or late"
+                  @change=${(e: CustomEvent) => this.setHuman(e.detail.value)}
+                ></knob-element>
+              </control-learn-wrapper>
             </div>
           </div>
           <step-grid-panel
@@ -431,9 +449,12 @@ export class SequencerElement extends LitElement {
             .selectedVelocity=${this.selectedVelocity}
             .editCursor=${this.editCursor}
             .slideMode=${this.slideMode}
+            .chanceMode=${this.chanceMode}
             @step-toggle=${this.onStepToggle}
             @step-slide=${this.onStepSlide}
+            @step-chance=${this.onStepChance}
             @slide-mode=${this.onSlideMode}
+            @chance-mode=${this.onChanceMode}
             @note-select=${this.onNoteSelect}
             @velocity-select=${this.onVelocitySelect}
           ></step-grid-panel>
@@ -552,10 +573,12 @@ export class SequencerElement extends LitElement {
     const newPattern = [...this.pattern];
     if (action === "off") {
       this.sequencer.clearStep(index);
-      newPattern[index] = { note: 0, velocity: 0, slide: false };
+      newPattern[index] = { note: 0, velocity: 0, slide: false, chance: 0 };
     } else {
+      // A fresh paint is a fresh step: feel resets with the rest of it
+      // (clearStep in the buffer sheds the chance byte; setStep repaints).
       this.sequencer.setStep(index, note, velocity, withSlide);
-      newPattern[index] = { note, velocity, slide: withSlide };
+      newPattern[index] = { note, velocity, slide: withSlide, chance: this.pattern[index]?.chance ?? 0 };
     }
     this.pattern = newPattern;
     this.refreshFilled();
@@ -570,8 +593,28 @@ export class SequencerElement extends LitElement {
     this.pattern = newPattern;
   }
 
+  private onStepChance(e: CustomEvent) {
+    const { index, chance } = e.detail;
+    this.sequencer.setChance(index, chance);
+    const newPattern = [...this.pattern];
+    const step = newPattern[index];
+    if (step) newPattern[index] = { ...step, chance };
+    this.pattern = newPattern;
+  }
+
   private onSlideMode(e: CustomEvent) {
     this.slideMode = e.detail.slideMode === true;
+    if (this.slideMode) this.chanceMode = false;
+  }
+
+  private onChanceMode(e: CustomEvent) {
+    this.chanceMode = e.detail.chanceMode === true;
+    if (this.chanceMode) this.slideMode = false;
+  }
+
+  private setHuman(value: number) {
+    this.human = value;
+    this.sequencer.setHuman(this.human);
   }
 
   private onNoteSelect(e: CustomEvent) {
@@ -664,5 +707,5 @@ export class SequencerElement extends LitElement {
 }
 
 function emptyPattern(): StepData[] {
-  return Array.from({ length: MAX_STEPS }, () => ({ note: 0, velocity: 0, slide: false }));
+  return Array.from({ length: MAX_STEPS }, () => ({ note: 0, velocity: 0, slide: false, chance: 0 }));
 }

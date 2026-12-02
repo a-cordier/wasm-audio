@@ -337,6 +337,11 @@ export class RudimentController
     this.scheduleAutosave();
   }
 
+  setHuman(human: number): void {
+    this.node?.config.setHuman(human);
+    this.scheduleAutosave();
+  }
+
   // --- Lanes (device-level: the kit map and the performance mutes) ---
 
   getLaneNote(lane: number): number {
@@ -476,6 +481,26 @@ export class RudimentController
     this.scheduleAutosave();
   }
 
+  getChance(lane: number, step: number): number {
+    return this.node?.pattern.getChance(this.selectedPattern, lane, step) ?? 0;
+  }
+
+  /** Sets a hit's fire probability (0 = always), keeping its velocity. */
+  setChance(lane: number, step: number, chance: number): void {
+    this.node?.pattern.setChance(this.selectedPattern, lane, step, chance);
+    this.scheduleAutosave();
+  }
+
+  getRatchet(lane: number, step: number): number {
+    return this.node?.pattern.getRatchet(this.selectedPattern, lane, step) ?? 0;
+  }
+
+  /** Sets a hit's sub-hit count (0|1 = single, 2..MAX_RATCHET = subs). */
+  setRatchet(lane: number, step: number, ratchet: number): void {
+    this.node?.pattern.setRatchet(this.selectedPattern, lane, step, ratchet);
+    this.scheduleAutosave();
+  }
+
   clearLane(lane: number, index = this.selectedPattern): void {
     this.node?.pattern.clearLane(index, lane);
     this.scheduleAutosave();
@@ -487,6 +512,24 @@ export class RudimentController
     const out: number[][] = [];
     for (let lane = 0; lane < LANE_COUNT; lane++) {
       out.push(this.node?.pattern.readLane(index, lane) ?? new Array(MAX_STEPS).fill(0));
+    }
+    return out;
+  }
+
+  /** Snapshot of a whole pattern's chances (LANE_COUNT × MAX_STEPS). */
+  readChances(index = this.selectedPattern): number[][] {
+    const out: number[][] = [];
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      out.push(this.node?.pattern.readLaneChance(index, lane) ?? new Array(MAX_STEPS).fill(0));
+    }
+    return out;
+  }
+
+  /** Snapshot of a whole pattern's ratchets (LANE_COUNT × MAX_STEPS). */
+  readRatchets(index = this.selectedPattern): number[][] {
+    const out: number[][] = [];
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      out.push(this.node?.pattern.readLaneRatchet(index, lane) ?? new Array(MAX_STEPS).fill(0));
     }
     return out;
   }
@@ -518,6 +561,7 @@ export class RudimentController
       { id: ControlID.RUD_BPM, name: "BPM" },
       { id: ControlID.RUD_SWING, name: "SWING" },
       { id: ControlID.RUD_GATE, name: "GATE" },
+      { id: ControlID.RUD_HUMAN, name: "HUMAN" },
     ];
   }
 
@@ -536,6 +580,10 @@ export class RudimentController
         break;
       case ControlID.RUD_GATE:
         this.setGate(5 + (value / 127) * 95);
+        this.dispatchEvent(new CustomEvent("config-change"));
+        break;
+      case ControlID.RUD_HUMAN:
+        this.setHuman((value / 127) * 100);
         this.dispatchEvent(new CustomEvent("config-change"));
         break;
     }

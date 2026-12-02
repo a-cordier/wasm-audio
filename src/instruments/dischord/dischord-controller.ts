@@ -399,6 +399,11 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
     this.scheduleAutosave();
   }
 
+  setHuman(human: number): void {
+    this.node?.config.setHuman(human);
+    this.scheduleAutosave();
+  }
+
   // --- Patterns ---
 
   get patternCount(): number {
@@ -492,14 +497,28 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
     this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index } }));
   }
 
-  setStep(index: number, degree: number, octave: number, velocity: number, tie = false, quality: Quality = Quality.DIATONIC): void {
-    this.node?.pattern.setStep(this.selectedPattern, index, degree, octave, velocity, tie, quality);
+  setStep(
+    index: number,
+    degree: number,
+    octave: number,
+    velocity: number,
+    tie = false,
+    quality: Quality = Quality.DIATONIC,
+    chance = 0
+  ): void {
+    this.node?.pattern.setStep(this.selectedPattern, index, degree, octave, velocity, tie, quality, chance);
     this.scheduleAutosave();
   }
 
   /** Toggles the chord tie on a step, keeping the rest of the step. */
   setTie(index: number, tie: boolean): void {
     this.node?.pattern.setTie(this.selectedPattern, index, tie);
+    this.scheduleAutosave();
+  }
+
+  /** Sets a step's fire probability (0 = always), keeping the rest of it. */
+  setChance(index: number, chance: number): void {
+    this.node?.pattern.setChance(this.selectedPattern, index, chance);
     this.scheduleAutosave();
   }
 
@@ -557,6 +576,7 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
       { id: ControlID.DIS_SWING, name: "SWING" },
       { id: ControlID.DIS_GATE, name: "GATE" },
       { id: ControlID.DIS_STRUM, name: "STRUM" },
+      { id: ControlID.DIS_HUMAN, name: "HUMAN" },
     ];
   }
 
@@ -581,6 +601,10 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
         break;
       case ControlID.DIS_STRUM:
         this.setStrum((value / 127) * MAX_STRUM_MS);
+        this.dispatchEvent(new CustomEvent("config-change"));
+        break;
+      case ControlID.DIS_HUMAN:
+        this.setHuman((value / 127) * 100);
         this.dispatchEvent(new CustomEvent("config-change"));
         break;
     }

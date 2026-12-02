@@ -88,9 +88,11 @@ export const enum ConfigParam {
   LANE_NOTE_BASE = 8,
   /** LANE_CAPACITY slots: 1 = lane muted. */
   LANE_MUTE_BASE = 8 + 16,
+  // Appended — never insert (the processor mirrors these indices by hand).
+  HUMAN = 8 + 2 * 16,
 }
 
-export const CONFIG_PARAM_COUNT = 8 + 2 * LANE_CAPACITY; // 40
+export const CONFIG_PARAM_COUNT = 8 + 2 * LANE_CAPACITY + 1; // 41
 
 export interface RudimentConfig {
   bpm: number;
@@ -100,6 +102,8 @@ export interface RudimentConfig {
   outputChannel: Channel;
   switchMode: SwitchMode;
   metronome: boolean;
+  /** 0..100 — bounded random stamp offset (micro-timing), 0 = sample-exact. */
+  human: number;
   /** LANE_COUNT entries. */
   laneNotes: number[];
   /** LANE_COUNT entries. */
@@ -121,12 +125,22 @@ export const BANK_NAMES = ["A", "B", "C", "D"] as const;
  *   [ 40 patterns × 16 lanes × 64 steps ]      hits
  *   [ 40 pattern lengths ]                      1..64
  *   [ 40 patterns × 16 lane lengths ]           0 = follow the pattern
+ *   [ 40 patterns × 16 lanes × 64 steps ]      chance (0 = always, 1-100 %)
+ *   [ 40 patterns × 16 lanes × 64 steps ]      ratchet (0|1 = single, 2-4 subs)
+ * The feel regions are appended and hits-shaped — same
+ * `pattern*1024 + lane*64 + step` addressing — so lanes append without
+ * re-layout and pre-feel saves (zero-filled regions) keep their behavior.
  */
 export const LANE_BYTES = MAX_STEPS; // 64
 export const PATTERN_BYTES = LANE_CAPACITY * LANE_BYTES; // 1024
 export const LENGTHS_OFFSET = PATTERN_COUNT * PATTERN_BYTES; // 40960
 export const LANE_LENGTHS_OFFSET = LENGTHS_OFFSET + PATTERN_COUNT; // 41000
-export const PATTERN_BUFFER_BYTES = LANE_LENGTHS_OFFSET + PATTERN_COUNT * LANE_CAPACITY; // 41640
+export const CHANCE_OFFSET = LANE_LENGTHS_OFFSET + PATTERN_COUNT * LANE_CAPACITY; // 41640
+export const RATCHET_OFFSET = CHANCE_OFFSET + PATTERN_COUNT * PATTERN_BYTES; // 82600
+export const PATTERN_BUFFER_BYTES = RATCHET_OFFSET + PATTERN_COUNT * PATTERN_BYTES; // 123560
+
+/** Ratchet ceiling: a hit splits into at most this many evenly spaced subs. */
+export const MAX_RATCHET = 4;
 
 export const DEFAULT_PATTERN_STEPS = 16;
 
@@ -138,6 +152,7 @@ export const DEFAULT_CONFIG: RudimentConfig = {
   outputChannel: 0 as Channel,
   switchMode: SwitchMode.IMMEDIATE,
   metronome: false,
+  human: 0,
   laneNotes: DEFAULT_LANES.map((l) => l.note),
   laneMutes: DEFAULT_LANES.map(() => false),
   laneLabels: DEFAULT_LANES.map(() => ""),
@@ -157,6 +172,10 @@ export interface SerializedHit {
   lane: number;
   index: number;
   velocity: number;
+  /** Fire probability in percent, 1..100; absent/0 = always fires. */
+  chance?: number;
+  /** Sub-hit count 2..MAX_RATCHET; absent/≤1 = single hit. */
+  ratchet?: number;
 }
 
 export interface SerializedDrumPattern {

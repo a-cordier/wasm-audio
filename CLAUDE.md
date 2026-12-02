@@ -24,15 +24,27 @@ instrument processors take only events due in the current block
 (`dequeueBefore`); live sources stamp frame 0 = play now, zero added latency.
 **Multi-note sources follow the chord-safe ring rules** (the rings are
 strict FIFO and a future-stamped head blocks everything behind it):
-reserve the whole burst before writing any of it, all ons before any off,
-offs in on-order, stamps non-decreasing in write order — DISCHORD
-(`src/instruments/dischord`, the chord sequencer: degree+quality steps
-expanded in-processor at schedule time) is the reference, and RUDIMENT
-(`src/instruments/rudiment`, the drum sequencer) is its multi-lane form:
-11 lanes × velocity bytes, every lane with a hit fires on the step's frame
-(same-note lanes dedupe to the louder hit), offs on one shared gate-end
-stamp bounded by the next onset; per-lane length = polymeter off one grid
+reserve the whole burst before writing any of it; stamps non-decreasing in
+write order, always; at EQUAL stamps ons before offs — across DIFFERENT
+notes only (the slide/legato idiom) — and a note's off strictly before that
+same note's next on (a same-frame on-then-off kills the note just started
+on gated targets). DISCHORD (`src/instruments/dischord`, the chord
+sequencer: degree+quality steps expanded in-processor at schedule time) is
+the reference, and RUDIMENT (`src/instruments/rudiment`, the drum
+sequencer) is its multi-lane form: 11 lanes × velocity bytes, per-hit
+CHANCE and RATCHET resolved at schedule time, every surviving hit's
+sub-hits per-lane humanized and merged through an insertion-sorted event
+list (the interleave makes the sorted writer necessary; everything clamps
+under `hardLimit` = next onset − next step's worst-case early HUMAN shift
+− 1, so steps can never cross); per-lane length = polymeter off one grid
 index (`grid mod laneLen`), so a pattern switch lands every lane on step 0.
+**All three sequencers carry the feel pack**: per-step CHANCE (byte 0 =
+always; a failed roll IS a rest — it flows through the existing rest branch
+so slides/ties always release) and a learnable HUMAN knob (symmetric
+±8 ms-capped stamp offset, mean 0; also capped at 0.25·step; rudiment rolls
+per lane, the others per step; gate/strum clamps subtract the offsets to
+stay frame-monotonic — with HUMAN at 0 every formula is bit-identical to
+the pre-feel code).
 A MIDI source can name a `preferredTarget` plugin id in its registration
 (RUDIMENT → "drumlin", whose receive notes its lanes default to): the
 mount wires its OUT to the first such slot, else the first instrument.

@@ -17,16 +17,28 @@
 import { LitElement, html, css } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
-import { LANE_LABEL_MAX, VELOCITY_LEVELS } from "../../types";
+import { LANE_LABEL_MAX, MAX_RATCHET, VELOCITY_LEVELS } from "../../types";
 
 /** Steps on screen at once; longer patterns page through. */
 export const PAGE_STEPS = 16;
 
+/** What a click paints: the velocity brush, or a per-hit feel property. */
+export type GridMode = "paint" | "chance" | "ratchet";
+
+/** The CHANCE mode walks these (0 = always): each click steps one down. */
+const CHANCE_CYCLE = [0, 75, 50, 25];
+function nextChance(current: number): number {
+  const i = CHANCE_CYCLE.indexOf(current);
+  return CHANCE_CYCLE[(i + 1) % CHANCE_CYCLE.length] ?? 0;
+}
+
 /**
  * The lanes × steps canvas. Click paints a hit at the brush level; clicking a
  * hit already AT that level erases it; dragging along a lane carries the
- * first cell's action (paint or erase). Each lane draws its own playhead —
- * grid mod its own length — and ghosts the cells past that length.
+ * first cell's action (paint or erase). In chance/ratchet mode a click cycles
+ * an EXISTING hit's feel property instead (empty cells are inert), and a drag
+ * carries the first cell's resulting value. Each lane draws its own playhead
+ * — grid mod its own length — and ghosts the cells past that length.
  */
 @customElement("drum-grid-panel")
 export class DrumGridPanel extends LitElement {
@@ -70,7 +82,19 @@ export class DrumGridPanel extends LitElement {
   @property({ type: Number })
   brush: number = VELOCITY_LEVELS[1];
 
-  private drag: { lane: number; velocity: number; lastStep: number } | null = null;
+  /** What a click edits: hits, or a feel property of existing hits. */
+  @property({ type: String })
+  mode: GridMode = "paint";
+
+  /** LANE_COUNT rows of MAX_STEPS chance bytes (0 = always, 1-100 %). */
+  @property({ attribute: false })
+  chance: number[][] = [];
+
+  /** LANE_COUNT rows of MAX_STEPS ratchet bytes (0|1 = single, 2-4 subs). */
+  @property({ attribute: false })
+  ratchet: number[][] = [];
+
+  private drag: { lane: number; kind: GridMode; value: number; lastStep: number } | null = null;
 
   private onPointerUp = () => {
     this.drag = null;
@@ -105,6 +129,11 @@ export class DrumGridPanel extends LitElement {
     for (let i = 0; i < PAGE_STEPS; i++) {
       const step = first + i;
       const velocity = row[step] ?? 0;
+      const ch = velocity > 0 ? (this.chance[lane]?.[step] ?? 0) : 0;
+      const rat = velocity > 0 ? (this.ratchet[lane]?.[step] ?? 0) : 0;
+      const feel: string[] = [];
+      if (ch > 0) feel.push(`${ch}%`);
+      if (rat >= 2) feel.push(`×${rat}`);
       cells.push(html`
         <div
           data-lane=${lane}
@@ -117,7 +146,14 @@ export class DrumGridPanel extends LitElement {
             soft: velocity > 0 && velocity < VELOCITY_LEVELS[1],
             mid: velocity >= VELOCITY_LEVELS[1] && velocity < VELOCITY_LEVELS[2],
             acc: velocity >= VELOCITY_LEVELS[2],
+            "ch-75": ch === 75,
+            "ch-50": ch === 50,
+            "ch-25": ch > 0 && ch <= 25,
+            "rat-2": rat === 2,
+            "rat-3": rat === 3,
+            "rat-4": rat >= 4,
           })}
+          title=${feel.length > 0 ? feel.join(" ") : ""}
           @pointerdown=${(e: PointerEvent) => this.onCellDown(e, lane, step, velocity)}
         ></div>
       `);
@@ -179,8 +215,23 @@ export class DrumGridPanel extends LitElement {
   private onCellDown(e: PointerEvent, lane: number, step: number, velocity: number) {
     if (e.button !== 0) return;
     e.preventDefault();
+    if (this.mode === "chance") {
+      if (velocity === 0) return; // feel belongs to a hit
+      const next = nextChance(this.chance[lane]?.[step] ?? 0);
+      this.drag = { lane, kind: "chance", value: next, lastStep: step };
+      this.applyFeel(lane, step, next);
+      return;
+    }
+    if (this.mode === "ratchet") {
+      if (velocity === 0) return;
+      const current = this.ratchet[lane]?.[step] ?? 0;
+      const next = current >= MAX_RATCHET ? 0 : Math.max(current, 1) + 1;
+      this.drag = { lane, kind: "ratchet", value: next, lastStep: step };
+      this.applyFeel(lane, step, next);
+      return;
+    }
     const next = velocity === this.brush ? 0 : this.brush;
-    this.drag = { lane, velocity: next, lastStep: step };
+    this.drag = { lane, kind: "paint", value: next, lastStep: step };
     this.setHit(lane, step, next);
   }
 
@@ -198,7 +249,8 @@ export class DrumGridPanel extends LitElement {
     const from = this.drag.lastStep;
     const dir = step >= from ? 1 : -1;
     for (let i = from + dir; dir > 0 ? i <= step : i >= step; i += dir) {
-      this.setHit(this.drag.lane, i, this.drag.velocity);
+      if (this.drag.kind === "paint") this.setHit(this.drag.lane, i, this.drag.value);
+      else this.applyFeel(this.drag.lane, i, this.drag.value);
     }
     this.drag.lastStep = step;
   };
@@ -206,6 +258,18 @@ export class DrumGridPanel extends LitElement {
   private setHit(lane: number, step: number, velocity: number) {
     if ((this.pattern[lane]?.[step] ?? 0) === velocity) return;
     this.emit("hit-change", { lane, step, velocity });
+  }
+
+  /** Carries the drag's feel value onto a cell — hits only, no-op repeats. */
+  private applyFeel(lane: number, step: number, value: number) {
+    if (!this.drag || (this.pattern[lane]?.[step] ?? 0) === 0) return;
+    if (this.drag.kind === "chance") {
+      if ((this.chance[lane]?.[step] ?? 0) === value) return;
+      this.emit("chance-change", { lane, step, chance: value });
+    } else {
+      if ((this.ratchet[lane]?.[step] ?? 0) === value) return;
+      this.emit("ratchet-change", { lane, step, ratchet: value });
+    }
   }
 
   private emit(type: string, detail: object) {
@@ -304,6 +368,47 @@ export class DrumGridPanel extends LitElement {
 
     .cell.acc {
       background: var(--rudiment-accent);
+    }
+
+    /* Probability tiers fade the painted cell: the dimmer, the less likely. */
+    .cell.ch-75 {
+      opacity: 0.75;
+    }
+
+    .cell.ch-50 {
+      opacity: 0.55;
+    }
+
+    .cell.ch-25 {
+      opacity: 0.35;
+    }
+
+    /* Ratchet tick marks: a hit split into N sub-hits shows N-1 dividers. */
+    .cell.rat-2::after,
+    .cell.rat-3::after,
+    .cell.rat-4::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: 2px;
+    }
+
+    .cell.rat-2::after {
+      background-image: linear-gradient(90deg, transparent calc(50% - 1px), var(--darker) calc(50% - 1px), var(--darker) calc(50% + 0px), transparent calc(50% + 0px));
+    }
+
+    .cell.rat-3::after {
+      background-image:
+        linear-gradient(90deg, transparent calc(33.3% - 1px), var(--darker) calc(33.3% - 1px), var(--darker) 33.3%, transparent 33.3%),
+        linear-gradient(90deg, transparent calc(66.6% - 1px), var(--darker) calc(66.6% - 1px), var(--darker) 66.6%, transparent 66.6%);
+    }
+
+    .cell.rat-4::after {
+      background-image:
+        linear-gradient(90deg, transparent calc(25% - 1px), var(--darker) calc(25% - 1px), var(--darker) 25%, transparent 25%),
+        linear-gradient(90deg, transparent calc(50% - 1px), var(--darker) calc(50% - 1px), var(--darker) 50%, transparent 50%),
+        linear-gradient(90deg, transparent calc(75% - 1px), var(--darker) calc(75% - 1px), var(--darker) 75%, transparent 75%);
     }
 
     .cell.ghost {

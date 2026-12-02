@@ -61,6 +61,7 @@ export function sanitizeConfig(raw: unknown): SequencerConfig {
     switchMode: num(c.switchMode, DEFAULT_CONFIG.switchMode) as SwitchMode,
     transpose: num(c.transpose, DEFAULT_CONFIG.transpose),
     metronome: typeof c.metronome === "boolean" ? c.metronome : DEFAULT_CONFIG.metronome,
+    human: num(c.human, DEFAULT_CONFIG.human),
   };
 }
 
@@ -76,8 +77,13 @@ export function serializePatterns(patterns: PatternBuffer): SerializedPattern[] 
     const steps = [];
 
     for (let i = 0; i < MAX_STEPS; i++) {
-      const { note, velocity, slide } = patterns.getStep(index, i);
-      if (note > 0) steps.push(slide ? { index: i, note, velocity, slide } : { index: i, note, velocity });
+      const { note, velocity, slide, chance } = patterns.getStep(index, i);
+      if (note <= 0) continue;
+      const step: { index: number; note: number; velocity: number; slide?: boolean; chance?: number } =
+        { index: i, note, velocity };
+      if (slide) step.slide = true;
+      if (chance > 0) step.chance = chance;
+      steps.push(step);
     }
 
     if (steps.length === 0 && length === DEFAULT_PATTERN_STEPS) continue;
@@ -131,6 +137,8 @@ export function applyState(
       const note = num(step?.note, 0);
       if (i < 0 || i >= MAX_STEPS || note <= 0) continue;
       patterns.setStep(index, i, note, num(step.velocity, 100), step.slide === true);
+      const chance = num(step.chance, 0);
+      if (chance > 0) patterns.setChance(index, i, chance);
     }
   }
 

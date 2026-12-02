@@ -185,6 +185,11 @@ export enum ControlID {
   ST_PITCH,
   ST_REV,
   ST_TRIG,
+
+  // Sequencer feel pack (ROADMAP item 18) — appended
+  SEQ_HUMAN,
+  DIS_HUMAN,
+  RUD_HUMAN,
 }
 
 export interface ControlSignal {

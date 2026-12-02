@@ -56,6 +56,11 @@ const LOOKAHEAD_FRAMES = Math.round(sampleRate * 0.024);
 // Frame stamps wrap mod 2^24 so they survive the ring's Float32 slot exactly.
 const FRAME_WRAP = 1 << 24;
 
+// HUMAN offset ceiling (frames): ±8 ms at full throw, comfortably inside the
+// lookahead's slack (24 ms minus the ~10 ms drain hop). A step-fraction cap
+// (0.25·samplesPerStep) binds instead at fast subdivisions.
+const HUMAN_CAP_FRAMES = Math.round(sampleRate * 0.008);
+
 // ConfigParam indices (mirrors types.ts ConfigParam enum)
 const BPM = 0;
 const SUBDIVISION = 1;
@@ -73,6 +78,7 @@ const VOICES = 12;
 const VOICING = 13;
 const ORDER = 14;
 const STRUM = 15;
+const HUMAN = 16;
 
 // Direction enum values
 const DIR_FORWARD = 0;
@@ -262,6 +268,16 @@ class DischordProcessor extends AudioWorkletProcessor {
     this._ringData = null;
     this._ringCapacity = 0;
 
+    // Per-instance xorshift32 (the stutter idiom) — serves the per-step
+    // CHANCE roll and the HUMAN timing roll.
+    let s = ((Math.random() * 0xffffffff) | 0) || 0x9e3779b9;
+    this._rng = () => {
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      return (s >>> 0) / 4294967296;
+    };
+
     this.port.onmessage = (e) => this._onMessage(e.data);
   }
 
@@ -380,6 +396,7 @@ class DischordProcessor extends AudioWorkletProcessor {
     const subdivision = this._configView[SUBDIVISION];
     const swing = this._configView[SWING] / 100;
     const gate = this._configView[GATE] / 100;
+    const human = this._configView[HUMAN] / 100;
     const direction = this._configView[DIRECTION];
     const loop = this._configView[LOOP] === 1;
     const channel = Math.round(this._configView[OUTPUT_CHANNEL]) & 0x0f;
@@ -440,7 +457,7 @@ class DischordProcessor extends AudioWorkletProcessor {
             this._runScheduler(
               preRollPos,
               currentFrame + frame + LOOKAHEAD_FRAMES,
-              samplesPerStep, swing, gate, channel,
+              samplesPerStep, swing, gate, human, channel,
               direction, loop, switchMode, beatSteps, barSteps
             );
           }
@@ -456,7 +473,7 @@ class DischordProcessor extends AudioWorkletProcessor {
       this._runScheduler(
         this._stepPos + LOOKAHEAD_FRAMES * stepInc,
         currentFrame + frame + LOOKAHEAD_FRAMES,
-        samplesPerStep, swing, gate, channel,
+        samplesPerStep, swing, gate, human, channel,
         direction, loop, switchMode, beatSteps, barSteps
       );
 
@@ -506,7 +523,7 @@ class DischordProcessor extends AudioWorkletProcessor {
    * start frame (schedPos derived from the countdown), so the first chord of
    * a synced start is already in flight and sounds exactly ON the downbeat.
    */
-  _runScheduler(schedPos, onsetFrame, samplesPerStep, swing, gate, channel, direction, loop, switchMode, beatSteps, barSteps) {
+  _runScheduler(schedPos, onsetFrame, samplesPerStep, swing, gate, human, channel, direction, loop, switchMode, beatSteps, barSteps) {
     const schedRaw = Math.floor(schedPos);
 
     // Stamp the BOUNDARY's grid time, not this tick's position time: when a
@@ -551,18 +568,27 @@ class DischordProcessor extends AudioWorkletProcessor {
         const tie = (velByte & TIE_BIT) !== 0;
         const quality = this._patternView[offset + 2];
 
+        // Per-step CHANCE (byte 3, 0 = always): a failed roll makes the step
+        // a rest, so a held chord releases through the existing branch below.
+        const chanceByte = this._patternView[offset + 3];
+        const fires =
+          degree > 0 && velocity > 0 &&
+          (chanceByte === 0 || this._rng() * 100 < chanceByte);
+
         if (this._muted) {
           // Muted (song mode): no note-ons. Gated offs already in the ring
           // flow out on their own; the held chord was released when the mute
           // applied, so there is nothing to hold here.
-        } else if (degree > 0 && velocity > 0) {
+        } else if (fires) {
           this._emitChord(
             degree, octOff, quality, velocity, tie, channel, emitOnset,
-            schedPos, schedRaw, samplesPerStep, swing, gate
+            schedPos, schedRaw, samplesPerStep, swing, gate, human
           );
         } else if (this._heldCount > 0) {
-          // A rest releases the held chord at the step edge. If the ring is
-          // momentarily full the release is retried at the next boundary.
+          // A rest (or a chance-skipped step) releases the held chord at the
+          // NOMINAL step edge — deterministic, and inside both neighbors'
+          // humanized bounds. If the ring is momentarily full the release is
+          // retried at the next boundary.
           this._releaseHeldAt(channel, emitOnset);
         }
       }
@@ -573,10 +599,21 @@ class DischordProcessor extends AudioWorkletProcessor {
    * Expands and fires one chord step. See the ring-discipline comment at the
    * top of the file — the write order here is load-bearing.
    */
-  _emitChord(degree, octOff, quality, velocity, tie, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate) {
+  _emitChord(degree, octOff, quality, velocity, tie, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate, human) {
     const n = this._buildChord(degree, octOff, quality);
     if (this._blkVoicing === VOICING_SMOOTH) this._applySmooth(n);
     else this._recordPrev(n);
+
+    // HUMAN: a symmetric per-step stamp offset for the whole chord (the strum
+    // rides on top), mean 0. The strum and gate clamps below subtract this
+    // step's positive shift AND the next step's worst-case early shift, so
+    // write order stays frame-monotonic across steps.
+    const maxOff = human > 0
+      ? Math.floor(human * Math.min(HUMAN_CAP_FRAMES, 0.25 * samplesPerStep))
+      : 0;
+    const h = maxOff > 0 ? Math.round((this._rng() * 2 - 1) * maxOff) : 0;
+    const hPos = h > 0 ? h : 0;
+    const emitOnsetH = emitOnset + h;
 
     // Partition against the held chord: common tones keep sounding (true
     // legato — no event at all), new notes get ons, dropped notes get offs.
@@ -610,7 +647,7 @@ class DischordProcessor extends AudioWorkletProcessor {
     // beyond the lookahead simply wait in the instrument's ring.
     let strum = this._blkStrumSamples;
     if (nNew > 1 && strum > 0) {
-      const maxStrum = Math.floor(Math.max(0, nextOnsetIn - 2) / (nNew - 1));
+      const maxStrum = Math.floor(Math.max(0, nextOnsetIn - 2 - hPos - maxOff) / (nNew - 1));
       if (strum > maxStrum) strum = maxStrum;
       if (strum < 0) strum = 0;
     }
@@ -618,10 +655,10 @@ class DischordProcessor extends AudioWorkletProcessor {
     // 1. All note-ons first. LEAD walks the chord bottom-up, so a mono
     // target (last-note priority) tracks the TOP voice; BASS walks top-down,
     // so it tracks the ROOT. Poly targets are unaffected.
-    let lastOnStamp = emitOnset;
+    let lastOnStamp = emitOnsetH;
     for (let k = 0; k < nNew; k++) {
       const idx = this._blkOrder === ORDER_BASS ? nNew - 1 - k : k;
-      const stamp = emitOnset + k * strum;
+      const stamp = emitOnsetH + k * strum;
       this._enqueueNoteOn(this._newNotes[idx], velocity, channel, stamp);
       lastOnStamp = stamp;
     }
@@ -647,9 +684,9 @@ class DischordProcessor extends AudioWorkletProcessor {
       // mono target's note stack unwinds without fallback retriggers.
       const gateLength = Math.min(
         Math.round(samplesPerStep * gate),
-        Math.max(1, Math.floor(nextOnsetIn) - 1)
+        Math.max(1, Math.floor(nextOnsetIn) - 1 - hPos - maxOff)
       );
-      const gateEnd = Math.max(emitOnset + gateLength, lastOnStamp + 1);
+      const gateEnd = Math.max(emitOnsetH + gateLength, lastOnStamp + 1);
       for (let k = 0; k < n; k++) {
         const idx = this._blkOrder === ORDER_BASS ? n - 1 - k : k;
         this._enqueueNoteOff(this._chord[idx], channel, gateEnd);

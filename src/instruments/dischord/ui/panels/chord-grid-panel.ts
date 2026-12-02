@@ -28,6 +28,13 @@ export interface ChordBrush {
   quality: Quality;
 }
 
+/** The CHANCE brush walks these (0 = always): each click steps one down. */
+const CHANCE_CYCLE = [0, 75, 50, 25];
+function nextChance(current: number): number {
+  const i = CHANCE_CYCLE.indexOf(current);
+  return CHANCE_CYCLE[(i + 1) % CHANCE_CYCLE.length] ?? 0;
+}
+
 /**
  * The chord step canvas. A cell shows its scale degree (the device's whole
  * vocabulary: a step IS a degree), with the quality tag beside it when the
@@ -53,6 +60,10 @@ export class ChordGridPanel extends SynthPanel {
   @property({ type: Boolean })
   tieMode = false;
 
+  /** When on, clicking an active step cycles its fire probability. */
+  @property({ type: Boolean })
+  chanceMode = false;
+
   /** Harmony context, only for the hover tooltip's chord name. */
   @property({ type: Number })
   keyRoot = 0;
@@ -66,7 +77,7 @@ export class ChordGridPanel extends SynthPanel {
   render() {
     return html`
       <div class="grid-container">
-        <div class=${classMap({ "step-grid": true, "tie-paint": this.tieMode })}>
+        <div class=${classMap({ "step-grid": true, "tie-paint": this.tieMode || this.chanceMode })}>
           ${Array.from({ length: this.steps }, (_, i) => this.renderStep(i))}
         </div>
         <div class="brush-bar">
@@ -76,6 +87,13 @@ export class ChordGridPanel extends SynthPanel {
             @click=${this.toggleTieMode}
           >
             TIE
+          </button>
+          <button
+            class=${classMap({ "note-btn": true, "tie-btn": true, active: this.chanceMode })}
+            title="Chance brush: clicking an active step cycles its odds of firing (100 → 75 → 50 → 25)"
+            @click=${this.toggleChanceMode}
+          >
+            CHANCE
           </button>
           ${this.brushStepper("DEG", String(this.brush.degree), (d) => this.adjustBrush({ degree: wrap(this.brush.degree - 1 + d, 7) + 1 }))}
           ${this.brushStepper("OCT", octaveLabel(this.brush.octave), (d) => this.adjustBrush({ octave: clamp(this.brush.octave + d, -2, 2) }))}
@@ -109,22 +127,26 @@ export class ChordGridPanel extends SynthPanel {
   }
 
   private renderStep(index: number) {
-    const step = this.pattern[index] ?? { degree: 0, octave: 0, velocity: 0, tie: false, quality: 0 };
+    const step = this.pattern[index] ?? { degree: 0, octave: 0, velocity: 0, tie: false, quality: 0, chance: 0 };
     const active = step.degree > 0;
     const isPlayhead = index === this.currentStep;
     const isBeat = index % 4 === 0;
+    const chance = active ? step.chance : 0;
 
     return html`
       <button
         class=${classMap({
           step: true,
           active,
+          "chance-75": chance === 75,
+          "chance-50": chance === 50,
+          "chance-25": chance > 0 && chance <= 25,
           playhead: isPlayhead,
           beat: isBeat,
         })}
         @click=${() => this.onStepClick(index)}
         title=${active
-          ? `${chordLabel(step.degree, step.octave, step.quality, this.keyRoot, this.scale, this.voices)}${step.tie ? " (tie)" : ""}`
+          ? `${chordLabel(step.degree, step.octave, step.quality, this.keyRoot, this.scale, this.voices)}${step.tie ? " (tie)" : ""}${chance > 0 ? ` · ${chance}%` : ""}`
           : ""}
       >
         ${active && step.octave !== 0 ? html`<span class="oct-mark">${octaveLabel(step.octave)}</span>` : nothing}
@@ -146,10 +168,33 @@ export class ChordGridPanel extends SynthPanel {
     );
   }
 
+  private toggleChanceMode() {
+    this.dispatchEvent(
+      new CustomEvent("chance-mode", {
+        detail: { chanceMode: !this.chanceMode },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
   private onStepClick(index: number) {
-    const step = this.pattern[index] ?? { degree: 0, octave: 0, velocity: 0, tie: false, quality: 0 };
+    const step = this.pattern[index] ?? { degree: 0, octave: 0, velocity: 0, tie: false, quality: 0, chance: 0 };
     const active = step.degree > 0;
     const b = this.brush;
+
+    // Chance is a per-step property, so the brush only cycles EXISTING steps.
+    if (this.chanceMode) {
+      if (!active) return;
+      this.dispatchEvent(
+        new CustomEvent("step-chance", {
+          detail: { index, chance: nextChance(step.chance) },
+          bubbles: true,
+          composed: true,
+        })
+      );
+      return;
+    }
 
     // Tie is a brush modifier, not a separate mode: on an empty step it lays
     // the brush chord already tied (paint a held chord on the fly); on an
@@ -266,6 +311,20 @@ export class ChordGridPanel extends SynthPanel {
       .step.active {
         background: var(--dischord-accent);
         border-color: var(--dischord-accent);
+      }
+
+      /* Probability tiers fade the pad: the dimmer the cell, the less likely
+         the chord. The border keeps full strength so the step stays findable. */
+      .step.active.chance-75 {
+        background: color-mix(in srgb, var(--dischord-accent) 70%, var(--dark-secondary));
+      }
+
+      .step.active.chance-50 {
+        background: color-mix(in srgb, var(--dischord-accent) 45%, var(--dark-secondary));
+      }
+
+      .step.active.chance-25 {
+        background: color-mix(in srgb, var(--dischord-accent) 25%, var(--dark-secondary));
       }
 
       .step.playhead {

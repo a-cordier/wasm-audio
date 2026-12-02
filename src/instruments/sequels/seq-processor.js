@@ -41,6 +41,11 @@ const LOOKAHEAD_FRAMES = Math.round(sampleRate * 0.024);
 // Frame stamps wrap mod 2^24 so they survive the ring's Float32 slot exactly.
 const FRAME_WRAP = 1 << 24;
 
+// HUMAN offset ceiling (frames): ±8 ms at full throw, comfortably inside the
+// lookahead's slack (24 ms minus the ~10 ms drain hop). A step-fraction cap
+// (0.25·samplesPerStep) binds instead at fast subdivisions.
+const HUMAN_CAP_FRAMES = Math.round(sampleRate * 0.008);
+
 // ConfigParam indices (mirrors types.ts ConfigParam enum)
 const BPM = 0;
 const SUBDIVISION = 1;
@@ -53,6 +58,7 @@ const ACTIVE_PATTERN = 7;
 const SWITCH_MODE = 8;
 const TRANSPOSE = 9;
 const METRONOME = 10;
+const HUMAN = 11;
 
 // Direction enum values
 const DIR_FORWARD = 0;
@@ -75,6 +81,7 @@ const SLIDE_BIT = 0x80; // high bit of the velocity byte = 303-style slide tie
 const PATTERN_COUNT = 40;
 const PATTERN_BYTES = MAX_STEPS * STEP_SLOT_SIZE; // 128
 const LENGTHS_OFFSET = PATTERN_COUNT * PATTERN_BYTES; // 5120
+const CHANCE_OFFSET = LENGTHS_OFFSET + PATTERN_COUNT; // 5160 (0 = always, 1-100 %)
 
 // Metronome click
 const BEATS_PER_BAR = 4;
@@ -165,9 +172,20 @@ class SeqProcessor extends AudioWorkletProcessor {
     this._configView = null;
     this._patternView = null;
     this._lengthsView = null;
+    this._chanceView = null;
     this._ringHeads = null;
     this._ringData = null;
     this._ringCapacity = 0;
+
+    // Per-instance xorshift32 (the stutter idiom) — serves the per-step
+    // CHANCE roll and the HUMAN timing roll.
+    let s = ((Math.random() * 0xffffffff) | 0) || 0x9e3779b9;
+    this._rng = () => {
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      return (s >>> 0) / 4294967296;
+    };
 
     this.port.onmessage = (e) => this._onMessage(e.data);
   }
@@ -178,6 +196,7 @@ class SeqProcessor extends AudioWorkletProcessor {
         this._configView = new Float32Array(msg.configBuffer);
         this._patternView = new Uint8Array(msg.patternBuffer, 0, LENGTHS_OFFSET);
         this._lengthsView = new Uint8Array(msg.patternBuffer, LENGTHS_OFFSET, PATTERN_COUNT);
+        this._chanceView = new Uint8Array(msg.patternBuffer, CHANCE_OFFSET, PATTERN_COUNT * MAX_STEPS);
         this._ringHeads = new Int32Array(msg.ringBuffer, 0, HEADER_INTS);
         this._ringData = new Float32Array(msg.ringBuffer, HEADER_BYTES);
         this._ringCapacity = (msg.ringBuffer.byteLength - HEADER_BYTES) / (MIDI_EVENT_SIZE * Float32Array.BYTES_PER_ELEMENT);
@@ -296,6 +315,7 @@ class SeqProcessor extends AudioWorkletProcessor {
     const subdivision = this._configView[SUBDIVISION];
     const swing = this._configView[SWING] / 100;
     const gate = this._configView[GATE] / 100;
+    const human = this._configView[HUMAN] / 100;
     const direction = this._configView[DIRECTION];
     const loop = this._configView[LOOP] === 1;
     const channel = Math.round(this._configView[OUTPUT_CHANNEL]) & 0x0f;
@@ -349,7 +369,7 @@ class SeqProcessor extends AudioWorkletProcessor {
             this._runScheduler(
               preRollPos,
               currentFrame + frame + LOOKAHEAD_FRAMES,
-              samplesPerStep, swing, gate, channel, transpose,
+              samplesPerStep, swing, gate, human, channel, transpose,
               direction, loop, switchMode, beatSteps, barSteps
             );
           }
@@ -387,7 +407,7 @@ class SeqProcessor extends AudioWorkletProcessor {
       this._runScheduler(
         this._stepPos + LOOKAHEAD_FRAMES * stepInc,
         currentFrame + frame + LOOKAHEAD_FRAMES,
-        samplesPerStep, swing, gate, channel, transpose,
+        samplesPerStep, swing, gate, human, channel, transpose,
         direction, loop, switchMode, beatSteps, barSteps
       );
 
@@ -438,7 +458,7 @@ class SeqProcessor extends AudioWorkletProcessor {
    * start frame (schedPos derived from the countdown), so the first notes of
    * a synced start are already in flight and sound exactly ON the downbeat.
    */
-  _runScheduler(schedPos, onsetFrame, samplesPerStep, swing, gate, channel, transpose, direction, loop, switchMode, beatSteps, barSteps) {
+  _runScheduler(schedPos, onsetFrame, samplesPerStep, swing, gate, human, channel, transpose, direction, loop, switchMode, beatSteps, barSteps) {
     const schedRaw = Math.floor(schedPos);
 
     // Stamp the BOUNDARY's grid time, not this tick's position time: when a
@@ -486,15 +506,33 @@ class SeqProcessor extends AudioWorkletProcessor {
         const played = note + transpose;
         const heldSlide = this._slideNote;
 
+        // Per-step CHANCE (byte 0 = always): a failed roll makes the step a
+        // rest, so it falls into the release branch below and a slide chain
+        // can never strand a note.
+        const chanceByte = this._chanceView[this._activePattern * MAX_STEPS + schedLogical];
+        const fires =
+          note > 0 && velocity > 0 && played > 0 && played < 128 &&
+          (chanceByte === 0 || this._rng() * 100 < chanceByte);
+
         if (this._muted) {
           // Muted (song mode): no note-ons. Gated offs already in the ring
           // flow out on their own; the open slide was released when the mute
           // applied, so there is nothing to hold here.
-        } else if (note > 0 && velocity > 0 && played > 0 && played < 128) {
+        } else if (fires) {
+          // HUMAN: a symmetric per-step stamp offset, mean 0. The off clamp
+          // below subtracts this step's positive shift AND the next step's
+          // worst-case early shift, so write order stays frame-monotonic
+          // (rest releases stamp at the NOMINAL onset — inside both bounds).
+          const maxOff = human > 0
+            ? Math.floor(human * Math.min(HUMAN_CAP_FRAMES, 0.25 * samplesPerStep))
+            : 0;
+          const h = maxOff > 0 ? Math.round((this._rng() * 2 - 1) * maxOff) : 0;
+          const emitOnsetH = emitOnset + h;
+
           // Fire the new note ON first. If the previous step slid, its note
           // is still held, so this overlap makes a legato monolog glide.
-          this._enqueueNoteOn(played, velocity, channel, emitOnset);
-          if (heldSlide >= 0) this._enqueueNoteOff(heldSlide, channel, emitOnset);
+          this._enqueueNoteOn(played, velocity, channel, emitOnsetH);
+          if (heldSlide >= 0) this._enqueueNoteOff(heldSlide, channel, emitOnsetH);
 
           if (slide) {
             // Tie: hold this note open (no gated off) until the next note-on.
@@ -503,20 +541,21 @@ class SeqProcessor extends AudioWorkletProcessor {
             this._slideNote = -1;
             // The gated off is stamped NOW (no pending queue needed — the
             // ring holds it until its frame), clamped to land before the
-            // next step's onset so a swung high-gate step can never choke
-            // a repeated pitch.
+            // next step's earliest possible onset so a swung high-gate step
+            // can never choke a repeated pitch.
             const samplesToNextStep = (1 + schedRaw - schedPos) * samplesPerStep;
             const nextIsSwung = ((schedRaw + 1) % 2) === 1;
             const nextOnsetIn = samplesToNextStep
               + (nextIsSwung && swing > 0 ? samplesPerStep * swing * 0.5 : 0);
             const gateLength = Math.min(
               Math.round(samplesPerStep * gate),
-              Math.max(1, Math.floor(nextOnsetIn) - 1)
+              Math.max(1, Math.floor(nextOnsetIn) - 1 - (h > 0 ? h : 0) - maxOff)
             );
-            this._enqueueNoteOff(played, channel, emitOnset + gateLength);
+            this._enqueueNoteOff(played, channel, emitOnsetH + gateLength);
           }
         } else if (heldSlide >= 0) {
-          // Sliding into a rest releases the held note at the step edge.
+          // Sliding into a rest (or a chance-skipped step) releases the held
+          // note at the nominal step edge.
           this._enqueueNoteOff(heldSlide, channel, emitOnset);
           this._slideNote = -1;
         }

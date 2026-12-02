@@ -15,6 +15,7 @@
  */
 
 import {
+  CHANCE_OFFSET,
   DEFAULT_PATTERN_STEPS,
   LENGTHS_OFFSET,
   MAX_STEPS,
@@ -33,6 +34,7 @@ import {
  *                     slot[n * 128 + i * 2]     = MIDI note (0 = step off, 1-127 = active)
  *                     slot[n * 128 + i * 2 + 1] = velocity (bits 0-6) + slide (bit 7)
  *   [5120 .. 5159]  40 length bytes (1-64 steps per pattern)
+ *   [5160 .. 7719]  40 patterns x 64 chance bytes (0 = always, 1-100 = percent)
  *
  * Main thread writes when the user edits or records; the worklet reads the
  * active pattern's slots and length at step boundaries.
@@ -41,6 +43,7 @@ export class PatternBuffer {
   readonly buffer: SharedArrayBuffer;
   private readonly view: Uint8Array;
   private readonly lengths: Uint8Array;
+  private readonly chances: Uint8Array;
 
   constructor();
   constructor(buffer: SharedArrayBuffer);
@@ -52,6 +55,7 @@ export class PatternBuffer {
     }
     this.view = new Uint8Array(this.buffer, 0, LENGTHS_OFFSET);
     this.lengths = new Uint8Array(this.buffer, LENGTHS_OFFSET, PATTERN_COUNT);
+    this.chances = new Uint8Array(this.buffer, CHANCE_OFFSET, PATTERN_COUNT * MAX_STEPS);
 
     if (!(arg instanceof SharedArrayBuffer)) {
       this.lengths.fill(DEFAULT_PATTERN_STEPS);
@@ -72,16 +76,31 @@ export class PatternBuffer {
     const offset = this.offset(pattern, index);
     this.view[offset] = 0;
     this.view[offset + 1] = 0;
+    // A cleared cell sheds its chance too — repainting must not resurrect it.
+    this.chances[pattern * MAX_STEPS + index] = 0;
   }
 
-  getStep(pattern: number, index: number): { note: number; velocity: number; slide: boolean } {
+  getStep(
+    pattern: number,
+    index: number
+  ): { note: number; velocity: number; slide: boolean; chance: number } {
     const offset = this.offset(pattern, index);
     const velByte = this.view[offset + 1];
     return {
       note: this.view[offset],
       velocity: velByte & 0x7f,
       slide: (velByte & SLIDE_BIT) !== 0,
+      chance: this.chances[pattern * MAX_STEPS + index],
     };
+  }
+
+  /** Fire probability: 0 = always (the default), 1..100 = percent. */
+  setChance(pattern: number, index: number, chance: number): void {
+    this.chances[pattern * MAX_STEPS + index] = Math.max(0, Math.min(100, Math.round(chance)));
+  }
+
+  getChance(pattern: number, index: number): number {
+    return this.chances[pattern * MAX_STEPS + index];
   }
 
   /** Toggles the per-step slide flag without disturbing note or velocity. */
@@ -115,19 +134,22 @@ export class PatternBuffer {
     this.lengths[pattern] = Math.max(1, Math.min(MAX_STEPS, Math.round(steps)));
   }
 
-  /** Copies notes and length from one pattern slot to another. */
+  /** Copies notes, length and chances from one pattern slot to another. */
   copy(from: number, to: number): void {
     if (from === to) return;
     this.view.copyWithin(to * PATTERN_BYTES, from * PATTERN_BYTES, (from + 1) * PATTERN_BYTES);
     this.lengths[to] = this.lengths[from];
+    this.chances.copyWithin(to * MAX_STEPS, from * MAX_STEPS, (from + 1) * MAX_STEPS);
   }
 
   clear(pattern: number): void {
     this.view.fill(0, pattern * PATTERN_BYTES, (pattern + 1) * PATTERN_BYTES);
+    this.chances.fill(0, pattern * MAX_STEPS, (pattern + 1) * MAX_STEPS);
   }
 
   clearAll(): void {
     this.view.fill(0);
     this.lengths.fill(DEFAULT_PATTERN_STEPS);
+    this.chances.fill(0);
   }
 }

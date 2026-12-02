@@ -68,6 +68,7 @@ export function sanitizeConfig(raw: unknown): DischordConfig {
     voicing: num(c.voicing, DEFAULT_CONFIG.voicing) as Voicing,
     order: num(c.order, DEFAULT_CONFIG.order) as EmitOrder,
     strum: num(c.strum, DEFAULT_CONFIG.strum),
+    human: num(c.human, DEFAULT_CONFIG.human),
   };
 }
 
@@ -84,12 +85,13 @@ export function serializePatterns(patterns: ChordPatternBuffer): SerializedChord
     const steps: SerializedChordStep[] = [];
 
     for (let i = 0; i < MAX_STEPS; i++) {
-      const { degree, octave, velocity, tie, quality } = patterns.getStep(index, i);
+      const { degree, octave, velocity, tie, quality, chance } = patterns.getStep(index, i);
       if (degree <= 0) continue;
       const step: SerializedChordStep = { index: i, degree, velocity };
       if (octave !== 0) step.octave = octave;
       if (tie) step.tie = true;
       if (quality !== Quality.DIATONIC) step.quality = quality;
+      if (chance > 0) step.chance = chance;
       steps.push(step);
     }
 
@@ -150,7 +152,8 @@ export function applyState(
         num(step.octave, 0),
         num(step.velocity, 100),
         step.tie === true,
-        num(step.quality, Quality.DIATONIC) as Quality
+        num(step.quality, Quality.DIATONIC) as Quality,
+        num(step.chance, 0)
       );
     }
   }

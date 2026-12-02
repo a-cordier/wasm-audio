@@ -102,6 +102,10 @@ export class SequencerConfigBuffer {
     this.view[ConfigParam.TRANSPOSE] = Math.max(-MAX_TRANSPOSE, Math.min(MAX_TRANSPOSE, Math.round(semitones)));
   }
 
+  setHuman(human: number): void {
+    this.view[ConfigParam.HUMAN] = Math.max(0, Math.min(100, human));
+  }
+
   getActivePattern(): number {
     return Math.round(this.view[ConfigParam.ACTIVE_PATTERN]);
   }
@@ -117,6 +121,7 @@ export class SequencerConfigBuffer {
     this.setSwitchMode(config.switchMode);
     this.setTranspose(config.transpose);
     this.setMetronome(config.metronome);
+    this.setHuman(config.human);
   }
 
   getConfig(): SequencerConfig {
@@ -131,6 +136,7 @@ export class SequencerConfigBuffer {
       switchMode: this.view[ConfigParam.SWITCH_MODE] as SwitchMode,
       transpose: this.view[ConfigParam.TRANSPOSE],
       metronome: this.view[ConfigParam.METRONOME] === 1,
+      human: this.view[ConfigParam.HUMAN],
     };
   }
 }

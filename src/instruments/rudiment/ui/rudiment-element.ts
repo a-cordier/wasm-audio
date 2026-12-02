@@ -38,7 +38,7 @@ import { ControlID } from "../../../control/types";
 import { ToolbarEvent } from "./panels/rudiment-toolbar";
 import { PatternEvent } from "./panels/drum-selector-panel";
 import { PAGE_STEPS } from "./panels/drum-grid-panel";
-import type { DrumGridPanel } from "./panels/drum-grid-panel";
+import type { DrumGridPanel, GridMode } from "./panels/drum-grid-panel";
 import { SynthChangeEvent } from "../../../types/events";
 import type { Plugin } from "../../../core/types";
 
@@ -83,6 +83,10 @@ export class RudimentElement extends LitElement {
   @state() private selectedPattern = 0;
   @state() private bank = 0;
   @state() private brush: number = VELOCITY_LEVELS[1];
+  @state() private gridMode: GridMode = "paint";
+  @state() private chance: number[][] = emptyPattern();
+  @state() private ratchet: number[][] = emptyPattern();
+  @state() private human = DEFAULT_CONFIG.human;
   @state() private page = 0;
   @state() private switchMode: number = DEFAULT_CONFIG.switchMode;
   @state() private laneNotes: number[] = [...DEFAULT_CONFIG.laneNotes];
@@ -152,6 +156,7 @@ export class RudimentElement extends LitElement {
     this.laneNotes = [...config.laneNotes];
     this.laneLabels = [...config.laneLabels];
     this.switchMode = config.switchMode;
+    this.human = config.human;
     this.transport = this.sequencer.transportState;
   }
 
@@ -160,6 +165,8 @@ export class RudimentElement extends LitElement {
     this.bank = this.sequencer.bank;
     this.steps = this.sequencer.getPatternSteps();
     this.pattern = this.sequencer.readPattern();
+    this.chance = this.sequencer.readChances();
+    this.ratchet = this.sequencer.readRatchets();
     this.laneLengthsRaw = Array.from({ length: LANE_COUNT }, (_, lane) => this.sequencer.getLaneLength(lane));
     this.laneLengths = this.laneLengthsRaw.map((len) => len || this.steps);
     // Pages past every lane's reach ghost; never sit on one.
@@ -291,18 +298,46 @@ export class RudimentElement extends LitElement {
                   @change=${(e: CustomEvent) => this.setGate(e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>
+              <control-learn-wrapper .controlID=${ControlID.RUD_HUMAN}>
+                <knob-element
+                  .value=${this.human}
+                  .range=${{ min: 0, max: 100 }}
+                  .step=${1}
+                  .label=${"HUMAN"}
+                  label-position="left"
+                  title="Micro-timing: every lane lands a touch early or late, each on its own"
+                  @change=${(e: CustomEvent) => this.setHuman(e.detail.value)}
+                ></knob-element>
+              </control-learn-wrapper>
             </div>
             <div class="brush">
               ${VELOCITY_LEVELS.map((velocity, i) => html`
                 <button
-                  class=${classMap({ "brush-btn": true, active: this.brush === velocity, [`level-${i}`]: true })}
+                  class=${classMap({
+                    "brush-btn": true,
+                    active: this.gridMode === "paint" && this.brush === velocity,
+                    [`level-${i}`]: true,
+                  })}
                   title=${`paint hits at velocity ${velocity}`}
-                  @click=${() => (this.brush = velocity)}
+                  @click=${() => { this.brush = velocity; this.gridMode = "paint"; }}
                 >${VELOCITY_LEVEL_NAMES[i]}</button>
               `)}
+              <button
+                class=${classMap({ "brush-btn": true, "mode-btn": true, active: this.gridMode === "chance" })}
+                title="Chance mode: clicking a hit cycles its odds of firing (100 → 75 → 50 → 25)"
+                @click=${() => (this.gridMode = this.gridMode === "chance" ? "paint" : "chance")}
+              >CHNC</button>
+              <button
+                class=${classMap({ "brush-btn": true, "mode-btn": true, active: this.gridMode === "ratchet" })}
+                title="Ratchet mode: clicking a hit cycles its sub-hit count (1 → 2 → 3 → 4)"
+                @click=${() => (this.gridMode = this.gridMode === "ratchet" ? "paint" : "ratchet")}
+              >RTCH</button>
             </div>
             <drum-grid-panel
               .pattern=${this.pattern}
+              .chance=${this.chance}
+              .ratchet=${this.ratchet}
+              .mode=${this.gridMode}
               .laneTitles=${this.laneTitles}
               .laneNoteNames=${this.laneNotes.map(noteName)}
               .laneLengths=${this.laneLengths}
@@ -312,6 +347,8 @@ export class RudimentElement extends LitElement {
               .page=${this.page}
               .brush=${this.brush}
               @hit-change=${this.onHitChange}
+              @chance-change=${this.onChanceChange}
+              @ratchet-change=${this.onRatchetChange}
               @lane-select=${(e: CustomEvent) => (this.selectedLane = e.detail.lane)}
               @lane-mute=${this.onLaneMute}
               @lane-label=${(e: CustomEvent) => this.sequencer.setLaneLabel(e.detail.lane, e.detail.label)}
@@ -434,7 +471,41 @@ export class RudimentElement extends LitElement {
     next[lane] = [...next[lane]];
     next[lane][step] = velocity;
     this.pattern = next;
+    if (velocity === 0) {
+      // The buffer sheds an erased cell's feel — mirror it.
+      const ch = [...this.chance];
+      ch[lane] = [...ch[lane]];
+      ch[lane][step] = 0;
+      this.chance = ch;
+      const rat = [...this.ratchet];
+      rat[lane] = [...rat[lane]];
+      rat[lane][step] = 0;
+      this.ratchet = rat;
+    }
     this.refreshFilled();
+  }
+
+  private onChanceChange(e: CustomEvent) {
+    const { lane, step, chance } = e.detail;
+    this.sequencer.setChance(lane, step, chance);
+    const next = [...this.chance];
+    next[lane] = [...next[lane]];
+    next[lane][step] = chance;
+    this.chance = next;
+  }
+
+  private onRatchetChange(e: CustomEvent) {
+    const { lane, step, ratchet } = e.detail;
+    this.sequencer.setRatchet(lane, step, ratchet);
+    const next = [...this.ratchet];
+    next[lane] = [...next[lane]];
+    next[lane][step] = ratchet;
+    this.ratchet = next;
+  }
+
+  private setHuman(value: number) {
+    this.human = value;
+    this.sequencer.setHuman(value);
   }
 
   private onLaneMute(e: CustomEvent) {
@@ -587,7 +658,7 @@ export class RudimentElement extends LitElement {
 
       .brush {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(5, 1fr);
         gap: 0.3em;
       }
 

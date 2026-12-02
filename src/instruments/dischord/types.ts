@@ -117,9 +117,11 @@ export const enum ConfigParam {
   VOICING = 13,
   ORDER = 14,
   STRUM = 15,
+  // Appended — never insert (the processor mirrors these indices by hand).
+  HUMAN = 16,
 }
 
-export const CONFIG_PARAM_COUNT = 16;
+export const CONFIG_PARAM_COUNT = 17;
 
 /** STRUM knob ceiling: the gap between consecutive raked notes, in
  * milliseconds (a guitar-style constant per-note gap, so bigger chords rake
@@ -146,6 +148,8 @@ export interface DischordConfig {
   order: EmitOrder;
   /** Strum gap between raked notes, ms (0 = all notes on the step frame). */
   strum: number;
+  /** 0..100 — bounded random stamp offset (micro-timing), 0 = sample-exact. */
+  human: number;
 }
 
 export const MAX_STEPS = 64;
@@ -155,8 +159,9 @@ export const MAX_STEPS = 64;
 //   byte 1  bits 0-6 velocity; bit 7 carries the per-step TIE flag — the
 //           sequels slide idiom (flag in the velocity byte's free high bit),
 //           generalized from one gliding note to a held chord.
-//   byte 2  quality (0 = diatonic .. 9 = SUS4)
-//   byte 3  reserved (always 0)
+//   byte 2  quality (0 = diatonic .. 23 = FIVE)
+//   byte 3  chance — fire probability in percent (0 = always, 1-100);
+//           pre-feel saves carry 0 here, so they keep firing every time.
 export const STEP_SLOT_SIZE = 4;
 export const TIE_BIT = 0x80;
 export const DEGREE_MASK = 0x07;
@@ -198,6 +203,7 @@ export const DEFAULT_CONFIG: DischordConfig = {
   voicing: Voicing.ROOT,
   order: EmitOrder.LEAD,
   strum: 0,
+  human: 0,
 };
 
 // --- Serialization ---
@@ -214,6 +220,8 @@ export interface SerializedChordStep {
   tie?: boolean;
   /** Quality override; omitted when diatonic. */
   quality?: number;
+  /** Fire probability in percent, 1..100; absent/0 = always fires. */
+  chance?: number;
 }
 
 export interface SerializedChordPattern {

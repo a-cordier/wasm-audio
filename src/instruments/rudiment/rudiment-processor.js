@@ -28,16 +28,23 @@
  * origin); lane k plays step g mod its own length (0 = the pattern's STEPS).
  * A pattern switch rebases g, so every lane lands on its step 0 together.
  *
- * THE RING DISCIPLINE (a step is a burst of N notes, the ring is strict FIFO
+ * THE RING DISCIPLINE (a step is a burst of events, the ring is strict FIFO
  * and a future-stamped head blocks everything behind it):
- *   1. reserve room for the WHOLE burst (N ons + N offs) before writing any
- *      of it — a half-written step is a stuck note on gated targets;
- *   2. write all note-ons before any note-off, all on the step's frame;
- *   3. offs follow in on-order on one shared gate-end stamp, strictly after
- *      the ons and strictly before the next onset.
- * Every write sequence must stay frame-monotonic in write order — re-prove
- * this after ANY edit to the emission block. Nothing is ever held (no ties),
- * so stop, pause and mute have nothing to release.
+ *   1. reserve room for the WHOLE burst before writing any of it — a
+ *      half-written step is a stuck note on gated targets;
+ *   2. stamps non-decreasing in write order, always;
+ *   3. at EQUAL stamps, ons before offs — but only across DIFFERENT notes
+ *      (the slide/legato idiom): a note's off must land strictly before that
+ *      same note's next on, or a gated target kills the note just started.
+ * With ratchets and per-lane HUMAN offsets the step's events interleave, so
+ * the emission builds a sorted event list (stamp asc, on-before-off) and
+ * writes it in order; per lane, a sub-hit's off is clamped strictly before
+ * the lane's next sub-on, and dedupe keeps cross-lane notes distinct, which
+ * makes the sort's tiebreak safe. Everything is clamped under hardLimit
+ * (next onset − next step's worst-case early HUMAN shift − 1), so steps can
+ * never cross. Re-prove ALL of this after ANY edit to the emission block.
+ * Nothing is ever held (no ties), so stop, pause and mute have nothing to
+ * release.
  *
  * Communication:
  *   Main → Worklet (MessagePort): __init_sab, __start, __stop, __pause,
@@ -56,6 +63,11 @@ const LOOKAHEAD_FRAMES = Math.round(sampleRate * 0.024);
 // Frame stamps wrap mod 2^24 so they survive the ring's Float32 slot exactly.
 const FRAME_WRAP = 1 << 24;
 
+// HUMAN offset ceiling (frames): ±8 ms at full throw, comfortably inside the
+// lookahead's slack (24 ms minus the ~10 ms drain hop). A step-fraction cap
+// (0.25·samplesPerStep) binds instead at fast subdivisions.
+const HUMAN_CAP_FRAMES = Math.round(sampleRate * 0.008);
+
 // ConfigParam indices (mirrors types.ts ConfigParam enum)
 const BPM = 0;
 const SUBDIVISION = 1;
@@ -67,6 +79,7 @@ const SWITCH_MODE = 6;
 const METRONOME = 7;
 const LANE_NOTE_BASE = 8;
 const LANE_MUTE_BASE = 24;
+const HUMAN = 40;
 
 const SWITCH_IMMEDIATE = 0;
 const SWITCH_CYCLE = 1;
@@ -84,6 +97,12 @@ const LANE_BYTES = MAX_STEPS;
 const PATTERN_BYTES = LANE_CAPACITY * LANE_BYTES; // 1024
 const LENGTHS_OFFSET = PATTERN_COUNT * PATTERN_BYTES; // 40960
 const LANE_LENGTHS_OFFSET = LENGTHS_OFFSET + PATTERN_COUNT; // 41000
+const CHANCE_OFFSET = LANE_LENGTHS_OFFSET + PATTERN_COUNT * LANE_CAPACITY; // 41640
+const RATCHET_OFFSET = CHANCE_OFFSET + PATTERN_COUNT * PATTERN_BYTES; // 82600
+const MAX_RATCHET = 4;
+
+// Event-list capacity: LANE_CAPACITY hits × MAX_RATCHET sub-hits × (on+off).
+const MAX_EVENTS = LANE_CAPACITY * MAX_RATCHET * 2; // 128
 
 // Metronome click
 const BEATS_PER_BAR = 4;
@@ -157,15 +176,36 @@ class RudimentProcessor extends AudioWorkletProcessor {
     // Burst scratch (preallocated — process() stays allocation-free).
     this._burstNotes = new Int16Array(LANE_CAPACITY);
     this._burstVels = new Uint8Array(LANE_CAPACITY);
+    this._burstRat = new Uint8Array(LANE_CAPACITY); // sub-hit count per hit
+    this._burstHum = new Int16Array(LANE_CAPACITY); // HUMAN offset per hit
+
+    // The step's event list, insertion-sorted by (stamp, on-before-off)
+    // before writing — see the ring-discipline comment at the top.
+    this._evStamp = new Float64Array(MAX_EVENTS);
+    this._evNote = new Int16Array(MAX_EVENTS);
+    this._evVel = new Uint8Array(MAX_EVENTS);
+    this._evOn = new Uint8Array(MAX_EVENTS);
 
     // SAB views (set via __init_sab)
     this._configView = null;
     this._hitsView = null;
     this._lengthsView = null;
     this._laneLengthsView = null;
+    this._chanceView = null;
+    this._ratchetView = null;
     this._ringHeads = null;
     this._ringData = null;
     this._ringCapacity = 0;
+
+    // Per-instance xorshift32 (the stutter idiom) — serves the per-hit
+    // CHANCE roll and the per-lane HUMAN timing roll.
+    let s = ((Math.random() * 0xffffffff) | 0) || 0x9e3779b9;
+    this._rng = () => {
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      return (s >>> 0) / 4294967296;
+    };
 
     this.port.onmessage = (e) => this._onMessage(e.data);
   }
@@ -177,6 +217,8 @@ class RudimentProcessor extends AudioWorkletProcessor {
         this._hitsView = new Uint8Array(msg.patternBuffer, 0, LENGTHS_OFFSET);
         this._lengthsView = new Uint8Array(msg.patternBuffer, LENGTHS_OFFSET, PATTERN_COUNT);
         this._laneLengthsView = new Uint8Array(msg.patternBuffer, LANE_LENGTHS_OFFSET, PATTERN_COUNT * LANE_CAPACITY);
+        this._chanceView = new Uint8Array(msg.patternBuffer, CHANCE_OFFSET, PATTERN_COUNT * PATTERN_BYTES);
+        this._ratchetView = new Uint8Array(msg.patternBuffer, RATCHET_OFFSET, PATTERN_COUNT * PATTERN_BYTES);
         this._ringHeads = new Int32Array(msg.ringBuffer, 0, HEADER_INTS);
         this._ringData = new Float32Array(msg.ringBuffer, HEADER_BYTES);
         this._ringCapacity = (msg.ringBuffer.byteLength - HEADER_BYTES) / (MIDI_EVENT_SIZE * Float32Array.BYTES_PER_ELEMENT);
@@ -269,6 +311,7 @@ class RudimentProcessor extends AudioWorkletProcessor {
     const subdivision = this._configView[SUBDIVISION];
     const swing = this._configView[SWING] / 100;
     const gate = this._configView[GATE] / 100;
+    const human = this._configView[HUMAN] / 100;
     const channel = Math.round(this._configView[OUTPUT_CHANNEL]) & 0x0f;
     const switchMode = Math.round(this._configView[SWITCH_MODE]);
 
@@ -308,7 +351,7 @@ class RudimentProcessor extends AudioWorkletProcessor {
           if (preRollPos >= 0) {
             this._runScheduler(
               preRollPos, currentFrame + frame + LOOKAHEAD_FRAMES,
-              samplesPerStep, swing, gate, channel, switchMode, beatSteps, barSteps
+              samplesPerStep, swing, gate, human, channel, switchMode, beatSteps, barSteps
             );
           }
           continue;
@@ -323,7 +366,7 @@ class RudimentProcessor extends AudioWorkletProcessor {
       this._runScheduler(
         this._stepPos + LOOKAHEAD_FRAMES * stepInc,
         currentFrame + frame + LOOKAHEAD_FRAMES,
-        samplesPerStep, swing, gate, channel, switchMode, beatSteps, barSteps
+        samplesPerStep, swing, gate, human, channel, switchMode, beatSteps, barSteps
       );
 
       // ---- The AUDIBLE clock: position reports only ----
@@ -352,7 +395,7 @@ class RudimentProcessor extends AudioWorkletProcessor {
    * crossing (if any) is audible at `onsetFrame`. Shared by the running loop
    * and the parked pre-roll before an armed start frame.
    */
-  _runScheduler(schedPos, onsetFrame, samplesPerStep, swing, gate, channel, switchMode, beatSteps, barSteps) {
+  _runScheduler(schedPos, onsetFrame, samplesPerStep, swing, gate, human, channel, switchMode, beatSteps, barSteps) {
     const schedRaw = Math.floor(schedPos);
 
     // Stamp the BOUNDARY's grid time, not this tick's position time, so a
@@ -382,63 +425,135 @@ class RudimentProcessor extends AudioWorkletProcessor {
 
     if (this._muted) return; // song-mode mute: no note-ons, nothing held
 
-    this._emitStep(grid, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate);
+    this._emitStep(grid, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate, human);
   }
 
   /**
-   * Fires every lane with a hit at grid index `grid`. See the ring-discipline
-   * comment at the top of the file — the write order here is load-bearing.
+   * Fires every lane with a hit at grid index `grid`: chance-rolled,
+   * ratchet-expanded, per-lane humanized. See the ring-discipline comment at
+   * the top of the file — the sort and the clamps here are load-bearing.
    */
-  _emitStep(grid, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate) {
+  _emitStep(grid, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate, human) {
     const pattern = this._activePattern;
     const patternLength = this._lengthsView[pattern] || 1;
     const hitsBase = pattern * PATTERN_BYTES;
     const laneLengthsBase = pattern * LANE_CAPACITY;
 
-    // Collect the burst. Two lanes on the same note (layering, or a kit map
-    // that doubles up) fire once at the louder velocity — two ons for one
-    // note would retrigger a gated voice and orphan an off.
+    // HUMAN: symmetric per-LANE stamp offsets, mean 0 — limbs drift
+    // independently. maxOff doubles as the next step's worst-case early
+    // shift in hardLimit below.
+    const maxOff = human > 0
+      ? Math.floor(human * Math.min(HUMAN_CAP_FRAMES, 0.25 * samplesPerStep))
+      : 0;
+
+    // Collect the burst (mute → velocity → chance → feel). Two lanes on the
+    // same note (layering, or a kit map that doubles up) fire once at the
+    // louder velocity — two ons for one note would retrigger a gated voice
+    // and orphan an off; the louder hit's ratchet and HUMAN roll win with it.
     let n = 0;
     for (let lane = 0; lane < LANE_COUNT; lane++) {
       if (this._blkMutes[lane] === 1) continue;
       const laneLength = this._laneLengthsView[laneLengthsBase + lane] || patternLength;
-      const velocity = this._hitsView[hitsBase + lane * LANE_BYTES + mod(grid, laneLength)] & 0x7f;
+      const cell = hitsBase + lane * LANE_BYTES + mod(grid, laneLength);
+      const velocity = this._hitsView[cell] & 0x7f;
       if (velocity === 0) continue;
+      // Per-hit CHANCE (0 = always): a failed roll silences this hit alone.
+      const chanceByte = this._chanceView[cell];
+      if (chanceByte !== 0 && this._rng() * 100 >= chanceByte) continue;
+      const ratchetByte = this._ratchetView[cell];
+      const reps = ratchetByte >= 2 ? (ratchetByte > MAX_RATCHET ? MAX_RATCHET : ratchetByte) : 1;
+      const h = maxOff > 0 ? Math.round((this._rng() * 2 - 1) * maxOff) : 0;
       const note = this._blkNotes[lane];
       let k = 0;
       while (k < n && this._burstNotes[k] !== note) k++;
       if (k < n) {
-        if (velocity > this._burstVels[k]) this._burstVels[k] = velocity;
+        if (velocity > this._burstVels[k]) {
+          this._burstVels[k] = velocity;
+          this._burstRat[k] = reps;
+          this._burstHum[k] = h;
+        }
       } else {
         this._burstNotes[n] = note;
         this._burstVels[n] = velocity;
+        this._burstRat[n] = reps;
+        this._burstHum[n] = h;
         n++;
       }
     }
     if (n === 0) return;
 
-    // 1. Reserve the whole burst (ons + offs) or skip the step entirely.
-    if (this._ringFree() < 2 * n) return;
-
-    // The gate is bounded by the next onset (swing-aware), so a long gate
-    // never lets an off land after the next step's ons.
+    // Everything this step writes stays ≤ hardLimit: strictly before the
+    // next step's earliest possible on (its swung-or-not onset minus ITS
+    // worst-case early HUMAN shift). Cross-step monotonicity follows:
+    // max(step n) < min(step n+1), whatever both steps roll.
     const samplesToNextStep = (1 + schedRaw - schedPos) * samplesPerStep;
     const nextIsSwung = ((schedRaw + 1) % 2) === 1;
     const nextOnsetIn = samplesToNextStep
       + (nextIsSwung && swing > 0 ? samplesPerStep * swing * 0.5 : 0);
-    const gateLength = Math.min(
-      Math.round(samplesPerStep * gate),
-      Math.max(1, Math.floor(nextOnsetIn) - 1)
-    );
-    const gateEnd = emitOnset + Math.max(1, gateLength);
+    const hardLimit = emitOnset + Math.floor(nextOnsetIn) - 1 - maxOff;
 
-    // 2. All ons on the step's frame, lane order.
+    // Build the step's event list, insertion-sorted by (stamp asc, ON before
+    // OFF). The equal-stamp tiebreak is safe because dedupe keeps cross-lane
+    // notes distinct, and a lane's own off is clamped strictly before its
+    // next sub-on — a same-note same-frame on/off cannot exist.
+    const evStamp = this._evStamp;
+    const evNote = this._evNote;
+    const evVel = this._evVel;
+    const evOn = this._evOn;
+    let m = 0;
     for (let k = 0; k < n; k++) {
-      this._enqueueMidi(NOTE_ON, channel, this._burstNotes[k], this._burstVels[k], emitOnset);
+      const reps = this._burstRat[k];
+      const note = this._burstNotes[k];
+      const vel = this._burstVels[k];
+      let base = emitOnset + this._burstHum[k];
+      if (base > hardLimit - 1) base = hardLimit - 1; // degenerate guard
+      // Each sub-hit is gated inside its own sub-slot.
+      const gateLen = Math.max(1, Math.round((samplesPerStep / reps) * gate));
+      for (let j = 0; j < reps; j++) {
+        const onJ = base + Math.round((j * samplesPerStep) / reps);
+        if (onJ > hardLimit - 1) break; // the tail no longer fits — drop it
+        const nextSubOn = j < reps - 1
+          ? base + Math.round(((j + 1) * samplesPerStep) / reps)
+          : hardLimit + 1; // sentinel: the last sub-hit is bounded by hardLimit alone
+        let offJ = onJ + gateLen;
+        if (offJ > nextSubOn - 1) offJ = nextSubOn - 1;
+        if (offJ > hardLimit) offJ = hardLimit;
+        if (offJ <= onJ) offJ = onJ + 1;
+        // Insert the on, then its off (two sorted inserts).
+        let i = m - 1;
+        while (i >= 0 && (evStamp[i] > onJ || (evStamp[i] === onJ && evOn[i] === 0))) {
+          evStamp[i + 1] = evStamp[i];
+          evNote[i + 1] = evNote[i];
+          evVel[i + 1] = evVel[i];
+          evOn[i + 1] = evOn[i];
+          i--;
+        }
+        evStamp[i + 1] = onJ;
+        evNote[i + 1] = note;
+        evVel[i + 1] = vel;
+        evOn[i + 1] = 1;
+        m++;
+        i = m - 1;
+        while (i >= 0 && evStamp[i] > offJ) {
+          evStamp[i + 1] = evStamp[i];
+          evNote[i + 1] = evNote[i];
+          evVel[i + 1] = evVel[i];
+          evOn[i + 1] = evOn[i];
+          i--;
+        }
+        evStamp[i + 1] = offJ;
+        evNote[i + 1] = note;
+        evVel[i + 1] = 0;
+        evOn[i + 1] = 0;
+        m++;
+      }
     }
-    // 3. Offs in on-order on one shared, later stamp.
-    for (let k = 0; k < n; k++) {
-      this._enqueueMidi(NOTE_OFF, channel, this._burstNotes[k], 0, gateEnd);
+    if (m === 0) return;
+
+    // Reserve the whole list or skip the step entirely, then write in order.
+    if (this._ringFree() < m) return;
+    for (let i = 0; i < m; i++) {
+      this._enqueueMidi(evOn[i] === 1 ? NOTE_ON : NOTE_OFF, channel, evNote[i], evVel[i], evStamp[i]);
     }
   }
 

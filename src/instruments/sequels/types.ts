@@ -58,9 +58,11 @@ export const enum ConfigParam {
   SWITCH_MODE = 8,
   TRANSPOSE = 9,
   METRONOME = 10,
+  // Appended — never insert (the processor mirrors these indices by hand).
+  HUMAN = 11,
 }
 
-export const CONFIG_PARAM_COUNT = 11;
+export const CONFIG_PARAM_COUNT = 12;
 
 /** Playback transpose range, in semitones either side of the stored note. */
 export const MAX_TRANSPOSE = 24;
@@ -77,6 +79,8 @@ export interface SequencerConfig {
   /** Applied at playback only — patterns are stored untransposed. */
   transpose: number;
   metronome: boolean;
+  /** 0..100 — bounded random stamp offset (micro-timing), 0 = sample-exact. */
+  human: number;
 }
 
 export const MAX_STEPS = 64;
@@ -94,10 +98,15 @@ export const PATTERN_COUNT = BANK_COUNT * BANK_SIZE; // 40
  * selector's bank buttons, its address LCD, and patternLabel (song mode). */
 export const BANK_NAMES = ["A", "B", "C", "D"] as const;
 
-/** Pattern buffer layout: [ 40 patterns x 128 bytes ][ 40 length bytes ] */
+/** Pattern buffer layout:
+ * [ 40 patterns x 128 bytes ][ 40 length bytes ][ 40 x 64 chance bytes ]
+ * The chance region is appended (regions never move — saved layouts and the
+ * processor's mirrored constants depend on it): one byte per step,
+ * 0 = always fires, 1..100 = fire probability in percent. */
 export const PATTERN_BYTES = MAX_STEPS * STEP_SLOT_SIZE; // 128
 export const LENGTHS_OFFSET = PATTERN_COUNT * PATTERN_BYTES; // 5120
-export const PATTERN_BUFFER_BYTES = LENGTHS_OFFSET + PATTERN_COUNT; // 5160
+export const CHANCE_OFFSET = LENGTHS_OFFSET + PATTERN_COUNT; // 5160
+export const PATTERN_BUFFER_BYTES = CHANCE_OFFSET + PATTERN_COUNT * MAX_STEPS; // 7720
 
 export const DEFAULT_PATTERN_STEPS = 16;
 
@@ -115,6 +124,7 @@ export const DEFAULT_CONFIG: SequencerConfig = {
   switchMode: SwitchMode.IMMEDIATE,
   transpose: 0,
   metronome: false,
+  human: 0,
 };
 
 // --- Serialization ---
@@ -127,6 +137,8 @@ export interface SerializedStep {
   velocity: number;
   /** 303-style tie: this step glides into the next active note. */
   slide?: boolean;
+  /** Fire probability in percent, 1..100; absent/0 = always fires. */
+  chance?: number;
 }
 
 export interface SerializedPattern {

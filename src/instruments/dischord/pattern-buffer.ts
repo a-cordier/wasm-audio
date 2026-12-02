@@ -41,9 +41,18 @@ export interface ChordStepData {
   /** Held open into the next step (chord tie). */
   tie: boolean;
   quality: Quality;
+  /** Fire probability in percent, 1..100; 0 = always fires. */
+  chance: number;
 }
 
-export const EMPTY_STEP: ChordStepData = { degree: 0, octave: 0, velocity: 0, tie: false, quality: Quality.DIATONIC };
+export const EMPTY_STEP: ChordStepData = {
+  degree: 0,
+  octave: 0,
+  velocity: 0,
+  tie: false,
+  quality: Quality.DIATONIC,
+  chance: 0,
+};
 
 /**
  * SharedArrayBuffer-backed chord-pattern storage for all 40 patterns.
@@ -52,8 +61,8 @@ export const EMPTY_STEP: ChordStepData = { degree: 0, octave: 0, velocity: 0, ti
  *   [0 .. 10239]      40 patterns x 64 slots x 4 bytes
  *                       byte 0: degree (bits 0-2, 0 = off) | biased octave (bits 3-5)
  *                       byte 1: velocity (bits 0-6) + tie (bit 7)
- *                       byte 2: quality (0 = diatonic .. 9)
- *                       byte 3: reserved
+ *                       byte 2: quality (0 = diatonic .. 23)
+ *                       byte 3: chance (0 = always, 1-100 = fire percent)
  *   [10240 .. 10279]  40 length bytes (1-64 steps per pattern)
  *
  * Main thread writes when the user edits; the worklet reads the active
@@ -93,7 +102,8 @@ export class ChordPatternBuffer {
     octave: number,
     velocity: number,
     tie = false,
-    quality: Quality = Quality.DIATONIC
+    quality: Quality = Quality.DIATONIC,
+    chance = 0
   ): void {
     const offset = this.offset(pattern, index);
     const deg = Math.max(0, Math.min(7, Math.round(degree))) & DEGREE_MASK;
@@ -104,7 +114,7 @@ export class ChordPatternBuffer {
     // the whole change (an out-of-range byte would fall back to diatonic in
     // the processor anyway, but a clean buffer round-trips the UI).
     this.view[offset + 2] = Math.max(0, Math.min(QUALITY_INTERVALS.length - 1, Math.round(quality)));
-    this.view[offset + 3] = 0;
+    this.view[offset + 3] = Math.max(0, Math.min(100, Math.round(chance)));
   }
 
   clearStep(pattern: number, index: number): void {
@@ -125,7 +135,17 @@ export class ChordPatternBuffer {
       velocity: velByte & 0x7f,
       tie: (velByte & TIE_BIT) !== 0,
       quality: this.view[offset + 2] as Quality,
+      chance: this.view[offset + 3],
     };
+  }
+
+  /** Fire probability: 0 = always (the default), 1..100 = percent. */
+  setChance(pattern: number, index: number, chance: number): void {
+    this.view[this.offset(pattern, index) + 3] = Math.max(0, Math.min(100, Math.round(chance)));
+  }
+
+  getChance(pattern: number, index: number): number {
+    return this.view[this.offset(pattern, index) + 3];
   }
 
   /** Toggles the per-step tie flag without disturbing the rest of the step. */

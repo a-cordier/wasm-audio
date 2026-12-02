@@ -80,6 +80,10 @@ export class RudimentConfigBuffer {
     this.view[ConfigParam.METRONOME] = on ? 1 : 0;
   }
 
+  setHuman(human: number): void {
+    this.view[ConfigParam.HUMAN] = Math.max(0, Math.min(100, human));
+  }
+
   setLaneNote(lane: number, note: number): void {
     if (lane < 0 || lane >= LANE_COUNT) return;
     this.view[ConfigParam.LANE_NOTE_BASE + lane] = Math.max(0, Math.min(127, Math.round(note)));
@@ -115,6 +119,7 @@ export class RudimentConfigBuffer {
     this.setOutputChannel(config.outputChannel);
     this.setSwitchMode(config.switchMode);
     this.setMetronome(config.metronome);
+    this.setHuman(config.human);
     for (let lane = 0; lane < LANE_COUNT; lane++) {
       this.setLaneNote(lane, config.laneNotes[lane] ?? DEFAULT_CONFIG.laneNotes[lane]);
       this.setLaneMute(lane, config.laneMutes[lane] === true);
@@ -137,6 +142,7 @@ export class RudimentConfigBuffer {
       outputChannel: this.view[ConfigParam.OUTPUT_CHANNEL] as Channel,
       switchMode: (this.view[ConfigParam.SWITCH_MODE] === 1 ? 1 : 0) as SwitchMode,
       metronome: this.view[ConfigParam.METRONOME] === 1,
+      human: this.view[ConfigParam.HUMAN],
       laneNotes,
       laneMutes,
       laneLabels: [...this.labels],

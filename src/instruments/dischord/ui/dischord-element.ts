@@ -139,6 +139,12 @@ export class DischordElement extends LitElement {
   @state()
   private tieMode = false;
 
+  @state()
+  private chanceMode = false;
+
+  @state()
+  private human = DEFAULT_CONFIG.human;
+
   private clipboard: number | null = null;
 
   private readonly keys = new TransportKeys();
@@ -211,6 +217,7 @@ export class DischordElement extends LitElement {
     this.voicing = config.voicing;
     this.order = config.order;
     this.strum = config.strum;
+    this.human = config.human;
     this.transport = this.sequencer.transportState;
   }
 
@@ -344,6 +351,17 @@ export class DischordElement extends LitElement {
                   @change=${(e: CustomEvent) => this.setGate(e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>
+              <control-learn-wrapper .controlID=${ControlID.DIS_HUMAN}>
+                <knob-element
+                  .value=${this.human}
+                  .range=${{ min: 0, max: 100 }}
+                  .step=${1}
+                  .label=${"HUMAN"}
+                  label-position="left"
+                  title="Micro-timing: every chord lands a touch early or late"
+                  @change=${(e: CustomEvent) => this.setHuman(e.detail.value)}
+                ></knob-element>
+              </control-learn-wrapper>
             </div>
             <chord-grid-panel
               .steps=${this.steps}
@@ -351,12 +369,15 @@ export class DischordElement extends LitElement {
               .pattern=${this.pattern}
               .brush=${this.brush}
               .tieMode=${this.tieMode}
+              .chanceMode=${this.chanceMode}
               .keyRoot=${this.keyRoot}
               .scale=${this.scale}
               .voices=${this.voices}
               @step-toggle=${this.onStepToggle}
               @step-tie=${this.onStepTie}
+              @step-chance=${this.onStepChance}
               @tie-mode=${this.onTieMode}
+              @chance-mode=${this.onChanceMode}
               @brush-change=${this.onBrushChange}
             ></chord-grid-panel>
           </div>
@@ -474,10 +495,13 @@ export class DischordElement extends LitElement {
     const newPattern = [...this.pattern];
     if (action === "off") {
       this.sequencer.clearStep(index);
-      newPattern[index] = { degree: 0, octave: 0, velocity: 0, tie: false, quality: Quality.DIATONIC };
+      newPattern[index] = { degree: 0, octave: 0, velocity: 0, tie: false, quality: Quality.DIATONIC, chance: 0 };
     } else {
-      this.sequencer.setStep(index, degree, octave, velocity, withTie, quality);
-      newPattern[index] = { degree, octave, velocity, tie: withTie, quality };
+      // A repaint keeps the cell's chance (erasing sheds it) — the same
+      // semantics as the sequels and rudiment buffers.
+      const chance = this.pattern[index]?.chance ?? 0;
+      this.sequencer.setStep(index, degree, octave, velocity, withTie, quality, chance);
+      newPattern[index] = { degree, octave, velocity, tie: withTie, quality, chance };
     }
     this.pattern = newPattern;
     this.refreshFilled();
@@ -494,6 +518,26 @@ export class DischordElement extends LitElement {
 
   private onTieMode(e: CustomEvent) {
     this.tieMode = e.detail.tieMode === true;
+    if (this.tieMode) this.chanceMode = false;
+  }
+
+  private onStepChance(e: CustomEvent) {
+    const { index, chance } = e.detail;
+    this.sequencer.setChance(index, chance);
+    const newPattern = [...this.pattern];
+    const step = newPattern[index];
+    if (step) newPattern[index] = { ...step, chance };
+    this.pattern = newPattern;
+  }
+
+  private onChanceMode(e: CustomEvent) {
+    this.chanceMode = e.detail.chanceMode === true;
+    if (this.chanceMode) this.tieMode = false;
+  }
+
+  private setHuman(value: number) {
+    this.human = value;
+    this.sequencer.setHuman(this.human);
   }
 
   private onBrushChange(e: CustomEvent) {
@@ -581,6 +625,7 @@ function emptyPattern(): ChordStepData[] {
     velocity: 0,
     tie: false,
     quality: Quality.DIATONIC,
+    chance: 0,
   }));
 }
 

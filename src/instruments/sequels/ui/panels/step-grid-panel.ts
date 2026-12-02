@@ -27,6 +27,15 @@ export interface StepData {
   note: number;
   velocity: number;
   slide: boolean;
+  /** Fire probability in percent, 1..100; 0 = always fires. */
+  chance: number;
+}
+
+/** The CHANCE brush walks these (0 = always): each click steps one down. */
+const CHANCE_CYCLE = [0, 75, 50, 25];
+export function nextChance(current: number): number {
+  const i = CHANCE_CYCLE.indexOf(current);
+  return CHANCE_CYCLE[(i + 1) % CHANCE_CYCLE.length] ?? 0;
 }
 
 @customElement("step-grid-panel")
@@ -54,10 +63,14 @@ export class StepGridPanel extends SynthPanel {
   @property({ type: Boolean })
   slideMode = false;
 
+  /** When on, clicking an active step cycles its fire probability. */
+  @property({ type: Boolean })
+  chanceMode = false;
+
   render() {
     return html`
       <div class="grid-container">
-        <div class=${classMap({ "step-grid": true, "slide-paint": this.slideMode })}>
+        <div class=${classMap({ "step-grid": true, "slide-paint": this.slideMode || this.chanceMode })}>
           ${Array.from({ length: this.steps }, (_, i) => this.renderStep(i))}
         </div>
         <div class="brush-bar">
@@ -67,6 +80,13 @@ export class StepGridPanel extends SynthPanel {
             @click=${this.toggleSlideMode}
           >
             SLIDE
+          </button>
+          <button
+            class=${classMap({ "note-btn": true, "slide-btn": true, active: this.chanceMode })}
+            title="Chance brush: clicking an active step cycles its odds of firing (100 → 75 → 50 → 25)"
+            @click=${this.toggleChanceMode}
+          >
+            CHANCE
           </button>
           <div class="brush-group">
             <label class="brush-label">NOTE</label>
@@ -94,11 +114,12 @@ export class StepGridPanel extends SynthPanel {
   }
 
   private renderStep(index: number) {
-    const step = this.pattern[index] ?? { note: 0, velocity: 0, slide: false };
+    const step = this.pattern[index] ?? { note: 0, velocity: 0, slide: false, chance: 0 };
     const active = step.note > 0;
     const isPlayhead = index === this.currentStep;
     const isBeat = index % 4 === 0;
     const isCursor = index === this.editCursor;
+    const chance = active ? step.chance : 0;
 
     return html`
       <button
@@ -106,12 +127,17 @@ export class StepGridPanel extends SynthPanel {
           step: true,
           active,
           slide: active && step.slide,
+          "chance-75": chance === 75,
+          "chance-50": chance === 50,
+          "chance-25": chance > 0 && chance <= 25,
           playhead: isPlayhead,
           cursor: isCursor,
           beat: isBeat,
         })}
         @click=${() => this.onStepClick(index)}
-        title=${active ? `${this.noteName(step.note)}${step.slide ? " (slide)" : ""}` : ""}
+        title=${active
+          ? `${this.noteName(step.note)}${step.slide ? " (slide)" : ""}${chance > 0 ? ` · ${chance}%` : ""}`
+          : ""}
       >
         ${active ? html`<span class="step-note">${this.noteName(step.note)}</span>` : nothing}
         ${active && step.slide ? html`<span class="slide-mark"></span>` : nothing}
@@ -129,9 +155,33 @@ export class StepGridPanel extends SynthPanel {
     );
   }
 
+  private toggleChanceMode() {
+    this.dispatchEvent(
+      new CustomEvent("chance-mode", {
+        detail: { chanceMode: !this.chanceMode },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
   private onStepClick(index: number) {
-    const step = this.pattern[index] ?? { note: 0, velocity: 0, slide: false };
+    const step = this.pattern[index] ?? { note: 0, velocity: 0, slide: false, chance: 0 };
     const active = step.note > 0;
+
+    // Chance is a per-step property, so the brush only cycles EXISTING steps;
+    // painting a note stays in the default brush.
+    if (this.chanceMode) {
+      if (!active) return;
+      this.dispatchEvent(
+        new CustomEvent("step-chance", {
+          detail: { index, chance: nextChance(step.chance) },
+          bubbles: true,
+          composed: true,
+        })
+      );
+      return;
+    }
 
     // Slide is a brush modifier, not a separate mode: on an empty step it lays
     // a note that already slides (paint a sliding note on the fly); on an
@@ -274,6 +324,20 @@ export class StepGridPanel extends SynthPanel {
       .step.active {
         background: var(--lcd-led-on-color);
         border-color: var(--lcd-led-on-color);
+      }
+
+      /* Probability tiers fade the pad: the dimmer the cell, the less likely
+         the hit. The border keeps full strength so the step stays findable. */
+      .step.active.chance-75 {
+        background: color-mix(in srgb, var(--lcd-led-on-color) 70%, var(--dark-secondary));
+      }
+
+      .step.active.chance-50 {
+        background: color-mix(in srgb, var(--lcd-led-on-color) 45%, var(--dark-secondary));
+      }
+
+      .step.active.chance-25 {
+        background: color-mix(in srgb, var(--lcd-led-on-color) 25%, var(--dark-secondary));
       }
 
       .step.playhead {

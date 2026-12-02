@@ -480,14 +480,42 @@ presets EIGHTH / RISER / SLACKEN. MOTION sweeps CHANCE through the
 ParamDirectory for free; its SQR shape on TRIG = periodic forced bursts
 (a feature).
 
-### 18. [ ] Sequencer feel pack — probability, ratchets, micro-timing
-The deferred RUDIMENT items land: per-step CHANCE + RATCHET as parallel
-stride-16 byte arrays, resolved at schedule time under the chord-safe ring
-discipline (reserve the whole burst; ratchet sub-hits frame-stamped inside
-the step). HUMAN knob on all three sequencers = bounded random stamp offset
-under the 24 ms lookahead margin. SEQUELS gains per-step CHANCE (parallel
-array), DISCHORD spends its reserved step byte on CHANCE. SONG/mute
-semantics untouched.
+### 18. [x] Sequencer feel pack — probability, ratchets, micro-timing — done 2026-12-02
+One build batch + the full measurement battery (defaults are regression-
+proven bit-identical, see below). Per-step CHANCE on all three sequencers
+(byte 0 = always, 1..100 = fire percent; a failed roll IS a rest — it flows
+through the existing rest branches, so sequels slides and dischord ties
+always release deterministically at the nominal step edge). RUDIMENT adds
+per-hit RATCHET (2–4 evenly spaced sub-hits, per-index rounding so
+fractional grids never drift) as hits-shaped SAB regions
+(`pattern*1024 + lane*64 + step`, append-only → old saves zero-fill to
+"always/single"); SEQUELS appends a chance region at 5160; DISCHORD spends
+its reserved step byte 3. HUMAN (config param + learnable knob beside
+SWING/GATE on all three): symmetric integer stamp offset, mean 0, capped at
+±8 ms AND 0.25·step — rudiment rolls per LANE (limbs drift independently),
+the others per step. **The ring discipline generalized** (CLAUDE.md +
+processor headers updated): stamps non-decreasing always; equal-stamp
+ons-before-offs is cross-note only; a note's off lands STRICTLY before that
+same note's next on (drumlin drops offs, but gated targets match by note).
+Rudiment's `_emitStep` became a sorted-event writer (preallocated 128-event
+list, insertion sort by stamp/on-before-off, one whole-step reservation)
+with everything clamped under `hardLimit` = next onset − next step's
+worst-case early shift − 1, so steps can never cross — proven and then
+observed: 15.4k events at the 300 BPM/1-32/R4/HUMAN-max/chance-50 stress
+with zero write-order violations and zero stuck notes. Measured: HUMAN 0 →
+cycles exactly 22050 frames on the fractional 1/16@120 grid (bit-identical
+regression); chance p̂ 0.487/0.287 at nominal 50/25 (n≈80), lanes
+independent (both/one/neither 14/26/8); ratchet spacing spb/R ±2 frames for
+R 2/3/4, same-note rule violation-free; HUMAN offsets all inside 2·maxOff,
+mean 3 frames, RMS 293.5 vs 288 theoretical, step-fraction cap binds at
+1/32; slide chains + chance 50 + HUMAN 100 for 20 s → zero stuck notes
+(dischord ties likewise); `selectPatternAt` still lands sample-exactly with
+feel riding the incoming pattern; full state round-trips a reload. UI:
+CHANCE brush modes on all three grids (click cycles 100→75→50→25, pads dim
+by tier), RTCH mode on rudiment (1→2→3→4, divider ticks), erasing a cell
+sheds its feel. Noted pre-existing: sequels still writes without burst
+reservation (≤2 events/step); a HUMAN knob crank between two steps can
+release one off a drain late (≤8 ms, only while turning).
 
 ### 19. [ ] ENSEMBLE — CHORUS grows up
 VOICES 2/4/6 with per-voice random modulation (looped-noise buffer →

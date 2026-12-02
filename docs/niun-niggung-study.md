@@ -208,7 +208,24 @@ burst, PITCH ramps the replays, REV plays them backwards; a momentary TRIG
 (learnable) forces one. Wet-only send = parallel glitch layer; MOTION sweeps
 CHANCE.
 
-### 18. Sequencer feel pack — probability, ratchets, micro-timing
+### 18. Sequencer feel pack — probability, ratchets, micro-timing — LANDED 2026-12-02
+
+Shipped as sketched, with these deviations: **the chord-safe ring rule had
+to be generalized** before ratchets could exist — "all ons before any off"
+holds only across different notes; a retrig of the SAME note needs its off
+strictly before the next on, so RUDIMENT's emission became a sorted event
+list clamped under a hard limit that reserves the NEXT step's worst-case
+early HUMAN shift (CLAUDE.md and the processor headers now state the full
+rule). A failed CHANCE roll is **a rest, not a mute** — it reuses the
+existing rest branches, which is what keeps slide chains and chord ties
+release-safe for free. HUMAN landed symmetric (mean 0) with a double cap
+(±8 ms, and 0.25·step at fast subdivisions), per-LANE on rudiment, per-step
+elsewhere; with it at 0 every formula is bit-identical to the pre-feel code
+(measured, not assumed). Swing's deferral trick turned out to be why the
+old gate clamp was sound — the new offsets subtract from the same clamps
+instead of copying the deferral. Chance byte 0 means "always", so pre-feel
+saves and zero-filled regions need no migration; STATE_VERSION stayed 1
+everywhere. Measurements live in the ROADMAP entry.
 
 Builds on the deferred items in docs/scalability-audit.md. RUDIMENT: per-step
 CHANCE and RATCHET as parallel per-step byte arrays (stride-16, append-safe),
