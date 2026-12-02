@@ -242,3 +242,26 @@ VOICES 2/4/6 with per-voice random modulation (looped noise
 AudioBufferSource → lowpass → gain → `delayTime` AudioParam — stays native),
 per-voice pan spread, equal-power sum. Target: Mompou-grade decorrelation
 (correlation ≈ 0.15 measured).
+
+### 20. RESAMPLE — the rack eats itself (and the room)
+
+The 2026-12-02 preset attempt settled the open question in this study's gap
+table: with every Phase 5 device landed, a rack of raw synth voices still
+measured ~20 dB too bright above 6 kHz before desk EQ, and — the owner's
+verdict — sounded synthetic after it. The record's roundness is source
+material: resampled audio degraded into timbre ("sampler music at heart",
+above). The missing primitive is capture: record AUDIO IN and the rack's
+own mixer buses into the content-hash sample store, straight into
+GRAINFIELD. Clock-armed capture (N master bars), auto-trim, ordinary
+sample-store citizenship (hash dedupe, preset EXPORT embedding). The
+Mouse on Mars loop becomes native: synthesize → bounce → granulate →
+degrade → resequence.
+
+### 21. NIUN revisited — the proof preset
+
+The phase's exit test. Rebuild NIUN on resampled sources + ENSEMBLE width,
+measure against the fingerprint tables above (centroid, rolloff, band
+tilt, crest, correlation), then ear QA. The dropped first attempt left the
+working method: live build via controller APIs, export →
+`scripts/factory-preset.mjs`, master rendered through a ScriptProcessor
+tap and measured with this study's ffmpeg battery before any listen.

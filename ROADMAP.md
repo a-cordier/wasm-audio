@@ -521,3 +521,33 @@ release one off a drain late (≤8 ms, only while turning).
 VOICES 2/4/6 with per-voice random modulation (looped-noise buffer →
 lowpass → gain → delayTime, stays native), per-voice pan spread,
 equal-power sum. Target: Mompou-grade decorrelation (corr ≈ 0.15).
+
+### 20. [ ] RESAMPLE — the rack eats itself (and the room)
+The verdict on the NIUN preset attempt (2026-12-02): raw synth voices
+can't reach the record — it is sampler music, resampled acoustic and
+synthetic material degraded into timbre. The rack already owns the
+mechanism (GRAINFIELD + the content-hash sample store); what's missing is
+a capture path INTO it. Two sources, one device affordance: record AUDIO
+IN (the deferred item 16 remainder — mic/line through the existing
+gesture-driven device) and record the RACK's own buses (master or any
+mixer channel tap, the Mouse on Mars loop: synthesize → bounce →
+granulate → resequence). Capture lands in the sample store as ordinary
+hashed WAV data, shows up in GRAINFIELD's sample stepper, travels through
+preset EXPORT like any sample. UI: a REC affordance in grainfield's panel
+(arm → capture N bars on the master clock → auto-trim) — no new device
+unless the sketch fights the panel. Measured exit: a bounced loop
+re-granulated through FOG-BED-grade settings is indistinguishable in band
+tilt from its source (the degrade chain, not the synth, carries the
+timbre).
+
+### 21. [ ] NIUN revisited — the proof preset
+Phase 5's exit criterion made concrete: rebuild the NIUN workspace preset
+with the full toolkit (feel pack grooves, ENSEMBLE width, resampled
+material as the melodic/textural sources, desk-EQ dark tilt, TAPE glue)
+and hold it against the study fingerprint: centroid 1.2–2.2 kHz, rolloff
+2–6 kHz, 6–16 kHz band 15–25 dB under the low mids, crest ≥ 12 dB, corr
+≤ 0.6 — and, above all, the owner's ears. Ships as a factory preset only
+when it survives both. The 2026-12-02 attempt (dropped) recorded the
+method: build live, export, `scripts/factory-preset.mjs`, render the
+master through a ScriptProcessor tap and measure with the study's ffmpeg
+battery before asking for a listen.
