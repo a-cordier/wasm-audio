@@ -19,16 +19,18 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { ChorusController } from "../chorus-controller";
-import { ChorusState } from "../types/chorus-state";
+import { ChorusState, VOICE_COUNTS } from "../types/chorus-state";
 import { ChorusEvent } from "../types/chorus-event";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import "../../../components/common/lcd/lcd-element";
 
 /**
- * The chorus panel: one zone, three MIDI-learnable knobs. 100% wet by design —
- * the mix lives on the mixer strips (per-channel SEND = amount, this
- * device's own strip = return level).
+ * The chorus panel: MODULATION (the original three knobs) and ENSEMBLE
+ * (VOICES stepper + WANDER). 100% wet by design — the mix lives on the
+ * mixer strips (per-channel SEND = amount, this device's own strip =
+ * return level).
  */
 @customElement("chorus-element")
 export class ChorusElement extends LitElement {
@@ -68,6 +70,12 @@ export class ChorusElement extends LitElement {
 
   render() {
     if (!this.mod) return html``;
+    const stepVoices = (delta: number) => {
+      const counts = VOICE_COUNTS as readonly number[];
+      const i = Math.max(0, Math.min(counts.length - 1, counts.indexOf(this.mod!.voices.value) + delta));
+      this.controller.setVoices(counts[i]);
+      this.notifyChanged();
+    };
     return html`
       <div class="effect">
         <div class="zone">
@@ -76,6 +84,18 @@ export class ChorusElement extends LitElement {
             ${this.knob("RATE", ControlID.CHORUS_RATE, this.mod.rate.value, (v) => this.controller.setRate(v))}
             ${this.knob("DEPTH", ControlID.CHORUS_DEPTH, this.mod.depth.value, (v) => this.controller.setDepth(v))}
             ${this.knob("SPREAD", ControlID.CHORUS_SPREAD, this.mod.spread.value, (v) => this.controller.setSpread(v))}
+          </div>
+        </div>
+        <div class="zone ensemble">
+          <label class="zone-label">ENSEMBLE</label>
+          <div class="stepper" title="Doubling voices, fanned across the spread">
+            <label class="ctrl-label">VOICES</label>
+            <button class="inc-btn" @click=${() => stepVoices(-1)}>-</button>
+            <lcd-element .text=${String(this.mod.voices.value)}></lcd-element>
+            <button class="inc-btn" @click=${() => stepVoices(1)}>+</button>
+          </div>
+          <div class="knobs">
+            ${this.knob("WANDER", ControlID.CHORUS_WANDER, this.mod.wander.value, (v) => this.controller.setWander(v))}
           </div>
         </div>
       </div>
@@ -107,13 +127,14 @@ export class ChorusElement extends LitElement {
     .effect {
       display: flex;
       justify-content: center;
+      gap: 0.6em;
       background: var(--main-panel-color);
       border-radius: 0 0 0.5rem 0.5rem;
       padding: 1em;
       box-sizing: border-box;
     }
 
-    /* Neutral charcoal zone, nudged toward the device hue — the camaïeu. */
+    /* Neutral charcoal zones, nudged toward the device hue — the camaïeu. */
     .zone {
       display: flex;
       flex-direction: column;
@@ -122,6 +143,39 @@ export class ChorusElement extends LitElement {
       padding: 0.7em 1.2em;
       border-radius: 0.4rem;
       background: var(--chorus-mod-panel-color, #342d32);
+    }
+
+    .zone.ensemble {
+      background: var(--chorus-ensemble-panel-color, #322d34);
+    }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 0.3em;
+      --lcd-screen-width: 2.2em;
+      --control-label-font-size: 0.62em;
+    }
+
+    .ctrl-label {
+      font-size: var(--control-label-font-size);
+      color: var(--light-secondary);
+      margin-right: 0.2em;
+    }
+
+    .inc-btn {
+      width: 20px;
+      height: 20px;
+      border: 1px solid var(--light-secondary);
+      border-radius: 3px;
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      font-size: 0.8em;
+      cursor: pointer;
+    }
+
+    .inc-btn:hover {
+      background: var(--medium);
     }
 
     .zone-label {

@@ -190,6 +190,9 @@ export enum ControlID {
   SEQ_HUMAN,
   DIS_HUMAN,
   RUD_HUMAN,
+
+  // ENSEMBLE (chorus grows voices, ROADMAP item 19) — appended
+  CHORUS_WANDER,
 }
 
 export interface ControlSignal {

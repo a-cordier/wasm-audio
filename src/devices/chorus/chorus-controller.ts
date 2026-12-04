@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { ChorusState, createChorusState } from "./types/chorus-state";
+import { ChorusState, createChorusState, VOICE_COUNTS } from "./types/chorus-state";
 import { ChorusEvent } from "./types/chorus-event";
 import { ControlID } from "../../control/types";
 import {
@@ -33,32 +33,73 @@ type ControlHandler = (value: number) => void;
 /** 10 ms one-pole on every param — the mixer's anti-zipper constant. */
 const RAMP_TC = 0.01;
 
-// Two detuned comb bases: close enough to double, far enough apart that the
-// voices never null against each other. Max mod depth (8 ms) keeps both
-// inside [base − 8, base + 8] ⊂ (0, MAX_DELAY).
-const VOICE_A_BASE = 0.015;
-const VOICE_B_BASE = 0.021;
+// Detuned comb bases, one per voice. Voices 1–2 keep the original pair
+// (15/21 ms) so a two-voice chorus is byte-for-byte the pre-ensemble device;
+// the rest interleave between them. Worst-case modulation (8 ms sine depth
+// + 6 ms wander) keeps every delayTime inside (1 ms, 38 ms) ⊂ (0, MAX_DELAY).
+const VOICE_BASES = [0.015, 0.021, 0.018, 0.024, 0.017, 0.023];
+const MAX_VOICES = VOICE_BASES.length;
 const MAX_DELAY = 0.06;
+
+// One shared sine feeds every voice through a signed, tapered gain: pairs
+// alternate phase (the original ±d idiom) and later pairs ride shallower,
+// so the ensemble shimmers instead of pumping in step.
+const SINE_SIGNS = [1, -1, 0.8, -0.8, 0.6, -0.6];
 
 // Raw 0..127 → real units (the controller is the engine for a native-node
 // device, so the Range mapping lives here, at the node boundary).
 const rateHz = (raw: number) => 0.05 * Math.pow(160, raw / 127); // 0.05..8 Hz, log
 const depthSeconds = (raw: number) => (raw / 127) * 0.008; // 0..8 ms
 const spreadAmount = (raw: number) => raw / 127; // 0..1 pan split
+const wanderSeconds = (raw: number) => (raw / 127) * 0.006; // 0..6 ms random drift
+
+// WANDER's modulator is a looped buffer of band-limited noise (0.25–2 Hz),
+// one per voice with its own random phases — decorrelation by construction.
+// The band-limiting happens at synthesis, not through a runtime lowpass: a
+// biquad at these frequencies would pass ~0.6% of white-noise RMS and the
+// knob would do nothing. Every component is periodic in the loop, so the
+// seam is inaudible.
+const WANDER_LOOP_SECONDS = 4;
+function makeWanderBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const length = Math.round(WANDER_LOOP_SECONDS * ctx.sampleRate);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  const parts = 8; // harmonics of 1/4 Hz: 0.25..2 Hz
+  const amps: number[] = [];
+  const phases: number[] = [];
+  for (let k = 0; k < parts; k++) {
+    amps.push(0.3 + 0.7 * Math.random());
+    phases.push(Math.random() * 2 * Math.PI);
+  }
+  let peak = 0;
+  for (let i = 0; i < length; i++) {
+    let v = 0;
+    const t = i / ctx.sampleRate;
+    for (let k = 0; k < parts; k++) {
+      v += amps[k] * Math.sin(2 * Math.PI * ((k + 1) / WANDER_LOOP_SECONDS) * t + phases[k]);
+    }
+    data[i] = v;
+    const a = Math.abs(v);
+    if (a > peak) peak = a;
+  }
+  for (let i = 0; i < length; i++) data[i] /= peak; // full throw = the mapped depth
+  return buffer;
+}
 
 /**
- * Wet-only doubling with stereo spread — 100% wet like every effect device:
- * the dry signal stays on the sending channels, blend lives on their SEND
- * knobs and this device's return fader. Native nodes only (no worklet, no
- * build step):
+ * Wet-only ensemble doubling with stereo spread — 100% wet like every effect
+ * device: the dry signal stays on the sending channels, blend lives on their
+ * SEND knobs and this device's return fader. Native nodes only (no worklet,
+ * no build step):
  *
- *   input → voiceA(delay) → panA(−spread) → output
- *        └→ voiceB(delay) → panB(+spread) ↗
- *   lfo(sine) → depthA(+d) → voiceA.delayTime
- *            └→ depthB(−d) → voiceB.delayTime   (antiphase vibrato)
+ *   input → voice_i(delay) → voiceGain_i → pan_i → output     (i = 0..5)
+ *   lfo(sine) → depth_i(±taper·d) → voice_i.delayTime         (shared vibrato)
+ *   noise_i(loop) → wander_i(w) → voice_i.delayTime           (per-voice drift)
  *
- * No feedback path (plain chorus, not flanger) — nothing recirculates. The
- * output sits at −3 dB so the two summed voices land near unity wet.
+ * All six chains exist from birth; VOICES enables 2/4/6 of them by ramping
+ * voiceGains — no graph rebuilds, no clicks. The output gain is 1/√N
+ * (equal-power, N=2 = the original −3 dB). No feedback path (plain chorus,
+ * not flanger) — nothing recirculates.
  */
 export class ChorusController extends EventTarget implements Plugin, AudioProducer, AudioEffect, Learnable, HasPresets {
   readonly descriptor: PluginDescriptor = {
@@ -70,13 +111,13 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
   };
 
   private readonly input: GainNode;
-  private readonly voiceA: DelayNode;
-  private readonly voiceB: DelayNode;
+  private readonly voices: DelayNode[] = [];
+  private readonly voiceGains: GainNode[] = [];
+  private readonly pans: StereoPannerNode[] = [];
+  private readonly depthGains: GainNode[] = [];
+  private readonly wanderSources: AudioBufferSourceNode[] = [];
+  private readonly wanderGains: GainNode[] = [];
   private readonly lfo: OscillatorNode;
-  private readonly depthA: GainNode;
-  private readonly depthB: GainNode;
-  private readonly panA: StereoPannerNode;
-  private readonly panB: StereoPannerNode;
   private readonly output: GainNode;
   private readonly audioContext: AudioContext;
   private state: ChorusState;
@@ -88,25 +129,37 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
     this.state = createChorusState();
 
     this.input = new GainNode(audioContext, { gain: 1 });
-    this.voiceA = new DelayNode(audioContext, { delayTime: VOICE_A_BASE, maxDelayTime: MAX_DELAY });
-    this.voiceB = new DelayNode(audioContext, { delayTime: VOICE_B_BASE, maxDelayTime: MAX_DELAY });
     this.lfo = new OscillatorNode(audioContext, { type: "sine" });
-    this.depthA = new GainNode(audioContext, { gain: 0 });
-    this.depthB = new GainNode(audioContext, { gain: 0 }); // driven to −depth: the inversion IS the gain sign
-    this.panA = new StereoPannerNode(audioContext, { pan: 0 });
-    this.panB = new StereoPannerNode(audioContext, { pan: 0 });
     this.output = new GainNode(audioContext, { gain: Math.SQRT1_2 });
 
-    this.input.connect(this.voiceA);
-    this.input.connect(this.voiceB);
-    this.voiceA.connect(this.panA);
-    this.voiceB.connect(this.panB);
-    this.panA.connect(this.output);
-    this.panB.connect(this.output);
-    this.lfo.connect(this.depthA);
-    this.lfo.connect(this.depthB);
-    this.depthA.connect(this.voiceA.delayTime);
-    this.depthB.connect(this.voiceB.delayTime);
+    for (let i = 0; i < MAX_VOICES; i++) {
+      const delay = new DelayNode(audioContext, { delayTime: VOICE_BASES[i], maxDelayTime: MAX_DELAY });
+      const voiceGain = new GainNode(audioContext, { gain: i < 2 ? 1 : 0 });
+      const pan = new StereoPannerNode(audioContext, { pan: 0 });
+      const depthGain = new GainNode(audioContext, { gain: 0 });
+      const wanderSource = new AudioBufferSourceNode(audioContext, {
+        buffer: makeWanderBuffer(audioContext),
+        loop: true,
+      });
+      const wanderGain = new GainNode(audioContext, { gain: 0 });
+
+      this.input.connect(delay);
+      delay.connect(voiceGain);
+      voiceGain.connect(pan);
+      pan.connect(this.output);
+      this.lfo.connect(depthGain);
+      depthGain.connect(delay.delayTime);
+      wanderSource.connect(wanderGain);
+      wanderGain.connect(delay.delayTime);
+      wanderSource.start();
+
+      this.voices.push(delay);
+      this.voiceGains.push(voiceGain);
+      this.pans.push(pan);
+      this.depthGains.push(depthGain);
+      this.wanderSources.push(wanderSource);
+      this.wanderGains.push(wanderGain);
+    }
     this.lfo.start();
 
     this.initControlHandlers();
@@ -138,15 +191,18 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
 
   dispose(): void {
     this.lfo.stop();
-    this.input.disconnect();
-    this.voiceA.disconnect();
-    this.voiceB.disconnect();
     this.lfo.disconnect();
-    this.depthA.disconnect();
-    this.depthB.disconnect();
-    this.panA.disconnect();
-    this.panB.disconnect();
+    this.input.disconnect();
     this.output.disconnect();
+    for (let i = 0; i < MAX_VOICES; i++) {
+      this.wanderSources[i].stop();
+      this.wanderSources[i].disconnect();
+      this.wanderGains[i].disconnect();
+      this.depthGains[i].disconnect();
+      this.voices[i].disconnect();
+      this.voiceGains[i].disconnect();
+      this.pans[i].disconnect();
+    }
   }
 
   handleControlChange(controlId: ControlID, value: number) {
@@ -165,10 +221,12 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
   }
 
   getLearnableParams(): LearnableParam[] {
-    return [ControlID.CHORUS_RATE, ControlID.CHORUS_DEPTH, ControlID.CHORUS_SPREAD].map((id) => ({
-      id,
-      name: ControlID[id].replace(/^CHORUS_/, "").replace(/_/g, " "),
-    }));
+    return [ControlID.CHORUS_RATE, ControlID.CHORUS_DEPTH, ControlID.CHORUS_SPREAD, ControlID.CHORUS_WANDER].map(
+      (id) => ({
+        id,
+        name: ControlID[id].replace(/^CHORUS_/, "").replace(/_/g, " "),
+      })
+    );
   }
 
   getFactoryPresets(): PresetEntry[] {
@@ -187,17 +245,39 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
     this.state.mod.depth.value = value;
     const now = this.audioContext.currentTime;
     const d = depthSeconds(value);
-    this.depthA.gain.setTargetAtTime(d, now, RAMP_TC);
-    this.depthB.gain.setTargetAtTime(-d, now, RAMP_TC);
+    for (let i = 0; i < MAX_VOICES; i++) {
+      this.depthGains[i].gain.setTargetAtTime(SINE_SIGNS[i] * d, now, RAMP_TC);
+    }
     this.dispatch(ChorusEvent.MOD, { ...this.state.mod });
   }
 
   setSpread(value: number) {
     this.state.mod.spread.value = value;
+    this.applySpread(this.audioContext.currentTime);
+    this.dispatch(ChorusEvent.MOD, { ...this.state.mod });
+  }
+
+  setWander(value: number) {
+    this.state.mod.wander.value = value;
     const now = this.audioContext.currentTime;
-    const s = spreadAmount(value);
-    this.panA.pan.setTargetAtTime(-s, now, RAMP_TC);
-    this.panB.pan.setTargetAtTime(s, now, RAMP_TC);
+    const w = wanderSeconds(value);
+    for (let i = 0; i < MAX_VOICES; i++) {
+      this.wanderGains[i].gain.setTargetAtTime(w, now, RAMP_TC);
+    }
+    this.dispatch(ChorusEvent.MOD, { ...this.state.mod });
+  }
+
+  setVoices(count: number) {
+    // Snap to the nearest legal count — the stepper only sends legal ones,
+    // but presets are data.
+    const n = VOICE_COUNTS.reduce((best, c) => (Math.abs(c - count) < Math.abs(best - count) ? c : best), VOICE_COUNTS[0]);
+    this.state.mod.voices.value = n;
+    const now = this.audioContext.currentTime;
+    for (let i = 0; i < MAX_VOICES; i++) {
+      this.voiceGains[i].gain.setTargetAtTime(i < n ? 1 : 0, now, RAMP_TC);
+    }
+    this.output.gain.setTargetAtTime(1 / Math.sqrt(n), now, RAMP_TC);
+    this.applySpread(now);
     this.dispatch(ChorusEvent.MOD, { ...this.state.mod });
   }
 
@@ -205,25 +285,50 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
     this.dispatchEvent(new CustomEvent(event, { detail }));
   }
 
+  /** Active voices ALTERNATE hard sides at ±spread (N=2 = the original
+   * ∓spread pair). Measured, not guessed: fanning voices evenly across the
+   * field parks the inner ones near center, and a center-panned voice feeds
+   * L and R identically — correlation RISES with voice count (0.39 → 0.62).
+   * Side-assignment keeps each voice's leak at the N=2 level and lets the
+   * per-voice wander decorrelate the two sides' content instead. Inactive
+   * pans are left alone — they carry no signal. */
+  private applySpread(now: number, snap = false) {
+    const s = spreadAmount(this.state.mod.spread.value);
+    const n = this.state.mod.voices.value;
+    for (let i = 0; i < n; i++) {
+      const pos = (i % 2 === 0 ? -1 : 1) * s;
+      if (snap) this.pans[i].pan.value = pos;
+      else this.pans[i].pan.setTargetAtTime(pos, now, RAMP_TC);
+    }
+  }
+
   /** Push the whole state to the nodes; snap (no ramp) on init/preset load. */
   private syncParams(snap = false) {
     const now = this.audioContext.currentTime;
     const m = this.state.mod;
     const d = depthSeconds(m.depth.value);
-    const s = spreadAmount(m.spread.value);
+    const w = wanderSeconds(m.wander.value);
+    const n = m.voices.value;
+    const out = 1 / Math.sqrt(n);
     if (snap) {
       this.lfo.frequency.value = rateHz(m.rate.value);
-      this.depthA.gain.value = d;
-      this.depthB.gain.value = -d;
-      this.panA.pan.value = -s;
-      this.panB.pan.value = s;
+      for (let i = 0; i < MAX_VOICES; i++) {
+        this.depthGains[i].gain.value = SINE_SIGNS[i] * d;
+        this.wanderGains[i].gain.value = w;
+        this.voiceGains[i].gain.value = i < n ? 1 : 0;
+      }
+      this.output.gain.value = out;
+      this.applySpread(now, true);
       return;
     }
     this.lfo.frequency.setTargetAtTime(rateHz(m.rate.value), now, RAMP_TC);
-    this.depthA.gain.setTargetAtTime(d, now, RAMP_TC);
-    this.depthB.gain.setTargetAtTime(-d, now, RAMP_TC);
-    this.panA.pan.setTargetAtTime(-s, now, RAMP_TC);
-    this.panB.pan.setTargetAtTime(s, now, RAMP_TC);
+    for (let i = 0; i < MAX_VOICES; i++) {
+      this.depthGains[i].gain.setTargetAtTime(SINE_SIGNS[i] * d, now, RAMP_TC);
+      this.wanderGains[i].gain.setTargetAtTime(w, now, RAMP_TC);
+      this.voiceGains[i].gain.setTargetAtTime(i < n ? 1 : 0, now, RAMP_TC);
+    }
+    this.output.gain.setTargetAtTime(out, now, RAMP_TC);
+    this.applySpread(now);
   }
 
   private initControlHandlers() {
@@ -233,5 +338,6 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
     reg(ControlID.CHORUS_RATE, (v) => this.setRate(v));
     reg(ControlID.CHORUS_DEPTH, (v) => this.setDepth(v));
     reg(ControlID.CHORUS_SPREAD, (v) => this.setSpread(v));
+    reg(ControlID.CHORUS_WANDER, (v) => this.setWander(v));
   }
 }

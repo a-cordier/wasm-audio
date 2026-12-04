@@ -236,12 +236,26 @@ under the 24 ms lookahead margin. SEQUELS grows per-step CHANCE (new parallel
 array; the slide bit stays); DISCHORD uses its reserved fourth step byte for
 CHANCE. SONG/mute semantics untouched.
 
-### 19. ENSEMBLE — CHORUS grows up
+### 19. ENSEMBLE — CHORUS grows up — LANDED 2026-12-04
+
+Shipped as sketched, with these deviations: **the even pan fan was wrong,
+measurably** — spreading voices across −s..+s parks the inner ones near
+center, and a center-panned voice feeds L and R identically, so correlation
+ROSE with voice count (0.39 → 0.62); voices now alternate hard sides at
+±spread (N=2 keeps the original ∓s pair — back-compat by construction), and
+width comes from the two sides' content differing, which is how hardware
+ensembles do it. **The runtime lowpass moved into the buffer synthesis**: a
+biquad at 0.8 Hz passes ~0.6% of white-noise RMS, so WANDER's buffers are
+synthesized band-limited (0.25–2 Hz harmonics of the 4 s loop, random
+phases per voice, peak-normalized, seamless). Measured on the return:
+defaults r 0.38 (= the old device), 6 voices + full WANDER + full SPREAD
+r 0.059 — the knob sweep crosses the Mompou 0.15 target. Everything else
+as sketched; measurements in the ROADMAP entry.
 
 VOICES 2/4/6 with per-voice random modulation (looped noise
-AudioBufferSource → lowpass → gain → `delayTime` AudioParam — stays native),
-per-voice pan spread, equal-power sum. Target: Mompou-grade decorrelation
-(correlation ≈ 0.15 measured).
+AudioBufferSource → gain → `delayTime` AudioParam — stays native),
+alternate-side pan spread, equal-power sum. Target: Mompou-grade
+decorrelation (correlation ≈ 0.15 measured).
 
 ### 20. RESAMPLE — the rack eats itself (and the room)
 

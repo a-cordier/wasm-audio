@@ -22,11 +22,22 @@ interface Field {
 }
 
 export interface ChorusState {
-  mod: { rate: Field; depth: Field; spread: Field };
+  mod: { rate: Field; depth: Field; spread: Field; voices: Field; wander: Field };
 }
 
+/** The legal VOICES counts, in stepping order. */
+export const VOICE_COUNTS = [2, 4, 6] as const;
+
+// voices 2 + wander 0 = the pre-ensemble device exactly, so every old save
+// and factory session loads sounding identical.
 const DEFAULTS: ChorusState = {
-  mod: { rate: { value: 50 }, depth: { value: 60 }, spread: { value: 100 } },
+  mod: {
+    rate: { value: 50 },
+    depth: { value: 60 },
+    spread: { value: 100 },
+    voices: { value: 2 },
+    wander: { value: 0 },
+  },
 };
 
 function mergeSection<T extends Record<string, Field>>(

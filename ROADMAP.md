@@ -517,10 +517,32 @@ sheds its feel. Noted pre-existing: sequels still writes without burst
 reservation (≤2 events/step); a HUMAN knob crank between two steps can
 release one off a drain late (≤8 ms, only while turning).
 
-### 19. [ ] ENSEMBLE — CHORUS grows up
-VOICES 2/4/6 with per-voice random modulation (looped-noise buffer →
-lowpass → gain → delayTime, stays native), per-voice pan spread,
-equal-power sum. Target: Mompou-grade decorrelation (corr ≈ 0.15).
+### 19. [x] ENSEMBLE — CHORUS grows up — done 2026-12-04
+One build batch + ear QA. CHORUS (same id/name — persisted everywhere)
+builds all six voice chains at birth and enables 2/4/6 by ramping per-voice
+gains (no graph rebuilds, no clicks); output gain 1/√N keeps the N=2 sum at
+the original −3 dB. New learnable WANDER: per-voice looped
+AudioBufferSources (the app's first) holding 4 s of band-limited noise
+(0.25–2 Hz harmonics, random phases per voice — decorrelation by
+construction, seamless loop) → gain → delayTime, 0..6 ms. The band-limiting
+lives in the buffer synthesis because a runtime biquad at 0.8 Hz passes
+~0.6% of white-noise RMS — the knob would have been dead. The shared sine
+stays, tapered and phase-alternated by pair (±d, ±0.8d, ±0.6d); bases
+15/21/18/24/17/23 ms keep worst-case modulation (8+6 ms) inside
+(1 ms, 38 ms) ⊂ maxDelay 60 ms. **The sketch's even pan fan was falsified
+by measurement**: fanning voices across −s..+s parks inner voices near
+center and correlation RISES with voice count (0.39 → 0.62, the opposite of
+ensemble) — voices now ALTERNATE hard sides at ±spread (N=2 = the original
+∓s pair), the Solina way: width is the sides' content differing. Measured
+(mono saw → return, Pearson r over 5 s): defaults 0.38 ≈ the pre-change
+baseline 0.39; 6 voices + WANDER 127 + SPREAD 127 → **r 0.059**, sweeping
+through the Mompou target 0.15 on the way; wander now lowers r (0.30 at
+default spread). Defaults are constant-for-constant the old graph (asserted
+node by node), old-shaped states fall back to voices 2 / wander 0, factory
+sessions untouched. Clicks: none stepping VOICES or sweeping WANDER (sine
+delta test, max 0.163 ≈ the coherent-sum slope). Lifecycle: two instances
+isolated, eject stops the LFO and all six noise loops, WANDER answers
+MIDI-learn, state round-trips.
 
 ### 20. [ ] RESAMPLE — the rack eats itself (and the room)
 The verdict on the NIUN preset attempt (2026-12-02): raw synth voices

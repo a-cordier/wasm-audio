@@ -153,7 +153,10 @@ device (`getInputNode()` in — the `AudioEffect` contract; output returns on
 the device's own ⏎ channel). The suite: ECHO (native delay; SYNC + DIV put
 its time on the master clock through ClockObserver — the native-node
 reference for a tempo-following effect), DRIVE (native
-saturation), CHORUS (native doubling), VERB (worklet FDN reverb).
+saturation), CHORUS (native ensemble: VOICES 2/4/6 on alternate-side pans —
+an even fan RAISES correlation — with per-voice looped band-limited-noise
+WANDER buffers; band-limit in the buffer synthesis, never a runtime biquad
+at sub-Hz), VERB (worklet FDN reverb).
 **Separate outs** (`HasAuxOutputs` in `core/types.ts`, optional): a
 multi-voice device routes individual voices onto their own strips — the
 shell reconciles channels keyed `slot:voice` against the device's routed
