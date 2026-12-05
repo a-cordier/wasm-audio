@@ -10,7 +10,7 @@
 // sample store heals misses from). Deterministic: seeded xorshift for all
 // randomness, so a re-run reproduces the same files and hashes.
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -211,6 +211,17 @@ function toWav(samples) {
 
 const BANK = { rust, fog, murk, thud, grit, chime };
 
+// Pre-rendered bank files (NOT synthesized here): resampled captures and
+// other bounces, committed to public/samples and included in the manifest
+// by their byte hashes — the heal path treats them like any factory sample.
+// The bytes are read as-is so the hash matches the capture the preset
+// references.
+const BAKED = [
+  { name: "niun-drums", file: "samples/niun-drums.wav" },
+  { name: "niun-bass", file: "samples/niun-bass.wav" },
+  { name: "niun-wash", file: "samples/niun-wash.wav" },
+];
+
 const outDir = join(ROOT, "public", "samples");
 mkdirSync(outDir, { recursive: true });
 const entries = [];
@@ -220,6 +231,12 @@ for (const [name, render] of Object.entries(BANK)) {
   writeFileSync(join(outDir, `${name}.wav`), wav);
   entries.push({ id, name, file: `samples/${name}.wav`, kb: Math.round(wav.length / 1024) });
   console.log(`  ${name}.wav  ${Math.round(wav.length / 1024)} KB  ${id.slice(0, 12)}…`);
+}
+for (const baked of BAKED) {
+  const bytes = readFileSync(join(ROOT, "public", baked.file));
+  const id = createHash("sha256").update(bytes).digest("hex");
+  entries.push({ id, name: baked.name, file: baked.file, kb: Math.round(bytes.length / 1024) });
+  console.log(`  ${baked.file}  ${Math.round(bytes.length / 1024)} KB  ${id.slice(0, 12)}… (baked)`);
 }
 
 const manifest = `/*
@@ -256,7 +273,7 @@ ${entries.map((e) => `  { id: "${e.id}", name: "${e.name}", file: "${e.file}" },
 
 /** name → id, for factory presets that reference the bank. */
 export const FACTORY_SAMPLE_ID: Record<string, string> = {
-${entries.map((e) => `  ${e.name}: "${e.id}",`).join("\n")}
+${entries.map((e) => `  "${e.name}": "${e.id}",`).join("\n")}
 };
 `;
 writeFileSync(join(ROOT, "src", "core", "factory-samples.ts"), manifest);

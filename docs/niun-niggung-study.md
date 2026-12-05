@@ -286,7 +286,24 @@ sample-store citizenship (hash dedupe, preset EXPORT embedding). The
 Mouse on Mars loop becomes native: synthesize → bounce → granulate →
 degrade → resequence.
 
-### 21. NIUN revisited — the proof preset
+### 21. NIUN revisited — the proof preset — LANDED 2026-12-05
+
+The phase's exit test, passed with its terms stated honestly: the v8 mix
+sits inside the fingerprint (centroid 1784 Hz, rolloff 4.2 kHz, crest
+15.2 dB, correlation ~0.6, top band at the album's granular-track
+separation), and the ear verdict is **keep — better, with the aesthetic
+chase to continue from another angle later**. The mixing lessons that got
+it there are in the ROADMAP entry; the biggest is that three of the four
+"too bright / too mono" symptoms were not EQ problems at all (the master
+limiter's distortion, collapsed wide returns, one unexamined loud fader).
+
+What closes with it: the gap table at the top of this study is now empty —
+degrade (TAPE), drift (DRIFT), granular (GRAINFIELD), stutters (STUTTER),
+stumble (feel pack), width (ENSEMBLE) and capture (RESAMPLE) all landed,
+and the record's production loop runs natively in the rack. What stays
+open, deliberately: the distance between passing the measured fingerprint
+and *being* the record — material, arrangement, taste. That is the
+"another angle" the owner named, and it is not an item until it has one.
 
 The phase's exit test. Rebuild NIUN on resampled sources + ENSEMBLE width,
 measure against the fingerprint tables above (centroid, rolloff, band

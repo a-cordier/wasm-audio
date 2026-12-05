@@ -33,14 +33,20 @@ export const FACTORY_SAMPLES: FactorySampleEntry[] = [
   { id: "d60366d024fbc786bfa929fe4cba806f1597c3beab12fbed8e7bbe78fe5ecd30", name: "thud", file: "samples/thud.wav" },
   { id: "842ca78d551eaf11f150344aab3ea0a28af44e729cd2fb6bf9c2624f8b109931", name: "grit", file: "samples/grit.wav" },
   { id: "0477795706c3d814c4fc483481e3c2c49b2fd4f88bc2b8298bf40f94ac160d77", name: "chime", file: "samples/chime.wav" },
+  { id: "5147f0937a520d9a81c3eacebd9418acc9e11400fa8e16a93be8b940020530aa", name: "niun-drums", file: "samples/niun-drums.wav" },
+  { id: "bd20180f15487a74b3dec1c73074b111e74b841be1b9c5a7f7dc7176bd5f4cff", name: "niun-bass", file: "samples/niun-bass.wav" },
+  { id: "f10deb62192c4e959bb3081ed38a6839b99af9edf0935692d2e70e0ac1754b8a", name: "niun-wash", file: "samples/niun-wash.wav" },
 ];
 
 /** name → id, for factory presets that reference the bank. */
 export const FACTORY_SAMPLE_ID: Record<string, string> = {
-  rust: "9a6dc88615d6a1ca8589a39fcb8fb3c2986be97b12d7da774d40235fb894b65f",
-  fog: "ca5f075310ec3bfb44950fce2cc12c6d898ac5bffbf09547d018da347e7f2c70",
-  murk: "bb3817fa637eec123999e0fa673ee41da9ca2950b01531f0c3e64bac0060de45",
-  thud: "d60366d024fbc786bfa929fe4cba806f1597c3beab12fbed8e7bbe78fe5ecd30",
-  grit: "842ca78d551eaf11f150344aab3ea0a28af44e729cd2fb6bf9c2624f8b109931",
-  chime: "0477795706c3d814c4fc483481e3c2c49b2fd4f88bc2b8298bf40f94ac160d77",
+  "rust": "9a6dc88615d6a1ca8589a39fcb8fb3c2986be97b12d7da774d40235fb894b65f",
+  "fog": "ca5f075310ec3bfb44950fce2cc12c6d898ac5bffbf09547d018da347e7f2c70",
+  "murk": "bb3817fa637eec123999e0fa673ee41da9ca2950b01531f0c3e64bac0060de45",
+  "thud": "d60366d024fbc786bfa929fe4cba806f1597c3beab12fbed8e7bbe78fe5ecd30",
+  "grit": "842ca78d551eaf11f150344aab3ea0a28af44e729cd2fb6bf9c2624f8b109931",
+  "chime": "0477795706c3d814c4fc483481e3c2c49b2fd4f88bc2b8298bf40f94ac160d77",
+  "niun-drums": "5147f0937a520d9a81c3eacebd9418acc9e11400fa8e16a93be8b940020530aa",
+  "niun-bass": "bd20180f15487a74b3dec1c73074b111e74b841be1b9c5a7f7dc7176bd5f4cff",
+  "niun-wash": "f10deb62192c4e959bb3081ed38a6839b99af9edf0935692d2e70e0ac1754b8a",
 };

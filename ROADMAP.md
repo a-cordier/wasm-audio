@@ -581,7 +581,30 @@ through the real header), so collisions are a channel-map matter, not a
 routing bug. Not exercised with real hardware: the mic itself (pane
 permissions); its path is code-identical to the channel taps.
 
-### 21. [ ] NIUN revisited — the proof preset
+### 21. [x] NIUN revisited — the proof preset — done 2026-12-05
+Built the record's way: the rack played a groove, RESAMPLE bounced three
+2-bar loops off its own strips (drumlin, monolog, the VERB return — each
+exactly 4.615 s at 104), and the shipped preset plays the captures — a
+granular bed drifting the wash under DISCHORD chords, a re-chop grainfield
+slicing the drum loop (chance holes, stutter sends), live drumlin + sub
+underneath, dark desk + TAPE over all of it. The loops ship in
+`public/samples/niun-*.wav` through a new BAKED list in
+scripts/factory-samples.mjs (pre-rendered files hashed into the manifest
+beside the six synthesized ones — byte-identical to the captures the
+preset references, so heal Just Works; verified from a wiped profile).
+**Measured to the fingerprint over eight versions**: final centroid
+1784 Hz (album 1.2–2.2 k), rolloff 4.2 kHz (2–6 k), crest 15.2 dB (≥12),
+correlation ~0.6 (album 0.15–0.67), 6–16 k band 12 dB under the low mids
+(the album's granular-track figure — Gogonal is 12). What the loop taught,
+each found by a failed measurement: the MASTER LIMITER is a distortion
+stage (hard-knee 20:1 above threshold generates HF after every EQ — mix
+under it); PANNING A WIDE RETURN collapses its decorrelation (ENSEMBLE and
+VERB stay centered); monolog's drive harmonics hid the top octave behind
+the loudest fader; the 5–8 kHz pocket sits between the 8 kHz shelf and a
+3 kHz mid cut — covered by neither. Ear verdict: **keep — better; the
+aesthetic chase continues from another angle later.** Phase 5 closes: all
+seven items landed, the loop synthesize → bounce → granulate → degrade →
+resequence is native.
 Phase 5's exit criterion made concrete: rebuild the NIUN workspace preset
 with the full toolkit (feel pack grooves, ENSEMBLE width, resampled
 material as the melodic/textural sources, desk-EQ dark tilt, TAPE glue)
