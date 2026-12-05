@@ -24,6 +24,7 @@ import { Channel } from "../midi/types";
 
 import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots } from "../core/slot";
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
+import { captureBus } from "../core/capture-bus";
 import type { Plugin, InstrumentPlugin } from "../core/types";
 import { isInstrumentPlugin, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isTransportChild } from "../core/types";
 import { RackSession, RackSlotEntry, loadRackSession, saveRackSession } from "../core/rack-storage";
@@ -252,6 +253,9 @@ export class Daw extends LitElement {
     this.keyboard.connect(this.midiBus);
 
     this.mixerEngine = new MixerEngine(this.audioContext);
+    // The master capture tap (RESAMPLE): post-limiter, pre-blackout — what
+    // you hear. App-lifetime; never unpublished.
+    captureBus.publish("master", "MASTER", this.mixerEngine.master.analyser);
 
     this.presets = loadPresets();
     const stored = loadRackSession();

@@ -180,6 +180,21 @@ getUserMedia behind the standard `getOutputNode()`, gesture-driven ENABLE
 (never an unprompted permission dialog), LCD stepper for device selection,
 and a MONITOR gate that defaults OFF (feedback protection — the panel LED
 reads level pre-monitor).
+**RESAMPLE — the capture path** (`core/capture-bus.ts`): the ParamDirectory
+idea applied to audio. Owners ADVERTISE tappable nodes (the shell: MASTER
+post-limiter/pre-blackout; every mixer strip: its post-pan node, published
+in addChannel and unpublished BEFORE removeChannel's disconnects; AUDIO IN:
+a pre-monitor captureTap, only while the mic is open); the bus never wires
+an edge. Listeners (GRAINFIELD's REC — `grainfield-recorder.js`, the
+frame-gated tape machine: unwrapped port frames, one allocation per gesture
+in onmessage, full-buffer transfer + frames count so process() never
+allocates) make their own TARGETED connections, edges living only
+arm→finish — never bare-`disconnect()` a tap, it serves other listeners
+and the mixer chain itself. Bar captures start/stop on exact boundary
+frames (no backoff); a capture becomes a WAV via `core/wav.ts` and enters
+`putSampleBytes` — from there it is indistinguishable from an upload.
+Capture settings are volatile (a gesture, not a setting); transport stop
+aborts (armed cancels, recording early-finishes, trailing-trimmed).
 
 **Modules are control-plane devices** (`kind:"module"`, descriptor
 `type:"control"`): no audio, no MIDI channels, no mixer channel —

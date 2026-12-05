@@ -21,6 +21,10 @@ export enum GrainfieldEvent {
   AMP = "GF_AMP",
   NOTE_ON = "GF_NOTE_ON",
   NOTE_OFF = "GF_NOTE_OFF",
+  // Capture gesture lifecycle: {phase, mode, playing, flash?}. Separate
+  // from SAMPLE on purpose — a failed capture never touches the loaded
+  // sample's status.
+  CAPTURE = "GF_CAPTURE",
 }
 
 /** LCD vocabulary for the sample slot — statuses, never prose. */

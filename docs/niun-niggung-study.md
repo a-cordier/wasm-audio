@@ -257,7 +257,22 @@ AudioBufferSource → gain → `delayTime` AudioParam — stays native),
 alternate-side pan spread, equal-power sum. Target: Mompou-grade
 decorrelation (correlation ≈ 0.15 measured).
 
-### 20. RESAMPLE — the rack eats itself (and the room)
+### 20. RESAMPLE — the rack eats itself (and the room) — LANDED 2026-12-05
+
+Shipped as sketched, with these deviations: **no sample stepper existed to
+"show up in"** — the capture lands as THE sample (the panel's single slot),
+exactly like an upload; a browsable store is still future work. **Bar
+captures need no trim** — the recorder starts and stops on the exact
+boundary frames (no 64-frame backoff), so exactness IS the auto-trim; only
+free and early-stopped captures trim to the −60 dBFS crossings. **AUDIO
+IN's tap is pre-monitor by construction** (a new identity-stable GainNode
+published only while the mic is open), so capture works with MONITOR off
+and REC ghosts truthfully. **Per-strip capture came along free**: every
+mixer channel advertises its post-pan node on the new capture bus, so a
+synth can be resampled dry, or a return's tail alone — and solo+MASTER is
+the "with sends" path by design. The measured-exit sketch line (band-tilt
+comparison of a re-granulated bounce) was deferred to item 21, where the
+fingerprint battery already lives. Measurements in the ROADMAP entry.
 
 The 2026-12-02 preset attempt settled the open question in this study's gap
 table: with every Phase 5 device landed, a rack of raw synth voices still

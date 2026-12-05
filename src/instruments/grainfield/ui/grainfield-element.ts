@@ -16,11 +16,13 @@
 
 import { LitElement, html, css } from "lit";
 import { customElement, property, state, query } from "lit/decorators.js";
+import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
-import { GrainfieldController, WaveformPeaks } from "../grainfield-controller";
+import { GrainfieldController, WaveformPeaks, CapturePhase, CaptureMode } from "../grainfield-controller";
 import { GrainfieldState } from "../types/grainfield-state";
 import { GrainfieldEvent, SampleStatus } from "../types/grainfield-event";
+import { captureBus, CaptureSource, CaptureSourceId } from "../../../core/capture-bus";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -65,6 +67,30 @@ export class GrainfieldElement extends LitElement {
   @state()
   private sampleDuration = 0;
 
+  // Capture gesture (volatile — a capture is a gesture, not a setting).
+  @state()
+  private capturePhase: CapturePhase = "idle";
+
+  @state()
+  private captureMode: CaptureMode = "free";
+
+  @state()
+  private transportPlaying = false;
+
+  @state()
+  private captureFlash = "";
+
+  @state()
+  private captureSrc: CaptureSourceId = "master";
+
+  @state()
+  private captureBars = 4;
+
+  @state()
+  private captureSources: CaptureSource[] = [];
+
+  private flashTimer: number | undefined;
+
   @query(".file-input")
   private fileInput?: HTMLInputElement;
 
@@ -82,6 +108,24 @@ export class GrainfieldElement extends LitElement {
     this.peaks = d.peaks ?? null;
     this.sampleDuration = d.duration ?? 0;
   };
+  private onCapture = (e: Event) => {
+    const d = (e as CustomEvent).detail;
+    const finished = this.capturePhase !== "idle" && d.phase === "idle" && !d.flash;
+    this.capturePhase = d.phase;
+    this.captureMode = d.mode;
+    this.transportPlaying = d.playing === true;
+    if (d.flash) {
+      this.captureFlash = d.flash;
+      window.clearTimeout(this.flashTimer);
+      this.flashTimer = window.setTimeout(() => (this.captureFlash = ""), 1500);
+    }
+    // A completed capture moved state.sample — the shell saves the session.
+    if (finished) this.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+  };
+  private onBus = () => {
+    this.captureSources = captureBus.list();
+    if (!this.captureSources.some((s) => s.id === this.captureSrc)) this.captureSrc = "master";
+  };
 
   connectedCallback() {
     super.connectedCallback();
@@ -94,22 +138,38 @@ export class GrainfieldElement extends LitElement {
     this.sampleName = s.sample.name;
     this.peaks = this.controller.peaks;
     this.sampleDuration = this.controller.sampleDuration;
+    this.capturePhase = this.controller.capturePhase;
+    this.transportPlaying = this.controller.capturePlaying;
+    this.onBus();
     this.controller.addEventListener(GrainfieldEvent.GRAIN, this.onGrain);
     this.controller.addEventListener(GrainfieldEvent.FIELD, this.onField);
     this.controller.addEventListener(GrainfieldEvent.AMP, this.onAmp);
     this.controller.addEventListener(GrainfieldEvent.SAMPLE, this.onSample);
+    this.controller.addEventListener(GrainfieldEvent.CAPTURE, this.onCapture);
+    this.unsubBus = captureBus.subscribe(this.onBus);
   }
+
+  private unsubBus: (() => void) | null = null;
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.clearTimeout(this.flashTimer);
+    this.unsubBus?.();
+    this.unsubBus = null;
     if (!this.plugin) return;
     this.controller.removeEventListener(GrainfieldEvent.GRAIN, this.onGrain);
     this.controller.removeEventListener(GrainfieldEvent.FIELD, this.onField);
     this.controller.removeEventListener(GrainfieldEvent.AMP, this.onAmp);
     this.controller.removeEventListener(GrainfieldEvent.SAMPLE, this.onSample);
+    this.controller.removeEventListener(GrainfieldEvent.CAPTURE, this.onCapture);
   }
 
   private get lcdText(): string {
+    // Capture phases overlay the sample text while a gesture is running.
+    if (this.captureFlash) return this.captureFlash;
+    if (this.capturePhase === "armed") return "ARMED";
+    if (this.capturePhase === "recording") return "REC";
+    if (this.capturePhase === "processing") return "WAIT";
     switch (this.sampleStatus) {
       case "empty": return "NO SAMPLE";
       case "loading": return "WAIT";
@@ -121,6 +181,29 @@ export class GrainfieldElement extends LitElement {
         return (base || "SAMPLE").toUpperCase();
       }
     }
+  }
+
+  private onRecClick() {
+    if (this.capturePhase === "idle") {
+      this.controller.armCapture(this.captureSrc, this.captureBars);
+    } else if (this.capturePhase === "recording" && this.captureMode === "free") {
+      this.controller.stopCapture();
+    } else {
+      this.controller.cancelCapture();
+    }
+  }
+
+  private stepSrc(delta: number) {
+    const list = this.captureSources;
+    if (list.length === 0) return;
+    const i = Math.max(0, list.findIndex((s) => s.id === this.captureSrc));
+    this.captureSrc = list[(i + delta + list.length) % list.length].id;
+  }
+
+  private stepBars(delta: number) {
+    const steps = [1, 2, 4, 8];
+    const i = Math.max(0, Math.min(steps.length - 1, steps.indexOf(this.captureBars) + delta));
+    this.captureBars = steps[i];
   }
 
   private async onFilePick(e: Event) {
@@ -137,6 +220,34 @@ export class GrainfieldElement extends LitElement {
     this.controller.setPosition(e.detail.value);
   }
 
+  private get srcAvailable(): boolean {
+    return this.captureSources.some((s) => s.id === this.captureSrc);
+  }
+
+  private get srcLabel(): string {
+    if (this.captureSrc === "master") return "MSTR";
+    if (this.captureSrc === "in") return "IN";
+    const label = this.captureSources.find((s) => s.id === this.captureSrc)?.label ?? "?";
+    return label.toUpperCase().slice(0, 6);
+  }
+
+  private get recLabel(): string {
+    if (this.capturePhase === "armed") return "ARMED";
+    if (this.capturePhase === "recording") return this.captureMode === "free" ? "STOP" : "REC";
+    return "REC";
+  }
+
+  private get recTitle(): string {
+    if (this.capturePhase === "idle" && !this.srcAvailable) return "capture source unavailable";
+    if (this.capturePhase === "armed") return "waiting for the bar — click to cancel";
+    if (this.capturePhase === "recording") {
+      return this.captureMode === "free" ? "finish the capture" : "capturing — click to cancel";
+    }
+    return this.transportPlaying
+      ? "capture the next bars into the sample slot"
+      : "capture until STOP into the sample slot";
+  }
+
   render() {
     if (!this.grain || !this.field || !this.amp) return html``;
     const windowFrac =
@@ -151,6 +262,31 @@ export class GrainfieldElement extends LitElement {
             </button>
             <lcd-element .text=${this.lcdText}></lcd-element>
             <input class="file-input" type="file" accept="audio/*" @change=${this.onFilePick} />
+          </div>
+          <div class="capture-row">
+            <button
+              class=${classMap({
+                "name-btn": true,
+                "rec-btn": true,
+                armed: this.capturePhase === "armed",
+                live: this.capturePhase === "recording",
+              })}
+              title=${this.recTitle}
+              ?disabled=${this.capturePhase === "processing" || (this.capturePhase === "idle" && !this.srcAvailable)}
+              @click=${this.onRecClick}
+            >${this.recLabel}</button>
+            <div class="stepper" title="Capture source">
+              <label class="ctrl-label">SRC</label>
+              <button class="inc-btn" ?disabled=${this.capturePhase !== "idle"} @click=${() => this.stepSrc(-1)}>-</button>
+              <lcd-element .text=${this.srcLabel}></lcd-element>
+              <button class="inc-btn" ?disabled=${this.capturePhase !== "idle"} @click=${() => this.stepSrc(1)}>+</button>
+            </div>
+            <div class="stepper" title=${this.transportPlaying ? "Bars to capture on the master grid" : "Free capture while the master is stopped — REC starts, STOP ends"}>
+              <label class="ctrl-label">BARS</label>
+              <button class="inc-btn" ?disabled=${!this.transportPlaying || this.capturePhase !== "idle"} @click=${() => this.stepBars(-1)}>-</button>
+              <lcd-element .text=${this.transportPlaying ? String(this.captureBars) : "FREE"}></lcd-element>
+              <button class="inc-btn" ?disabled=${!this.transportPlaying || this.capturePhase !== "idle"} @click=${() => this.stepBars(1)}>+</button>
+            </div>
           </div>
           <grainfield-waveform
             .peaks=${this.peaks}
@@ -277,8 +413,55 @@ export class GrainfieldElement extends LitElement {
       transition: background var(--ui-transition-time);
     }
     .name-btn:hover { background: var(--medium); }
+    .name-btn:disabled { opacity: 0.35; cursor: default; }
 
     .file-input { display: none; }
+
+    /* Capture row — REC + SRC/BARS steppers under the sample row. */
+    .capture-row {
+      display: flex;
+      align-items: center;
+      gap: 0.8em;
+      --lcd-screen-width: 4.2em;
+      --control-label-font-size: 0.62em;
+    }
+
+    .rec-btn.armed {
+      border-color: var(--grainfield-accent, #a8c686);
+      color: var(--grainfield-accent, #a8c686);
+    }
+
+    .rec-btn.live {
+      background: var(--grainfield-accent, #a8c686);
+      border-color: var(--grainfield-accent, #a8c686);
+      color: var(--darker);
+    }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 0.3em;
+    }
+
+    .ctrl-label {
+      font-size: var(--control-label-font-size);
+      color: var(--light-secondary);
+      margin-right: 0.2em;
+    }
+
+    .inc-btn {
+      width: 20px;
+      height: 20px;
+      border: 1px solid var(--light-secondary);
+      border-radius: 3px;
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      font-size: 0.8em;
+      cursor: pointer;
+    }
+
+    .inc-btn:hover { background: var(--medium); }
+    .inc-btn:disabled { opacity: 0.35; cursor: default; }
 
     .knobs {
       display: flex;

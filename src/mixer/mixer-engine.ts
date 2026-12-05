@@ -10,6 +10,7 @@ import {
   EQ_MID_Q,
 } from "./types";
 import { MAX_FADER_GAIN } from "./fader-law";
+import { captureBus } from "../core/capture-bus";
 
 export type EqBand = "low" | "mid" | "midFreq" | "high";
 
@@ -199,6 +200,11 @@ export class MixerEngine extends EventTarget {
     this.channels.push(channel);
     this.byId.set(slotId, channel);
 
+    // Advertise the strip as a capture source (RESAMPLE): post-pan, the
+    // same point the send taps hang from — the strip as heard, minus its
+    // sends' returns. Listeners make their own targeted edges.
+    captureBus.publish(`chan:${slotId}`, label, pan);
+
     // Hook this strip into every existing effect loop (restored send levels
     // apply; the loop's own return channel never sends to itself).
     for (const bus of this.sends) this.createChannelSend(channel, bus);
@@ -219,6 +225,10 @@ export class MixerEngine extends EventTarget {
     const channel = this.byId.get(slotId);
     if (!channel) return;
     this.byId.delete(slotId);
+
+    // Withdraw the capture tap BEFORE any disconnect, so capture listeners
+    // let go of the pan node first (the capture-bus law).
+    captureBus.unpublish(`chan:${slotId}`, channel.nodes.pan);
 
     channel.nodes.gain.gain.setTargetAtTime(0, this.ctx.currentTime, RAMP_TC);
     await new Promise((resolve) => setTimeout(resolve, REMOVE_RAMP_MS));

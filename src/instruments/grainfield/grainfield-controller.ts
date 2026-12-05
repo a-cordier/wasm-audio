@@ -21,8 +21,10 @@ import { GrainfieldEvent, SampleStatus } from "./types/grainfield-event";
 import { MidiEvent, MidiTarget } from "../../midi/types";
 import { isNoteOn, isNoteOff } from "../../midi/codec/decode";
 import { ControlID } from "../../control/types";
-import { getSample, putSampleFile, MAX_SAMPLE_BYTES, SampleRecord } from "../../core/sample-store";
+import { getSample, putSampleFile, putSampleBytes, MAX_SAMPLE_BYTES, SampleRecord } from "../../core/sample-store";
 import { FACTORY_SAMPLE_ID } from "../../core/factory-samples";
+import { captureBus, CaptureSourceId } from "../../core/capture-bus";
+import { toWav } from "../../core/wav";
 import {
   InstrumentPlugin,
   PluginDescriptor,
@@ -30,12 +32,24 @@ import {
   HasPresets,
   LearnableParam,
   PresetEntry,
+  TransportAnchor,
 } from "../../core/types";
 
 type ControlHandler = (value: number) => void;
 
 const PEAK_BINS = 1024;
 const MAX_DECODE_SECONDS = 60;
+
+// --- Capture (RESAMPLE, ROADMAP item 20) ---
+// A capture is a gesture, not a setting: nothing here enters GrainfieldState.
+const MAX_CAPTURE_SECONDS = 30; // fits the decode cap and the 8 MB export embed
+const CAPTURE_LEAD_S = 0.05; // covers the tap connect + the arm port message
+const BEATS_PER_BAR = 4;
+const TRIM_FLOOR = 0.001; // ≈ −60 dBFS
+const TRIM_PAD_S = 0.002;
+
+export type CapturePhase = "idle" | "armed" | "recording" | "processing";
+export type CaptureMode = "bar" | "free";
 
 export interface WaveformPeaks {
   min: Float32Array;
@@ -72,6 +86,22 @@ export class GrainfieldController extends EventTarget implements InstrumentPlugi
   // clobber the newer sample.
   private loadToken = 0;
 
+  // Capture (the conductor side — the recorder worklet is the tape machine).
+  capturePhase: CapturePhase = "idle";
+  private recorder: AudioWorkletNode | null = null;
+  private recorderPull: GainNode | null = null;
+  private connectedTap: AudioNode | null = null;
+  private connectedTapId: CaptureSourceId | null = null;
+  private captureMode: CaptureMode = "free";
+  private captureBars = 0;
+  private captureStartBar = 0;
+  private captureEndBar = 0;
+  private captureEarlyStop = false;
+  private captureLabel = "";
+  private captureToken = 0;
+  private lastClock: { anchor: TransportAnchor; playing: boolean } | null = null;
+  private unsubCaptureBus: (() => void) | null = null;
+
   constructor(audioContext: AudioContext) {
     super();
     this.audioContext = audioContext;
@@ -84,7 +114,44 @@ export class GrainfieldController extends EventTarget implements InstrumentPlugi
     this.node = new GrainfieldNode(this.audioContext);
     this.node.connect(this.output);
     this.syncParams();
+    // The capture tape machine (module loaded by instantiateSlot before the
+    // factory ran). The zero-gain pull keeps the node processing (SONG's
+    // idiom); edges from capture taps exist only arm→finish.
+    this.recorder = new AudioWorkletNode(this.audioContext, "grainfield-recorder", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    });
+    this.recorderPull = new GainNode(this.audioContext, { gain: 0 });
+    this.recorder.connect(this.recorderPull);
+    this.recorderPull.connect(this.audioContext.destination);
+    this.recorder.port.onmessage = this.onRecorderMessage;
+    this.unsubCaptureBus = captureBus.subscribe(this.onCaptureBusChange);
     if (this.state.sample.id) void this.restoreSample(this.state.sample.id);
+  }
+
+  /** ClockObserver — the shell observes at mount. Bar indices keep, frames
+   * move: every re-anchor re-aims an in-flight bar capture. */
+  onClock(anchor: TransportAnchor, playing: boolean): void {
+    this.lastClock = { anchor, playing };
+    if (this.captureMode === "bar" && (this.capturePhase === "armed" || this.capturePhase === "recording")) {
+      if (!playing) {
+        // Transport stop is an abort gesture: armed captures vanish,
+        // running ones finish early (trailing-trimmed).
+        if (this.capturePhase === "armed") this.cancelCapture();
+        else {
+          this.captureEarlyStop = true;
+          this.recorder?.port.postMessage({ type: "stop" });
+        }
+      } else {
+        this.recorder?.port.postMessage({
+          type: "retime",
+          startFrame: this.barFrame(this.captureStartBar, anchor),
+          endFrame: this.barFrame(this.captureEndBar, anchor),
+        });
+      }
+    }
+    this.dispatchCapture();
   }
 
   connectAudio(destination: AudioNode): void {
@@ -104,6 +171,30 @@ export class GrainfieldController extends EventTarget implements InstrumentPlugi
   }
 
   dispose(): void {
+    // Capture teardown first: stale any in-flight result, let go of the
+    // tap edge (targeted — never bare-disconnect a shared tap), then the
+    // recorder (dispose message → port closed → graph edges).
+    this.captureToken++;
+    this.unsubCaptureBus?.();
+    this.unsubCaptureBus = null;
+    if (this.connectedTap && this.recorder) {
+      try {
+        this.connectedTap.disconnect(this.recorder);
+      } catch {
+        // already severed
+      }
+    }
+    this.connectedTap = null;
+    this.connectedTapId = null;
+    if (this.recorder) {
+      this.recorder.port.postMessage({ type: "__dispose" });
+      this.recorder.port.onmessage = null;
+      this.recorder.port.close();
+      this.recorder.disconnect();
+      this.recorder = null;
+    }
+    this.recorderPull?.disconnect();
+    this.recorderPull = null;
     this.node?.dispose();
     this.node = null;
     this.output.disconnect();
@@ -271,6 +362,169 @@ export class GrainfieldController extends EventTarget implements InstrumentPlugi
     });
   }
 
+  // --- Capture (RESAMPLE) ---
+
+  /** Master playing ⇒ bar mode (sample-exact bars); stopped ⇒ free run. */
+  get capturePlaying(): boolean {
+    return this.lastClock?.playing === true;
+  }
+
+  /** The panel's REC gesture. Returns false when refused (no tap / busy /
+   * too long) — the panel ghosts these, so a refusal is belt-and-braces. */
+  armCapture(src: CaptureSourceId, bars: number): boolean {
+    if (!this.recorder || this.capturePhase !== "idle") return false;
+    const tap = captureBus.get(src);
+    if (!tap) return false;
+    const sr = this.audioContext.sampleRate;
+    const maxFrames = Math.round(MAX_CAPTURE_SECONDS * sr);
+    const label = captureBus.list().find((s) => s.id === src)?.label ?? src;
+
+    let startFrame = 0;
+    let endFrame = 0;
+    if (this.capturePlaying && this.lastClock) {
+      const a = this.lastClock.anchor;
+      const barSeconds = (bars * BEATS_PER_BAR * 60) / a.bpm;
+      if (barSeconds > MAX_CAPTURE_SECONDS) {
+        this.dispatchCapture("TOO LONG");
+        return false;
+      }
+      const beats = ((this.audioContext.currentTime + CAPTURE_LEAD_S - a.contextTime) * a.bpm) / 60;
+      this.captureStartBar = Math.ceil(beats / BEATS_PER_BAR);
+      this.captureEndBar = this.captureStartBar + bars;
+      startFrame = this.barFrame(this.captureStartBar, a);
+      endFrame = this.barFrame(this.captureEndBar, a);
+      this.captureMode = "bar";
+      this.captureLabel = `${shortSourceLabel(src, label)} ${bars}B`;
+    } else {
+      this.captureMode = "free";
+      this.captureLabel = shortSourceLabel(src, label);
+    }
+
+    tap.connect(this.recorder);
+    this.connectedTap = tap;
+    this.connectedTapId = src;
+    this.captureBars = bars;
+    this.captureEarlyStop = false;
+    this.captureToken++;
+    this.recorder.port.postMessage({ type: "arm", startFrame, endFrame, maxFrames });
+    this.capturePhase = this.captureMode === "free" ? "recording" : "armed";
+    this.dispatchCapture();
+    return true;
+  }
+
+  /** Free-run finish (the REC button reads STOP while free-recording). */
+  stopCapture(): void {
+    if (this.capturePhase !== "recording" && this.capturePhase !== "armed") return;
+    if (this.captureMode === "free") this.captureEarlyStop = true;
+    this.recorder?.port.postMessage({ type: "stop" });
+  }
+
+  cancelCapture(): void {
+    if (this.capturePhase === "idle") return;
+    this.captureToken++;
+    this.recorder?.port.postMessage({ type: "cancel" });
+    this.releaseTap();
+    this.capturePhase = "idle";
+    this.dispatchCapture();
+  }
+
+  private releaseTap(): void {
+    if (this.connectedTap && this.recorder) {
+      try {
+        this.connectedTap.disconnect(this.recorder);
+      } catch {
+        // already severed (e.g. the source died first)
+      }
+    }
+    this.connectedTap = null;
+    this.connectedTapId = null;
+  }
+
+  /** SONG's barFrame math, WITHOUT the 64-frame backoff: the recorder is
+   * sample-exact and the boundary IS the first captured sample. */
+  private barFrame(bar: number, a: TransportAnchor): number {
+    return Math.round((a.contextTime + (bar * BEATS_PER_BAR * 60) / a.bpm) * this.audioContext.sampleRate);
+  }
+
+  private onRecorderMessage = (e: MessageEvent) => {
+    const msg = e.data;
+    if (msg?.type === "started") {
+      // The worklet is the single authority for the ARMED→RECORDING flip.
+      if (this.capturePhase === "armed") {
+        this.capturePhase = "recording";
+        this.dispatchCapture();
+      }
+    } else if (msg?.type === "captured") {
+      void this.finishCapture(msg, this.captureToken);
+    }
+  };
+
+  private onCaptureBusChange = () => {
+    // The tap we recorded from is gone (or replaced): let go and cancel.
+    if (
+      this.capturePhase !== "idle" &&
+      this.connectedTapId !== null &&
+      captureBus.get(this.connectedTapId) !== this.connectedTap
+    ) {
+      this.cancelCapture();
+    }
+    this.dispatchCapture();
+  };
+
+  /** captured → trim → WAV → store → the EXISTING sample pipeline. From
+   * putSampleBytes on, a capture is indistinguishable from an upload. */
+  private async finishCapture(
+    msg: { frames: number; sampleRate: number; channels: Float32Array[] },
+    token: number
+  ): Promise<void> {
+    this.releaseTap();
+    if (token !== this.captureToken) return; // cancelled/ejected meanwhile
+    this.capturePhase = "processing";
+    this.dispatchCapture();
+    try {
+      let L = msg.channels[0].subarray(0, msg.frames);
+      let R = (msg.channels[1] ?? msg.channels[0]).subarray(0, msg.frames);
+      // Bar-exact captures ARE the trim; free/early-stopped ones shed
+      // silence (leading only when free — an aborted bar capture keeps its
+      // bar-aligned head).
+      const pad = Math.round(TRIM_PAD_S * msg.sampleRate);
+      const trimLead = this.captureMode === "free";
+      const lead = trimLead ? Math.max(0, firstAudible(L, R) - pad) : 0;
+      const tailEnd = this.captureEarlyStop || trimLead ? Math.min(msg.frames, lastAudible(L, R) + pad) : msg.frames;
+      if (tailEnd <= lead) {
+        this.capturePhase = "idle";
+        this.dispatchCapture("EMPTY"); // existing sample untouched
+        return;
+      }
+      L = L.subarray(lead, tailEnd);
+      R = R.subarray(lead, tailEnd);
+      const seconds = Math.round((tailEnd - lead) / msg.sampleRate);
+      const name = this.captureMode === "free" ? `${this.captureLabel} ${seconds}S` : this.captureLabel;
+      const wav = toWav([L, R], msg.sampleRate);
+      const record = await putSampleBytes(wav, name, "audio/wav");
+      if (token !== this.captureToken) return;
+      await this.applySampleRecord(record, ++this.loadToken);
+      this.capturePhase = "idle";
+      this.dispatchCapture();
+    } catch (err) {
+      console.warn("grainfield: capture failed", err);
+      if (token === this.captureToken) {
+        this.capturePhase = "idle";
+        this.dispatchCapture();
+        this.setSampleStatus("error");
+      }
+    }
+  }
+
+  private dispatchCapture(flash?: string) {
+    this.dispatch(GrainfieldEvent.CAPTURE, {
+      phase: this.capturePhase,
+      mode: this.captureMode,
+      playing: this.capturePlaying,
+      flash,
+    });
+  }
+
   // --- Param setters (state write → node → notify UI) ---
 
   setPosition(value: number) {
@@ -398,6 +652,27 @@ export class GrainfieldController extends EventTarget implements InstrumentPlugi
     this.controlHandlers.set(ControlID.GF_RELEASE, (v) => this.setRelease(v));
     this.controlHandlers.set(ControlID.GF_LEVEL, (v) => this.setLevel(v));
   }
+}
+
+/** LCD-short source tags: MSTR, IN, else the strip's name clipped. */
+function shortSourceLabel(id: CaptureSourceId, label: string): string {
+  if (id === "master") return "MSTR";
+  if (id === "in") return "IN";
+  return label.toUpperCase().slice(0, 6).trim();
+}
+
+function firstAudible(L: Float32Array, R: Float32Array): number {
+  for (let i = 0; i < L.length; i++) {
+    if (Math.abs(L[i]) > TRIM_FLOOR || Math.abs(R[i]) > TRIM_FLOOR) return i;
+  }
+  return L.length;
+}
+
+function lastAudible(L: Float32Array, R: Float32Array): number {
+  for (let i = L.length - 1; i >= 0; i--) {
+    if (Math.abs(L[i]) > TRIM_FLOOR || Math.abs(R[i]) > TRIM_FLOOR) return i + 1;
+  }
+  return 0;
 }
 
 function computePeaks(channels: Float32Array[], bins: number): WaveformPeaks {

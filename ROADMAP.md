@@ -544,23 +544,42 @@ delta test, max 0.163 ≈ the coherent-sum slope). Lifecycle: two instances
 isolated, eject stops the LFO and all six noise loops, WANDER answers
 MIDI-learn, state round-trips.
 
-### 20. [ ] RESAMPLE — the rack eats itself (and the room)
-The verdict on the NIUN preset attempt (2026-12-02): raw synth voices
-can't reach the record — it is sampler music, resampled acoustic and
-synthetic material degraded into timbre. The rack already owns the
-mechanism (GRAINFIELD + the content-hash sample store); what's missing is
-a capture path INTO it. Two sources, one device affordance: record AUDIO
-IN (the deferred item 16 remainder — mic/line through the existing
-gesture-driven device) and record the RACK's own buses (master or any
-mixer channel tap, the Mouse on Mars loop: synthesize → bounce →
-granulate → resequence). Capture lands in the sample store as ordinary
-hashed WAV data, shows up in GRAINFIELD's sample stepper, travels through
-preset EXPORT like any sample. UI: a REC affordance in grainfield's panel
-(arm → capture N bars on the master clock → auto-trim) — no new device
-unless the sketch fights the panel. Measured exit: a bounced loop
-re-granulated through FOG-BED-grade settings is indistinguishable in band
-tilt from its source (the degrade chain, not the synth, carries the
-timbre).
+### 20. [x] RESAMPLE — the rack eats itself (and the room) — done 2026-12-05
+One build batch + ear QA. Three orthogonal pieces, one owner each:
+`core/capture-bus.ts` (the ParamDirectory idea applied to audio — owners
+ADVERTISE tappable nodes, never wire them: the shell publishes MASTER
+post-limiter/pre-blackout, every mixer strip publishes its post-pan node
+from addChannel — monolog dry, a VERB return's tail, an aux voice — with
+removeChannel unpublishing BEFORE its disconnects, and AUDIO IN publishes
+a pre-monitor captureTap only while its mic is open, so REC ghosts
+truthfully and capture works with MONITOR off);
+`grainfield-recorder.js` (the deliberately dumb tape machine: two
+UNWRAPPED frame numbers over the port — the 2^24 wrap is a ring
+constraint, not a port one — in-block offsets at both edges, one
+allocation per gesture in onmessage, process() allocation-free because
+the finish transfers the FULL buffers plus a frames count and the main
+thread slices; the app's first worklet→main transferable); and the
+grainfield controller as conductor (ClockObserver bar math — bar indices
+keep, frames move, so a tempo re-anchor retimes an in-flight capture;
+transport stop is an abort gesture: armed cancels, recording
+early-finishes trailing-trimmed). After `toWav` → `putSampleBytes` a
+capture is INDISTINGUISHABLE from an upload — same decode, peaks,
+export embedding (≤30 s stereo PCM16 ≈ 5.5 MB under the 8 MB cap), heal
+and import re-hash. UI: REC/SRC/BARS in the sample zone, volatile (a
+capture is a gesture; state would dirty presets); BARS reads FREE and
+ghosts when the master is stopped — free-run until STOP, the AUDIO IN
+path. Measured: 2 bars @120 lands at exactly 4.000 s with the downbeat
+transient as sample zero (no backoff — the boundary IS the first
+sample); free captures trim to the −60 dBFS crossings (1.2 s of lead
+silence shed); per-channel capture off a strip verified; TOO LONG
+refused past 30 s; stop-while-armed stores nothing; ejecting the source
+cancels via unpublish-before-disconnect; ejecting grainfield mid-capture
+leaves the master path alive; captures restore by id and ride EXPORT.
+Field note from first use: shared MIDI channels layer armed devices by
+design — the keyboard follows a channel step while armed (verified
+through the real header), so collisions are a channel-map matter, not a
+routing bug. Not exercised with real hardware: the mic itself (pane
+permissions); its path is code-identical to the channel taps.
 
 ### 21. [ ] NIUN revisited — the proof preset
 Phase 5's exit criterion made concrete: rebuild the NIUN workspace preset

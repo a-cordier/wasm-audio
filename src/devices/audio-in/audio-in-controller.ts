@@ -17,6 +17,7 @@
 import { AudioInState, createAudioInState } from "./types/audio-in-state";
 import { AudioInEvent, AudioInStatus } from "./types/audio-in-event";
 import { Plugin, PluginDescriptor, AudioProducer } from "../../core/types";
+import { captureBus } from "../../core/capture-bus";
 
 const RAMP_TC = 0.01;
 const FFT_SIZE = 256;
@@ -53,6 +54,10 @@ export class AudioInController extends EventTarget implements Plugin, AudioProdu
   private readonly monitor: GainNode;
   private readonly output: GainNode;
   private readonly analyser: AnalyserNode;
+  // Pre-monitor capture tap (RESAMPLE): identity-stable like `output`, so a
+  // device switch mid-capture keeps the recording alive. Published on the
+  // capture bus only while the mic is actually open.
+  private readonly captureTap: GainNode;
   private readonly audioContext: AudioContext;
   private state: AudioInState;
   private status: AudioInStatus = "idle";
@@ -69,6 +74,7 @@ export class AudioInController extends EventTarget implements Plugin, AudioProdu
     this.monitor = new GainNode(audioContext, { gain: 0 });
     this.output = new GainNode(audioContext, { gain: 1 });
     this.analyser = new AnalyserNode(audioContext, { fftSize: FFT_SIZE, smoothingTimeConstant: 0.8 });
+    this.captureTap = new GainNode(audioContext, { gain: 1 });
     this.monitor.connect(this.output);
   }
 
@@ -96,9 +102,13 @@ export class AudioInController extends EventTarget implements Plugin, AudioProdu
 
   dispose(): void {
     this.disposed = true;
+    // Unpublish BEFORE tearing the node down, so capture listeners let go
+    // first (the capture-bus law).
+    captureBus.unpublish("in", this.captureTap);
     this.releaseStream();
     this.monitor.disconnect();
     this.analyser.disconnect();
+    this.captureTap.disconnect();
     this.output.disconnect();
   }
 
@@ -195,12 +205,19 @@ export class AudioInController extends EventTarget implements Plugin, AudioProdu
       // Mono mics upmix to stereo on these connections (standard up-mix).
       this.source.connect(this.analyser);
       this.source.connect(this.monitor);
+      this.source.connect(this.captureTap);
       // Remember the device that actually opened (empty id = default).
       this.state.deviceId = stream.getAudioTracks()[0]?.getSettings().deviceId ?? this.state.deviceId;
       this.status = "active";
+      // Advertise the pre-monitor signal only while the mic is open: REC
+      // ghosts truthfully when there is nothing to record. (NOT withdrawn
+      // in releaseStream — a device SWITCH keeps the tap identity and any
+      // running capture alive.)
+      captureBus.publish("in", "IN", this.captureTap);
       await this.refreshDevices();
     } catch (err) {
       this.status = (err as DOMException)?.name === "NotAllowedError" ? "denied" : "error";
+      captureBus.unpublish("in", this.captureTap);
     }
     this.notify();
   }

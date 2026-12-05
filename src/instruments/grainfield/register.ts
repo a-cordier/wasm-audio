@@ -30,7 +30,7 @@ pluginRegistry.register({
   },
   controllerFactory: (ctx) => new GrainfieldController(ctx),
   elementTag: "grainfield-element",
-  workletModules: ["grainfield-processor.js"],
+  workletModules: ["grainfield-processor.js", "grainfield-recorder.js"],
   keyboardOctaveShift: 0,
   collectSampleIds: (state) => {
     const id = (state as { sample?: { id?: unknown } } | null)?.sample?.id;
