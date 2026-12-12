@@ -634,8 +634,8 @@ step — a bassline played into SEQUELS, drums fingered into RUDIMENT,
 chords held into DISCHORD, a desk move ridden by MOTION — surviving the
 feel pack, a reload, and the owner's ears.
 
-### 22. [~] Step record finishes — SEQUELS' recorder gets frame-honest
-Built, awaiting the owner's play-test. SEQUELS already recorded (REC,
+### 22. [x] Step record finishes — SEQUELS' recorder gets frame-honest — done 2026-12-12
+Play-tested and approved. SEQUELS already recorded (REC,
 TR-style cursor while stopped, quantized capture while playing — predating
 this phase); this item closed its gaps against house standard. Quantize is
 frame-honest: `__position` now carries the step's **audible onset frame**
