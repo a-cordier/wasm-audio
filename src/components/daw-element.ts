@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LitElement, html, css, nothing } from "lit";
+import { LitElement, html, css, nothing, PropertyValues } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 
@@ -56,6 +56,7 @@ import { TransportController } from "../midi/transport/transport-controller";
 import { addWorkletModuleOnce } from "../runtime/worklet-modules";
 
 import "./device-slot/device-slot";
+import type { DeviceSlot } from "./device-slot/device-slot";
 import "./device-browser";
 import "./transport-bar";
 import "./preset-bar";
@@ -79,6 +80,16 @@ import "../devices/automation/register";
 import "../devices/song/register";
 
 const SESSION_SAVE_DEBOUNCE_MS = 500;
+
+/** The rack viewport never shrinks below this — the board resize clamps
+ * against it, so the mixer can never silently take the whole window. */
+const RACK_MIN_HEIGHT = 240;
+
+/** First launch under this window height starts the board folded. */
+const SHORT_WINDOW_HEIGHT = 720;
+
+/** The dragged board height keeps at least the nameplate + fader visible. */
+const MIXER_BODY_MIN_HEIGHT = 120;
 
 /** Every sample-store id the sessions reference (via each plugin's
  * registration hook), read from IndexedDB and base64-packed for the export
@@ -174,6 +185,21 @@ export class Daw extends LitElement {
   @state()
   private browserOpen = true;
 
+  // Board density + dragged height (persisted ui chrome, like the fold).
+  @state()
+  private mixerShowEq = true;
+
+  @state()
+  private mixerShowSends = true;
+
+  @state()
+  private mixerBodyHeight: number | null = null;
+
+  // Board focus is a gesture, not a setting (like capture arming): it hides
+  // the rack, so a reload never restores into it.
+  @state()
+  private mixerMaximized = false;
+
   private kbSlotConfigs = new Map<string, KbTarget>();
 
   // App-level presets (item 12). The autosaved session is the working copy;
@@ -267,8 +293,15 @@ export class Daw extends LitElement {
       }
       this.mixerCollapsed = stored.ui?.mixerCollapsed === true;
       this.browserOpen = stored.ui?.browserOpen !== false;
+      this.mixerShowEq = stored.ui?.mixerEq !== false;
+      this.mixerShowSends = stored.ui?.mixerSends !== false;
+      this.mixerBodyHeight = stored.ui?.mixerHeight ?? null;
       await this.restoreSession(stored);
     } else {
+      // First launch on a short window: the board starts folded so the rack
+      // is never born as a sliver (the vertical cousin of the transport
+      // strip's narrow-window wrapping).
+      this.mixerCollapsed = window.innerHeight < SHORT_WINDOW_HEIGHT;
       await this.buildDefaultRack(showTemplate);
     }
 
@@ -798,7 +831,13 @@ export class Daw extends LitElement {
         const plugin = this.plugins.get(entry.id);
         return plugin && isSlotAware(plugin) ? { ...entry, state: undefined } : entry;
       }),
-      ui: { mixerCollapsed: this.mixerCollapsed, browserOpen: this.browserOpen },
+      ui: {
+        mixerCollapsed: this.mixerCollapsed,
+        browserOpen: this.browserOpen,
+        mixerEq: this.mixerShowEq,
+        mixerSends: this.mixerShowSends,
+        mixerHeight: this.mixerBodyHeight,
+      },
       preset: { id: this.currentPresetId, dirty: this.presetDirty },
     });
   }
@@ -1135,10 +1174,27 @@ export class Daw extends LitElement {
       <mixer-element
         .engine=${this.mixerEngine}
         .collapsed=${this.mixerCollapsed}
+        .showEq=${this.mixerShowEq}
+        .showSends=${this.mixerShowSends}
+        .bodyHeight=${this.mixerBodyHeight}
+        .maximized=${this.mixerMaximized}
         @mixer-collapse-changed=${this.onMixerCollapseChanged}
+        @mixer-sections-changed=${this.onMixerSectionsChanged}
+        @mixer-resize=${this.onMixerResize}
+        @mixer-resize-end=${this.onMixerResizeEnd}
+        @mixer-maximize-changed=${this.onMixerMaximizeChanged}
+        @strip-locate=${this.onStripLocate}
         @device-mount=${this.onDeviceMount}
       ></mixer-element>
     `;
+  }
+
+  // Board focus flips the workspace grid (rack row collapses) — a host
+  // class, since the grid lives on :host.
+  protected updated(changed: PropertyValues): void {
+    if (changed.has("mixerMaximized")) {
+      this.classList.toggle("mixer-max", this.mixerMaximized);
+    }
   }
 
   // --- Preset bar ---
@@ -1227,7 +1283,72 @@ export class Daw extends LitElement {
 
   private onMixerCollapseChanged(e: CustomEvent<{ collapsed: boolean }>) {
     this.mixerCollapsed = e.detail.collapsed;
+    // Folding leaves board focus — a folded, maximized board would be an
+    // empty workspace.
+    if (e.detail.collapsed) this.mixerMaximized = false;
     this.scheduleSessionSave();
+  }
+
+  private onMixerSectionsChanged(e: CustomEvent<{ eq: boolean; sends: boolean }>) {
+    this.mixerShowEq = e.detail.eq;
+    this.mixerShowSends = e.detail.sends;
+    this.scheduleSessionSave();
+  }
+
+  /** The rack keeps RACK_MIN_HEIGHT whatever the drag asks for. */
+  private clampMixerHeight(height: number): number {
+    const transport = this.shadowRoot?.querySelector("transport-bar") as HTMLElement | null;
+    const header = this.shadowRoot
+      ?.querySelector("mixer-element")
+      ?.shadowRoot?.querySelector(".mixer-header") as HTMLElement | null;
+    const max = this.clientHeight
+      - (transport?.offsetHeight ?? 40)
+      - (header?.offsetHeight ?? 32)
+      - RACK_MIN_HEIGHT;
+    return Math.round(Math.max(MIXER_BODY_MIN_HEIGHT, Math.min(max, height)));
+  }
+
+  private onMixerResize(e: CustomEvent<{ height: number | null }>) {
+    const { height } = e.detail;
+    this.mixerBodyHeight = height === null ? null : this.clampMixerHeight(height);
+  }
+
+  // The drag streams mixer-resize per pointer move; the session saves once,
+  // on release.
+  private onMixerResizeEnd() {
+    this.scheduleSessionSave();
+  }
+
+  private onMixerMaximizeChanged(e: CustomEvent<{ maximized: boolean }>) {
+    this.mixerMaximized = e.detail.maximized;
+  }
+
+  /** A strip nameplate was clicked: scroll its device into view. The strip
+   * is the way back to a device the board hides. */
+  private async onStripLocate(e: CustomEvent<{ slotId: string }>) {
+    // Aux strips are keyed `slot:voice` — locate the parent device.
+    const slotId = e.detail.slotId.split(":")[0];
+    if (this.mixerMaximized) {
+      // Board focus hides the rack; locating must reveal it first.
+      this.mixerMaximized = false;
+      await this.updateComplete;
+    }
+    this.findSlotElement(slotId)?.locate();
+  }
+
+  /** Walk the nested device-slot shadow roots (root → rows → leaves) for
+   * the leaf hosting this slot id. */
+  private findSlotElement(slotId: string): DeviceSlot | null {
+    const walk = (el: DeviceSlot): DeviceSlot | null => {
+      if (el.config?.id === slotId && el.config.mode === "leaf") return el;
+      for (const child of el.shadowRoot?.querySelectorAll("device-slot") ?? []) {
+        const found = walk(child as DeviceSlot);
+        if (found) return found;
+      }
+      return null;
+    };
+    const root = this.shadowRoot?.querySelector("device-slot[root]") as DeviceSlot | null;
+    return root ? walk(root) : null;
   }
 
   private onSlotEject(e: CustomEvent<{ slotId: string }>) {
@@ -1249,6 +1370,22 @@ export class Daw extends LitElement {
         width: 100%;
       }
 
+      /* Board focus: the mixer takes the middle; the rack row collapses but
+       * stays mounted — devices keep running, nothing unmounts. */
+      :host(.mixer-max) {
+        grid-template-rows: auto 0 minmax(0, 1fr);
+      }
+
+      :host(.mixer-max) .main-zone {
+        visibility: hidden;
+      }
+
+      :host(.mixer-max) mixer-element {
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+      }
+
       mixer-element {
         border-top: 1px solid var(--medium, #2b3844);
       }
@@ -1265,6 +1402,8 @@ export class Daw extends LitElement {
         overflow-y: auto;
         min-height: 0;
         padding: 24px;
+        /* Locate (strip → device) scrolls land with breathing room. */
+        scroll-padding: 24px;
         box-sizing: border-box;
         scrollbar-width: thin;
       }
@@ -1299,7 +1438,6 @@ export class Daw extends LitElement {
       }
 
       .power-title {
-        font-family: var(--main-panel-label-font-family, "Bungee Outline", cursive);
         font-size: 1.6em;
         color: var(--main-panel-label-color, #fff);
         letter-spacing: 0.1em;

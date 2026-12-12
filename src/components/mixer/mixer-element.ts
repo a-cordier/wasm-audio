@@ -16,6 +16,25 @@ export class MixerElement extends LitElement {
   @property({ type: Boolean })
   collapsed = false;
 
+  /** Board density (persisted ui chrome): the EQ / SENDS strip sections can
+   * leave the board entirely — the Ableton mixer-controls idiom, so the
+   * board has a useful compact state between "open" and "folded". */
+  @property({ type: Boolean })
+  showEq = true;
+
+  @property({ type: Boolean })
+  showSends = true;
+
+  /** Dragged board height in px (null = natural). Owned by the shell, which
+   * clamps it so the rack always keeps a usable minimum. */
+  @property({ attribute: false })
+  bodyHeight: number | null = null;
+
+  /** Board-focus mode (volatile, a gesture): the board takes the whole
+   * middle of the workspace; the shell hides the rack row meanwhile. */
+  @property({ type: Boolean })
+  maximized = false;
+
   /** Peak level per strip id (slot ids + the MASTER/CLICK bus ids). */
   @state() private meterLevels = new Map<string, number>();
 
@@ -69,6 +88,61 @@ export class MixerElement extends LitElement {
       bubbles: true,
       composed: true,
     }));
+  };
+
+  private sectionsChanged(eq: boolean, sends: boolean) {
+    this.dispatchEvent(new CustomEvent("mixer-sections-changed", {
+      detail: { eq, sends },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  private onMaximizeToggle = () => {
+    this.dispatchEvent(new CustomEvent("mixer-maximize-changed", {
+      detail: { maximized: !this.maximized },
+      bubbles: true,
+      composed: true,
+    }));
+  };
+
+  // --- Board resize: the handle rides the board's top edge; the shell owns
+  // and clamps the height (rack minimum), we only report pointer deltas. ---
+
+  private dragStartY = 0;
+  private dragStartHeight = 0;
+
+  private resize(height: number | null) {
+    this.dispatchEvent(new CustomEvent("mixer-resize", {
+      detail: { height },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  private onHandleDown = (e: PointerEvent) => {
+    const body = this.shadowRoot?.querySelector(".mixer-body");
+    if (!body) return;
+    this.dragStartY = e.clientY;
+    this.dragStartHeight = body.getBoundingClientRect().height;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  private onHandleMove = (e: PointerEvent) => {
+    if (!(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) return;
+    this.resize(this.dragStartHeight + (this.dragStartY - e.clientY));
+  };
+
+  private onHandleUp = (e: PointerEvent) => {
+    const handle = e.currentTarget as HTMLElement;
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    handle.releasePointerCapture(e.pointerId);
+    this.dispatchEvent(new CustomEvent("mixer-resize-end", { bubbles: true, composed: true }));
+  };
+
+  private onHandleDblClick = () => {
+    this.resize(null);
+    this.dispatchEvent(new CustomEvent("mixer-resize-end", { bubbles: true, composed: true }));
   };
 
   private startMetering(): void {
@@ -248,8 +322,18 @@ export class MixerElement extends LitElement {
     const engine = this.engine;
     if (!engine) return html``;
 
+    const sized = this.bodyHeight !== null && !this.maximized;
     return html`
-      <div class="mixer-panel">
+      <div class=${classMap({ "mixer-panel": true, maximized: this.maximized })}>
+        ${this.collapsed || this.maximized ? nothing : html`
+        <div
+          class="resize-handle"
+          title="drag to resize the board — double-click for natural height"
+          @pointerdown=${this.onHandleDown}
+          @pointermove=${this.onHandleMove}
+          @pointerup=${this.onHandleUp}
+          @dblclick=${this.onHandleDblClick}
+        ></div>`}
         <div class="mixer-header">
           <button
             class="fold-btn"
@@ -257,9 +341,30 @@ export class MixerElement extends LitElement {
             @click=${this.onFoldToggle}
           >${this.collapsed ? "▸" : "▾"}</button>
           <span class="mixer-label">MIXER</span>
+          <button
+            class=${classMap({ "section-btn": true, active: this.showEq })}
+            ?disabled=${this.collapsed}
+            title=${this.showEq ? "hide the EQ section" : "show the EQ section"}
+            @click=${() => this.sectionsChanged(!this.showEq, this.showSends)}
+          >EQ</button>
+          <button
+            class=${classMap({ "section-btn": true, active: this.showSends })}
+            ?disabled=${this.collapsed}
+            title=${this.showSends ? "hide the send section" : "show the send section"}
+            @click=${() => this.sectionsChanged(this.showEq, !this.showSends)}
+          >SENDS</button>
+          <button
+            class=${classMap({ "max-btn": true, active: this.maximized })}
+            ?disabled=${this.collapsed}
+            title=${this.maximized ? "restore the board" : "maximize the board"}
+            @click=${this.onMaximizeToggle}
+          >⤢</button>
         </div>
         ${this.collapsed ? nothing : html`
-        <div class="mixer-body">
+        <div
+          class=${classMap({ "mixer-body": true, sized })}
+          style=${sized ? `height: ${this.bodyHeight}px` : nothing}
+        >
           <div class="channels-scroll">
             ${repeat(engine.channels, (ch) => ch.slotId, (ch) => html`
               <channel-strip
@@ -276,6 +381,8 @@ export class MixerElement extends LitElement {
                 .eqHigh=${ch.strip.eq.high}
                 .sends=${this.stripSends(ch.slotId, ch.strip.sends)}
                 .isReturn=${this.engine?.hasSendBus(ch.slotId) ?? false}
+                .hideEq=${!this.showEq}
+                .hideSends=${!this.showSends}
                 .meterLevel=${this.meterLevels.get(ch.slotId) ?? 0}
                 @gain-change=${this.onGainChange}
                 @pan-change=${this.onPanChange}
@@ -293,6 +400,8 @@ export class MixerElement extends LitElement {
               .master=${true}
               .label=${"CLICK"}
               .sends=${this.stripSends(CLICK_ID, {})}
+              .hideEq=${!this.showEq}
+              .hideSends=${!this.showSends}
               .gain=${engine.clickGain}
               .pan=${0}
               .mute=${false}
@@ -305,6 +414,8 @@ export class MixerElement extends LitElement {
               .master=${true}
               .limiter=${true}
               .sends=${this.stripSends(MASTER_ID, {})}
+              .hideEq=${!this.showEq}
+              .hideSends=${!this.showSends}
               .gainReduction=${this.meterLevels.get("gr") ?? 0}
               .gain=${engine.masterGain}
               .pan=${0}
@@ -338,6 +449,59 @@ export class MixerElement extends LitElement {
       flex-direction: column;
     }
 
+    /* Board focus (maximized): the shell gives this element the whole
+     * middle row — the body takes it, scrolling if the window is shorter
+     * than a strip. */
+    .mixer-panel.maximized {
+      height: 100%;
+    }
+
+    .mixer-panel.maximized .mixer-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    /* The board's top edge is a resize handle (the IDE dock idiom). */
+    .resize-handle {
+      height: 5px;
+      margin-bottom: -5px;
+      position: relative;
+      z-index: 1;
+      cursor: ns-resize;
+      touch-action: none;
+    }
+
+    .resize-handle:hover {
+      background: color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 55%, transparent);
+    }
+
+    /* A dragged height: the body scrolls rather than clip strip controls —
+     * squeezed chrome must never make a control unreachable. */
+    .mixer-body.sized {
+      overflow-y: auto;
+      max-height: var(--mixer-body-max-height, calc(100vh - 280px));
+    }
+
+    .mixer-body.sized .channels-scroll,
+    .mixer-body.sized .master-section,
+    .mixer-panel.maximized .channels-scroll,
+    .mixer-panel.maximized .master-section {
+      height: max-content;
+      min-height: 100%;
+    }
+
+    /* Inside a sized/maximized board the strips stretch to the container
+     * (the :host height:100% can't — a max-content parent resolves it to
+     * auto), so a tall board reads as a tall desk, never a dead band. */
+    .mixer-body.sized .channels-scroll > channel-strip,
+    .mixer-body.sized .master-section > channel-strip,
+    .mixer-panel.maximized .channels-scroll > channel-strip,
+    .mixer-panel.maximized .master-section > channel-strip {
+      height: auto;
+      align-self: stretch;
+    }
+
     .mixer-header {
       display: flex;
       align-items: center;
@@ -362,11 +526,58 @@ export class MixerElement extends LitElement {
     }
 
     .mixer-label {
-      font-family: var(--main-panel-label-font-family, "Bungee Outline", cursive);
       font-size: 1.1em;
       font-weight: 700;
       color: var(--main-panel-label-color, #fff);
       letter-spacing: 0.08em;
+      margin-right: 1em;
+    }
+
+    .section-btn {
+      font-family: inherit;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 2px 8px;
+      border: 1px solid var(--mixer-btn-bg, #2b3844);
+      border-radius: 2px;
+      background: transparent;
+      color: var(--main-panel-label-color, #fff);
+      cursor: pointer;
+      opacity: 0.45;
+    }
+
+    .section-btn.active {
+      opacity: 1;
+      border-color: var(--lcd-led-on-color, #b4d455);
+      color: var(--lcd-led-on-color, #b4d455);
+    }
+
+    .section-btn:disabled,
+    .max-btn:disabled {
+      opacity: 0.25;
+      cursor: default;
+    }
+
+    .max-btn {
+      margin-left: auto;
+      width: 22px;
+      height: 20px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--main-panel-label-color, #fff);
+      cursor: pointer;
+      opacity: 0.7;
+    }
+
+    .max-btn:hover {
+      opacity: 1;
+    }
+
+    .max-btn.active {
+      color: var(--lcd-led-on-color, #b4d455);
+      opacity: 1;
     }
 
     .mixer-body {
@@ -415,7 +626,6 @@ export class MixerElement extends LitElement {
     }
 
     .ghost-plus {
-      font-family: var(--main-panel-label-font-family, "Bungee Outline", cursive);
       font-size: 1.1em;
       line-height: 1;
       color: var(--lcd-led-on-color, #b4d455);

@@ -58,7 +58,15 @@ export interface RackSession {
   /** Mixer bus levels (the strips persist per slot in `slots[].mixer`). */
   mixer?: { master: number; click: number };
   /** Workspace chrome state (docked panels). Never part of a preset. */
-  ui?: { mixerCollapsed: boolean; browserOpen: boolean };
+  ui?: {
+    mixerCollapsed: boolean;
+    browserOpen: boolean;
+    /** Board density: the EQ / SENDS strip sections (absent = shown). */
+    mixerEq: boolean;
+    mixerSends: boolean;
+    /** Dragged board height in px (null = natural height). */
+    mixerHeight: number | null;
+  };
   /** Working copy only: the preset this session descends from (absent =
    * INIT / pre-preset session) and whether it has unsaved changes. */
   preset?: { id: string; dirty: boolean };
@@ -139,7 +147,13 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
     .filter((e): e is RackSlotEntry => e !== null);
   const rawBpm = (parsed.transport as { bpm?: unknown } | undefined)?.bpm;
   const rawMixer = parsed.mixer as { master?: unknown; click?: unknown } | undefined;
-  const rawUi = parsed.ui as { mixerCollapsed?: unknown; browserOpen?: unknown } | undefined;
+  const rawUi = parsed.ui as {
+    mixerCollapsed?: unknown;
+    browserOpen?: unknown;
+    mixerEq?: unknown;
+    mixerSends?: unknown;
+    mixerHeight?: unknown;
+  } | undefined;
   const rawPreset = parsed.preset as { id?: unknown; dirty?: unknown } | undefined;
   return {
     version: RACK_VERSION,
@@ -161,6 +175,12 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
       mixerCollapsed: rawUi?.mixerCollapsed === true,
       // The browser rail defaults to open — absent means legacy session.
       browserOpen: rawUi?.browserOpen !== false,
+      // Board sections default to shown; a stored height must stay sane.
+      mixerEq: rawUi?.mixerEq !== false,
+      mixerSends: rawUi?.mixerSends !== false,
+      mixerHeight: typeof rawUi?.mixerHeight === "number" && Number.isFinite(rawUi.mixerHeight)
+        ? Math.max(120, Math.round(rawUi.mixerHeight))
+        : null,
     },
     preset: typeof rawPreset?.id === "string"
       ? { id: rawPreset.id, dirty: rawPreset.dirty === true }

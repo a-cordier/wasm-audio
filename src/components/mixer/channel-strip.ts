@@ -63,6 +63,21 @@ export class ChannelStrip extends LitElement {
   @property({ attribute: false }) sends: StripSend[] = [];
   /** True when this strip is an effect loop's return. */
   @property({ type: Boolean }) isReturn = false;
+  /** Board density (the header's EQ/SENDS toggles): hidden sections leave
+   * the layout entirely — chrome density, not conditional relevance. */
+  @property({ type: Boolean }) hideEq = false;
+  @property({ type: Boolean }) hideSends = false;
+
+  /** The nameplate is the way BACK to the device: clicking it asks the
+   * shell to scroll the strip's slot into view (buses have no slot). */
+  private onLabelClick() {
+    if (this.master) return;
+    this.dispatchEvent(new CustomEvent("strip-locate", {
+      detail: { slotId: this.channelId },
+      bubbles: true,
+      composed: true,
+    }));
+  }
 
   private onFaderChange(e: CustomEvent) {
     // Fader THROW -> amplitude through the desk law (+6 dB up top).
@@ -151,16 +166,20 @@ export class ChannelStrip extends LitElement {
     return html`
       <div class="strip ${this.master ? "master" : ""}">
         <div
-          class="label"
+          class=${classMap({ label: true, locatable: !this.master })}
           style=${this.accent ? `border-bottom-color: ${this.accent}` : ""}
+          title=${this.master ? nothing : "show device in rack"}
+          @click=${this.onLabelClick}
         >${this.isReturn ? "⏎ " : ""}${this.master ? (this.label || "MASTER") : this.label}</div>
-        <div class="eq-zone">
-          ${this.renderEqKnob("HI", "high", this.eqHigh, busTitle)}
-          ${this.renderEqKnob("MID", "mid", this.eqMid, busTitle)}
-          ${this.renderEqKnob("FREQ", "midFreq", this.eqMidFreq, busTitle)}
-          ${this.renderEqKnob("LO", "low", this.eqLow, busTitle)}
-        </div>
-        ${this.sends.length > 0
+        ${this.hideEq
+          ? nothing
+          : html`<div class="eq-zone">
+              ${this.renderEqKnob("HI", "high", this.eqHigh, busTitle)}
+              ${this.renderEqKnob("MID", "mid", this.eqMid, busTitle)}
+              ${this.renderEqKnob("FREQ", "midFreq", this.eqMidFreq, busTitle)}
+              ${this.renderEqKnob("LO", "low", this.eqLow, busTitle)}
+            </div>`}
+        ${this.sends.length > 0 && !this.hideSends
           ? html`<div class="send-zone">
               <div class="zone-caption">SENDS</div>
               ${this.sends.map((s) => this.renderSendKnob(s))}
@@ -236,6 +255,15 @@ export class ChannelStrip extends LitElement {
       min-height: 12px;
       border-bottom: 2px solid transparent;
       box-sizing: border-box;
+    }
+
+    .label.locatable {
+      cursor: pointer;
+    }
+
+    .label.locatable:hover {
+      color: #fff;
+      background: color-mix(in srgb, var(--mixer-label-color, #cbe2f3) 12%, transparent);
     }
 
     /* EQ zone: the strip's insert section, tinted by function (camaïeu) —

@@ -142,7 +142,6 @@ export class DeviceMenu extends LitElement {
     }
 
     .device-name {
-      font-family: var(--main-panel-label-font-family, "Bungee Outline", cursive);
       font-size: 0.8em;
       letter-spacing: 0.06em;
       text-align: left;

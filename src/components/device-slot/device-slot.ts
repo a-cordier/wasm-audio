@@ -141,6 +141,10 @@ export class DeviceSlot extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this.resizeObserver.disconnect();
+    if (this.locateTimer !== null) {
+      clearTimeout(this.locateTimer);
+      this.locateTimer = null;
+    }
     this.teardown();
   }
 
@@ -676,7 +680,7 @@ export class DeviceSlot extends LitElement {
     if (!this.plugin) return nothing;
 
     return html`
-      <div class=${classMap({ leaf: true, dragging: this.dragging })}>
+      <div class=${classMap({ leaf: true, dragging: this.dragging, locating: this.locating })}>
         <div class=${classMap({ "slot-header": true, folded: this.collapsed })}>
           <button
             class="fold-btn"
@@ -736,6 +740,25 @@ export class DeviceSlot extends LitElement {
   // (hidden via CSS, never unmounted), so a collapsed synth still plays.
   @state()
   private collapsed = false;
+
+  // --- Locate: the shell calls this when a mixer strip's nameplate is
+  // clicked — the strip is the way back to a device the board hides. ---
+
+  @state()
+  private locating = false;
+
+  private locateTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Scroll this device into view and pulse its frame. */
+  locate(): void {
+    this.scrollIntoView({ behavior: "smooth", block: "start" });
+    this.locating = true;
+    if (this.locateTimer !== null) clearTimeout(this.locateTimer);
+    this.locateTimer = setTimeout(() => {
+      this.locating = false;
+      this.locateTimer = null;
+    }, 1700);
+  }
 
   private onFoldToggle = () => {
     this.collapsed = !this.collapsed;
@@ -953,7 +976,6 @@ export class DeviceSlot extends LitElement {
     }
 
     .prepared-plus {
-      font-family: var(--main-panel-label-font-family, "Bungee Outline", cursive);
       font-size: 2.4em;
       line-height: 1;
       color: var(--lcd-led-on-color, #b4d455);
@@ -988,6 +1010,23 @@ export class DeviceSlot extends LitElement {
       width: var(--rack-slot-width, calc(650px + 3em));
       max-width: 100%;
       margin: 0 auto;
+      border-radius: 0.5rem;
+    }
+
+    .leaf.locating {
+      animation: locate-pulse 0.8s ease-out 2;
+    }
+
+    @keyframes locate-pulse {
+      0% {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 90%, transparent);
+      }
+      70% {
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 35%, transparent);
+      }
+      100% {
+        box-shadow: 0 0 0 0 transparent;
+      }
     }
 
     .slot-header {

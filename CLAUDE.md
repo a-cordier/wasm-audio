@@ -74,7 +74,17 @@ transport strip pinned to the TOP edge (transport centred, the global
 menu docked right; narrow windows collapse the spacer, then wrap the menu
 onto a second line — chrome never leaves the viewport), and the mixer board docked at the bottom: hardware-desk strips
 (contiguous, full width, hairline dividers; CLICK + MASTER close the
-board; foldable, meter rAF stops while folded). Sequencers never take a
+board; foldable, meter rAF stops while folded). **The board is
+access-safe chrome — it may hide a device, never trap one**: EQ/SENDS
+density toggles (the Ableton mixer-controls idiom) and a top-edge drag
+handle persist as `ui` chrome (the shell clamps — the rack keeps ≥240px,
+a squeezed board scrolls internally, never clips a control); board focus
+(⤢) maximizes the board but is volatile like capture arming (a reload
+never restores into a hidden rack) and keeps the rack mounted; every
+strip nameplate locates its device — scroll + pulse via the slot's
+`locate()` (aux `slot:voice` strips locate their parent; locating drops
+board focus first); first launch on a short window (<720px) starts the
+board folded. Sequencers never take a
 mixer channel: their metronomes sum into the shared CLICK bus
 (`routeToClick`). **The rack is rows of devices**: drag a device by its
 name label to arrange (drop markers preview; the end drop zone makes a new
