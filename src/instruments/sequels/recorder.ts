@@ -19,31 +19,44 @@ export interface RecordClock {
   playing: boolean;
   /** Step the worklet last reported (-1 when idle). */
   currentStep: number;
-  /** performance.now() at the moment that step was reported. */
-  lastStepTime: number;
+  /**
+   * performance.now()-comparable ms at which that step became AUDIBLE —
+   * derived from the onset frame the worklet posts (mapped through
+   * getOutputTimestamp), falling back to message arrival when absent.
+   */
+  stepOnsetMs: number;
   /** Duration of one step in ms, derived from bpm and subdivision. */
   stepMs: number;
   /** Step count of the pattern being recorded into. */
   length: number;
 }
 
-export type StepWriter = (index: number, note: number, velocity: number) => void;
+export type StepWriter = (index: number, note: number, velocity: number, slide: boolean) => void;
+
+/** What a recorded note-on landed as. */
+export interface RecordedStep {
+  step: number;
+  slide: boolean;
+}
 
 /**
  * Captures incoming notes into a pattern.
  *
- * Stopped  -> step record: each note lands on the edit cursor, which advances
- *             once all held keys are released (so a chord writes one step
- *             rather than smearing across three).
+ * Stopped  -> step record: a lone note lands on the edit cursor, which
+ *             advances once all held keys are released; a note played while
+ *             another is HELD takes the next step with slide on — legato
+ *             writes a 303-style slide run. (The grid is mono — one note
+ *             per step — so chords were never representable anyway.)
  * Playing  -> live record: each note is quantized to the nearest step of the
- *             running clock.
- *
- * The pattern holds one note per step, so within a chord the last note wins.
+ *             running clock; legato overlap records the slide bit, exactly
+ *             how the engine plays it back.
  */
 export class PatternRecorder {
   private held = new Set<number>();
   private wrote = false;
   private _cursor = 0;
+  /** Last written step — the REPLACE sweep's "just recorded" guard. */
+  private lastWriteStep = -1;
 
   get cursor(): number {
     return this._cursor;
@@ -62,22 +75,51 @@ export class PatternRecorder {
   reset(): void {
     this.held.clear();
     this.wrote = false;
+    this.lastWriteStep = -1;
   }
 
   /**
-   * Records a note. Returns the step it landed on, or -1 when the note was
-   * rejected (note 0 is the pattern buffer's "step off" marker).
+   * REPLACE-mode guard: true (once) when `step` was just written — a note
+   * quantized ahead of the playhead must survive the sweep that follows it.
    */
-  noteOn(note: number, velocity: number, timestamp: number, clock: RecordClock, write: StepWriter): number {
-    if (note <= 0 || velocity <= 0 || clock.length <= 0) return -1;
+  consumeWrite(step: number): boolean {
+    if (this.lastWriteStep !== step) return false;
+    this.lastWriteStep = -1;
+    return true;
+  }
 
-    const target = clock.playing ? this.quantize(timestamp, clock) : this._cursor;
-    if (target < 0) return -1;
+  /**
+   * Records a note. Returns the step it landed on (with its slide flag), or
+   * null when the note was rejected (note 0 is the pattern buffer's "step
+   * off" marker).
+   */
+  noteOn(
+    note: number,
+    velocity: number,
+    timestamp: number,
+    clock: RecordClock,
+    write: StepWriter
+  ): RecordedStep | null {
+    if (note <= 0 || velocity <= 0 || clock.length <= 0) return null;
 
-    write(target, note, velocity);
+    // Legato = some other key is still down when this one lands; it records
+    // the slide bit in both modes (and, stopped, claims the NEXT step).
+    const slide = this.held.size > 0;
+
+    let target: number;
+    if (clock.playing) {
+      target = this.quantize(timestamp, clock);
+    } else {
+      if (slide) this.moveCursor(1, clock.length);
+      target = this._cursor;
+    }
+    if (target < 0) return null;
+
+    write(target, note, velocity, slide);
     this.held.add(note);
     this.wrote = true;
-    return target;
+    this.lastWriteStep = target;
+    return { step: target, slide };
   }
 
   /** Advances the edit cursor once the last held key is released. */
@@ -90,9 +132,9 @@ export class PatternRecorder {
   }
 
   /**
-   * Rounds to the nearest step. The worklet reports positions by postMessage,
-   * so the offset into the current step is interpolated from the wall clock
-   * rather than read back from the audio thread.
+   * Rounds to the nearest step against the step's audible onset — the epoch
+   * is frame-derived (see RecordClock.stepOnsetMs), so quantization follows
+   * the audio clock, not port-message arrival jitter.
    */
   private quantize(timestamp: number, clock: RecordClock): number {
     // The transport can report PLAYING before the worklet's first position
@@ -101,7 +143,7 @@ export class PatternRecorder {
     if (clock.currentStep < 0) return this._cursor;
 
     const now = Number.isFinite(timestamp) && timestamp > 0 ? timestamp : performance.now();
-    const elapsed = now - clock.lastStepTime;
+    const elapsed = now - clock.stepOnsetMs;
     const ahead = elapsed > clock.stepMs / 2 ? 1 : 0;
 
     return (clock.currentStep + ahead) % clock.length;

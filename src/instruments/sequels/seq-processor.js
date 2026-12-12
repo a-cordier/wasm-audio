@@ -439,7 +439,10 @@ class SeqProcessor extends AudioWorkletProcessor {
           this._currentStep = logicalStep;
           if (logicalStep !== this._lastReportedStep) {
             this._lastReportedStep = logicalStep;
-            this.port.postMessage({ type: "__position", step: logicalStep });
+            // The step's audible onset frame rides along (unwrapped — this is
+            // a port message, not a ring slot): the main-thread recorder
+            // quantizes against the audio clock, not message arrival.
+            this.port.postMessage({ type: "__position", step: logicalStep, frame: currentFrame + frame });
           }
         }
       }

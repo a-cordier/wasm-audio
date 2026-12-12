@@ -24,6 +24,7 @@ export const enum ToolbarEvent {
   PLAY_PAUSE = "play-pause",
   STOP = "stop",
   RECORD = "record",
+  RECORD_MODE = "record-mode",
   BPM = "bpm",
   SUBDIVISION = "subdivision",
   DIRECTION = "direction",
@@ -57,6 +58,10 @@ export class SequencerToolbar extends LitElement {
   /** Momentary pulse confirming a note was captured. */
   @property({ type: Boolean })
   recordFlash = false;
+
+  /** Live-record mode: true = overdub (the default), false = replace. */
+  @property({ type: Boolean })
+  dub = true;
 
   @property({ type: Number })
   direction = 0;
@@ -121,6 +126,15 @@ export class SequencerToolbar extends LitElement {
             @click=${() => this.emit(ToolbarEvent.LOOP, this.loop ? 0 : 1)}
           >
             ⟳
+          </button>
+          <button
+            class=${classMap({ "toggle-btn": true, active: this.dub })}
+            title=${this.dub
+              ? "overdub — recorded notes layer over the pattern"
+              : "replace — while recording, the playhead erases each step it passes"}
+            @click=${() => this.emit(ToolbarEvent.RECORD_MODE, this.dub ? 0 : 1)}
+          >
+            DUB
           </button>
         </div>
         <div class="panel click-panel">

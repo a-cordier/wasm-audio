@@ -45,6 +45,16 @@ so slides/ties always release) and a learnable HUMAN knob (symmetric
 per lane, the others per step; gate/strum clamps subtract the offsets to
 stay frame-monotonic — with HUMAN at 0 every formula is bit-identical to
 the pre-feel code).
+**Capture (step record)**: SEQUELS is the reference (`recorder.ts`) —
+`receive()` records behind REC: stopped = step-write at the edit cursor
+(legato writes a 303 slide run; Comma tie, Period rest), playing =
+nearest-step quantize against the step's **audible onset frame** (posted
+in `__position`, mapped through `getOutputTimestamp` — never against
+message arrival), legato recording the slide bit. Overdub is the default;
+REPLACE (DUB off) erases each step the playhead enters unless just
+recorded. Feel is applied, never recorded: capture leaves CHANCE/HUMAN
+alone. RUDIMENT and DISCHORD still carry no-op `receive()` stubs (items
+23/24 clone this idiom).
 A MIDI source can name a `preferredTarget` plugin id in its registration
 (RUDIMENT → "drumlin", whose receive notes its lanes default to): the
 mount wires its OUT to the first such slot, else the first instrument.

@@ -34,6 +34,7 @@ import {
   Direction,
   MAX_STEPS,
   PATTERN_COUNT,
+  RecordMode,
   SequencerState,
   STATE_VERSION,
   Subdivision,
@@ -71,6 +72,10 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
   private transport: TransportState = TransportState.STOPPED;
   private _currentStep = -1;
   private _lastPositionTime = 0;
+  /** Audible onset frame of the last reported step (-1 = unknown). */
+  private _lastStepFrame = -1;
+  /** Live-record mode: overdub layers, replace erases as the head passes. */
+  private _recordMode: RecordMode = "overdub";
   private _bank = 0;
   private _emitting = false;
   private _scale = 0;                     // index into SCALES
@@ -116,13 +121,15 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     // and makes live record discard every note (currentStep stays -1).
     this.node.onStopped(() => this.stop());
 
-    this.node.onPosition((step) => {
+    this.node.onPosition((step, frame) => {
       this._currentStep = step;
       this._lastPositionTime = performance.now();
+      this._lastStepFrame = step >= 0 && typeof frame === "number" ? frame : -1;
       // Piggyback a drain: port messages are NOT throttled in hidden tabs,
       // while the 10 ms interval clamps to ~1 s there — without this, a
       // backgrounded tab delivered sequenced notes in one-second batches.
       this.drain();
+      this.replaceSweep(step);
       this.dispatchEvent(new CustomEvent("position", { detail: { step } }));
     });
 
@@ -147,6 +154,7 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
       this._bank = bank;
       if (typeof stored.scale === "number") this._scale = stored.scale;
       if (typeof stored.contour === "number") this._contour = stored.contour;
+      if (stored.recordMode === "replace") this._recordMode = "replace";
     }
   }
 
@@ -181,12 +189,14 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
         bank: this._bank,
         scale: this._scale,
         contour: this._contour,
+        recordMode: this._recordMode,
       };
     }
     return {
       ...serializeState(this.node.config, this.node.pattern, this.selectedPattern, this._bank),
       scale: this._scale,
       contour: this._contour,
+      recordMode: this._recordMode,
     };
   }
 
@@ -197,6 +207,8 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     const restored = state as Partial<SequencerState> | null;
     if (typeof restored?.scale === "number") this.scale = restored.scale;
     if (typeof restored?.contour === "number") this.contour = restored.contour;
+    // Through the setter: a preset switch must move the DUB button too.
+    this.recordMode = restored?.recordMode === "replace" ? "replace" : "overdub";
     this.scheduleAutosave();
     this.dispatchEvent(new CustomEvent("config-change"));
     this.dispatchEvent(new CustomEvent("pattern-change"));
@@ -307,6 +319,7 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     this.stopDrain();
     this.allNotesOff();
     this._currentStep = -1;
+    this._lastStepFrame = -1;
     this.emitTransport();
   }
 
@@ -667,13 +680,13 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     const timestamp = event.timestamp;
 
     if (isNoteOn(event)) {
-      const index = this.recorder.noteOn(note, velocity, timestamp, this.recordClock(), (i, n, v) =>
-        this.setStep(i, n, v)
+      const landed = this.recorder.noteOn(note, velocity, timestamp, this.recordClock(), (i, n, v, slide) =>
+        this.setStep(i, n, v, slide)
       );
-      if (index < 0) return;
+      if (!landed) return;
       this.dispatchEvent(
         new CustomEvent("recorded", {
-          detail: { index, note, velocity, cursor: this.recorder.cursor },
+          detail: { index: landed.step, note, velocity, slide: landed.slide, cursor: this.recorder.cursor },
         })
       );
     } else if (isNoteOff(event)) {
@@ -686,10 +699,80 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     return {
       playing: this.isPlaying,
       currentStep: this._currentStep,
-      lastStepTime: this._lastPositionTime,
+      stepOnsetMs: this.stepOnsetMs(),
       stepMs: this.stepDurationMs,
       length: this.getPatternSteps(),
     };
+  }
+
+  /**
+   * The reported step's audible onset on the performance clock. The worklet
+   * posts the onset FRAME; getOutputTimestamp maps the audio timeline onto
+   * performance.now(), so quantization rounds against the clock the step is
+   * actually heard on — falling back to message arrival when either side is
+   * missing (old message, API absent).
+   */
+  private stepOnsetMs(): number {
+    if (this._lastStepFrame < 0) return this._lastPositionTime;
+    const ts = this.audioContext.getOutputTimestamp?.();
+    if (!ts || ts.performanceTime === undefined || ts.contextTime === undefined) {
+      return this._lastPositionTime;
+    }
+    return ts.performanceTime + (this._lastStepFrame / this.audioContext.sampleRate - ts.contextTime) * 1000;
+  }
+
+  /** Live-record mode. REPLACE is destructive while recording and playing;
+   * the mode itself is a setting and persists with the device state. */
+  get recordMode(): RecordMode {
+    return this._recordMode;
+  }
+
+  set recordMode(mode: RecordMode) {
+    if (mode === this._recordMode) return;
+    this._recordMode = mode;
+    this.scheduleAutosave();
+    this.dispatchEvent(new CustomEvent("record-mode", { detail: { mode } }));
+  }
+
+  /**
+   * REPLACE pass: the playhead erases each step it enters — unless the
+   * recorder just put a (quantized-ahead) note there. A late-played note for
+   * the same step writes AFTER this sweep and survives on its own.
+   */
+  private replaceSweep(step: number): void {
+    if (this._recordMode !== "replace" || !this._recording || step < 0 || !this.isPlaying) return;
+    if (this.recorder.consumeWrite(step)) return;
+    if (this.getStep(step).note <= 0) return;
+    this.clearStep(step);
+    this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: this.selectedPattern } }));
+  }
+
+  /**
+   * Step-write TIE: repeats the previous step's note at the cursor with
+   * slide on (the 303 tie), then advances. An empty previous step is a
+   * silent no-op — same tolerance as the cursor keys.
+   */
+  tieStep(): void {
+    const length = this.getPatternSteps();
+    const cursor = this.recorder.cursor;
+    const prev = this.getStep((((cursor - 1) % length) + length) % length);
+    if (prev.note <= 0) return;
+    this.setStep(cursor, prev.note, prev.velocity, true);
+    this.recorder.moveCursor(1, length);
+    this.dispatchEvent(
+      new CustomEvent("recorded", {
+        detail: { index: cursor, note: prev.note, velocity: prev.velocity, slide: true, cursor: this.recorder.cursor },
+      })
+    );
+  }
+
+  /** Step-write REST: clears the cursor step and advances. */
+  restStep(): void {
+    const cursor = this.recorder.cursor;
+    this.clearStep(cursor);
+    this.recorder.moveCursor(1, this.getPatternSteps());
+    this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: this.selectedPattern } }));
+    this.dispatchEvent(new CustomEvent("cursor", { detail: { cursor: this.recorder.cursor } }));
   }
 
   // --- Learnable ---

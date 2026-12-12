@@ -615,3 +615,74 @@ when it survives both. The 2026-12-02 attempt (dropped) recorded the
 method: build live, export, `scripts/factory-preset.mjs`, render the
 master through a ScriptProcessor tap and measure with the study's ffmpeg
 battery before asking for a listen.
+
+---
+
+## Phase 6 — the capture pass (play INTO it)
+
+The rack sequences, resamples and arranges itself, but it can barely hear
+you: SEQUELS alone records (its `PatternRecorder`, REC + step-write cursor,
+wall-clock quantize), while RUDIMENT's and DISCHORD's `receive()` are
+stubs whose only job is to render the KB-arm button. This phase finishes
+the one recorder to house standard, turns the stubs real — played input
+becomes pattern data — then hands the desk itself to the modules. It
+redeems the deferrals written down in
+[docs/scalability-audit.md](docs/scalability-audit.md) (items 10/13:
+"recognition, not recording — its own project"; item 6's mixer-targets
+note). Exit criterion: a groove built without mouse-programming a single
+step — a bassline played into SEQUELS, drums fingered into RUDIMENT,
+chords held into DISCHORD, a desk move ridden by MOTION — surviving the
+feel pack, a reload, and the owner's ears.
+
+### 22. [~] Step record finishes — SEQUELS' recorder gets frame-honest
+Built, awaiting the owner's play-test. SEQUELS already recorded (REC,
+TR-style cursor while stopped, quantized capture while playing — predating
+this phase); this item closed its gaps against house standard. Quantize is
+frame-honest: `__position` now carries the step's **audible onset frame**
+(unwrapped — a port message, not a ring slot) and the recorder rounds
+against it mapped through `getOutputTimestamp`, never against port-message
+arrival. Slide records: legato overlap sets the 0x80 flag while playing;
+stopped, legato writes a 303-style slide run (the next overlapping note
+takes the NEXT step, slid — the old "chord collapses to one step" went,
+the grid is mono). Step-write gained TIE (Comma: repeat the previous note,
+slid) and REST (Period: clear and advance) — physical codes, like the
+digit row. Live record gained modes: DUB toggle next to LOOP (on =
+overdub, the default; off = REPLACE — the playhead erases each step it
+enters unless the recorder just wrote it, so quantized-ahead notes
+survive), persisted as an optional state field like scale/contour (old
+saves load unchanged). Capture follows ACTIVE_PATTERN through SONG
+switches (the existing recorder reset on `selectPattern`). Feel stays
+applied, never recorded: CHANCE/HUMAN untouched. The idiom is documented
+in the `add-synth` skill + CLAUDE.md; items 23/24 clone it.
+
+### 23. [ ] RUDIMENT step record — drums from fingers
+The multi-lane form: incoming notes route through the existing lane note
+assignments, velocity byte per hit, realtime quantize shares item 22's
+frame→grid mapping, per-lane polymeter honored (`grid mod laneLen`). A
+note no lane owns must not vanish silently — flash something (plan-time:
+nearest lane's header, or a dedicated unmapped LED). Stretch, not scope:
+fast double-hits inside one step inferring RATCHET. CHANCE/HUMAN stay
+untouched — feel is applied, never recorded.
+
+### 24. [ ] DISCHORD chord capture — recognition, not recording
+Played notes → degree+quality steps, the project item 10's disposition
+named. A capture window groups near-simultaneous ons into one chord
+(strum tolerance ~80 ms — plan-time); recognition runs against the
+current SCALE/root: bass note picks the degree, the interval set picks
+the quality from DISCHORD's own vocabulary; a chord outside it lands on
+the nearest degree + closest quality and flashes the step — never refuse
+a take mid-flow. Plan-time decisions: does played spread/order write the
+step's STRUM; do held chords across steps record ties (likely yes — hold
+= tie, matching the slide/legato ring idiom).
+
+### 25. [ ] The desk under MOTION — mixer params as automation targets
+Item 6's deferral: fader/EQ/sends enter the ParamDirectory, so MOTION
+rides a filter sweep or a send throw and MIDI-learn lands on strips for
+free (Learnable). Strip addresses stay slot-scoped; the rest-value hold
+already solves "automation never dirties"; writes land on the engine's
+existing ramps (`setTargetAtTime`; the fader law maps throw→gain exactly
+as a drag does); sends keep the DAG rule — a refused edge leaves the
+directory write as inert as the ghosted knob. Registration follows
+addChannel/removeChannel, not plugin mount (channels are born and die
+with routing, aux strips included). Bus strips (CLICK/MASTER) come last
+or stay out.

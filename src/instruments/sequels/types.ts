@@ -153,6 +153,10 @@ export interface SerializedPattern {
  * are listed — which keeps 40 patterns small and readable enough to
  * author presets by hand.
  */
+/** Live-record mode: overdub layers onto the pattern; replace erases each
+ * step the playhead passes while recording. */
+export type RecordMode = "overdub" | "replace";
+
 export interface SequencerState {
   version: number;
   config: SequencerConfig;
@@ -162,4 +166,6 @@ export interface SequencerState {
   /** Generator settings — optional so older saves and presets still load. */
   scale?: number;
   contour?: number;
+  /** Optional like the generator settings; absent = overdub. */
+  recordMode?: RecordMode;
 }

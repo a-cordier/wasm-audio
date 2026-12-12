@@ -25,6 +25,10 @@ export interface TransportKeyHandlers {
   toggleRecord(): void;
   clearPattern(): void;
   moveCursor(delta: number): void;
+  /** Step-write: repeat the previous note with slide on, advance. */
+  tieStep(): void;
+  /** Step-write: clear the cursor step, advance. */
+  restStep(): void;
   copyPattern(): void;
   pastePattern(): void;
 }
@@ -44,7 +48,12 @@ export interface TransportKeyHandlers {
  *   Enter          arm / disarm record
  *   Backspace      clear the current pattern
  *   Left / Right   move the edit cursor
+ *   , (Comma)      tie — repeat the previous note, slid (step-write)
+ *   . (Period)     rest — clear the step and advance (step-write)
  *   Ctrl/Cmd+C,V   copy / paste pattern
+ *
+ * Comma/Period are physical codes like the digits — on AZERTY they are the
+ * two keys right of N's row, whatever they print.
  */
 export class TransportKeys {
   private handlers: TransportKeyHandlers | null = null;
@@ -119,6 +128,14 @@ export class TransportKeys {
       case "ArrowRight":
         e.preventDefault();
         handlers.moveCursor(1);
+        break;
+      case "Comma":
+        e.preventDefault();
+        handlers.tieStep();
+        break;
+      case "Period":
+        e.preventDefault();
+        handlers.restStep();
         break;
     }
   };

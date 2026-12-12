@@ -72,6 +72,9 @@ export class SequencerElement extends LitElement {
   private recordFlash = false;
 
   @state()
+  private dub = true;
+
+  @state()
   private currentStep = -1;
 
   @state()
@@ -191,10 +194,14 @@ export class SequencerElement extends LitElement {
     this.syncCursor();
   };
 
+  private onRecordMode = (e: Event) => {
+    this.dub = (e as CustomEvent).detail.mode === "overdub";
+  };
+
   private onRecorded = (e: Event) => {
-    const { index, note, velocity } = (e as CustomEvent).detail;
+    const { index, note, velocity, slide } = (e as CustomEvent).detail;
     const next = [...this.pattern];
-    next[index] = { note, velocity, slide: false, chance: this.pattern[index]?.chance ?? 0 };
+    next[index] = { note, velocity, slide: slide === true, chance: this.pattern[index]?.chance ?? 0 };
     this.pattern = next;
     // Mirror what was captured into the brush so the next manual step matches.
     this.selectedNote = note;
@@ -225,9 +232,11 @@ export class SequencerElement extends LitElement {
     this.sequencer.addEventListener("record-state", this.onRecordState);
     this.sequencer.addEventListener("recorded", this.onRecorded);
     this.sequencer.addEventListener("cursor", this.onCursor);
+    this.sequencer.addEventListener("record-mode", this.onRecordMode);
 
     this.syncConfig();
     this.syncPattern();
+    this.dub = this.sequencer.recordMode === "overdub";
 
     this.keys.attach({
       togglePlayPause: () => this.togglePlayPause(),
@@ -237,6 +246,8 @@ export class SequencerElement extends LitElement {
       toggleRecord: () => this.setRecording(!this.recording),
       clearPattern: () => this.clearPattern(),
       moveCursor: (delta) => this.moveCursor(delta),
+      tieStep: () => this.tieStep(),
+      restStep: () => this.restStep(),
       copyPattern: () => this.copyPattern(),
       pastePattern: () => this.pastePattern(),
     }, () => this.kbArmed);
@@ -255,6 +266,7 @@ export class SequencerElement extends LitElement {
     this.sequencer.removeEventListener("record-state", this.onRecordState);
     this.sequencer.removeEventListener("recorded", this.onRecorded);
     this.sequencer.removeEventListener("cursor", this.onCursor);
+    this.sequencer.removeEventListener("record-mode", this.onRecordMode);
   }
 
   // --- Sync from controller ---
@@ -353,6 +365,18 @@ export class SequencerElement extends LitElement {
     this.sequencer.moveCursor(delta);
   }
 
+  // Tie/rest are step-write gestures: gated exactly like the cursor keys.
+
+  private tieStep() {
+    if (!this.recording || this.sequencer.isPlaying) return;
+    this.sequencer.tieStep();
+  }
+
+  private restStep() {
+    if (!this.recording || this.sequencer.isPlaying) return;
+    this.sequencer.restStep();
+  }
+
   // --- Record ---
 
   private setRecording(on: boolean) {
@@ -372,6 +396,7 @@ export class SequencerElement extends LitElement {
             .transport=${this.transport}
             .recording=${this.recording}
             .recordFlash=${this.recordFlash}
+            .dub=${this.dub}
             .direction=${this.direction}
             .loop=${this.loop}
             .transpose=${this.transpose}
@@ -475,6 +500,9 @@ export class SequencerElement extends LitElement {
         break;
       case ToolbarEvent.RECORD:
         this.setRecording((value as number) === 1);
+        break;
+      case ToolbarEvent.RECORD_MODE:
+        this.sequencer.recordMode = (value as number) === 1 ? "overdub" : "replace";
         break;
       case ToolbarEvent.BPM:
         this.bpm = value as number;

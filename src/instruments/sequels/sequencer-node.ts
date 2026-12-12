@@ -18,7 +18,9 @@ import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
 import { SequencerConfigBuffer } from "./config-buffer";
 import { PatternBuffer } from "./pattern-buffer";
 
-export type PositionCallback = (step: number) => void;
+/** `frame` is the step's audible onset (unwrapped AudioContext frame),
+ * present on running-position reports — the record path quantizes on it. */
+export type PositionCallback = (step: number, frame?: number) => void;
 export type StoppedCallback = () => void;
 export type PatternAppliedCallback = (index: number) => void;
 export type MuteAppliedCallback = (muted: boolean) => void;
@@ -58,9 +60,9 @@ export class SequencerNode extends AudioWorkletNode {
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
 
-  private onMessage(msg: { type: string; step?: number; index?: number; muted?: boolean }): void {
+  private onMessage(msg: { type: string; step?: number; frame?: number; index?: number; muted?: boolean }): void {
     if (msg.type === "__position" && this.positionCallback) {
-      this.positionCallback(msg.step ?? -1);
+      this.positionCallback(msg.step ?? -1, msg.frame);
     } else if (msg.type === "__stopped" && this.stoppedCallback) {
       this.stoppedCallback();
     } else if (msg.type === "__pattern_applied" && this.patternAppliedCallback) {

@@ -98,6 +98,18 @@ done. The list here is the contract it satisfies:
   CLAUDE.md. Set `preferredTarget: "<plugin id>"` in the registration when
   the device is built for one instrument (RUDIMENT → `drumlin`): the shell
   wires a fresh mount's OUT to that slot, else the first instrument.
+- **Capture (step record)** — sequels is the reference (`recorder.ts` +
+  `receive()`): the bus feeds `receive()` through the slot's IN filters;
+  `PatternRecorder` step-writes at the edit cursor when stopped (legato =
+  303 slide run; Comma/Period tie/rest keys) and quantizes to the nearest
+  step when playing. Quantize is **frame-honest, never a timer**: the
+  worklet's `__position` carries the step's audible onset frame, mapped to
+  the performance clock via `getOutputTimestamp` — round against that, not
+  message arrival. Copy the reused `MidiEvent`'s fields before any await.
+  Guard self-recording with the `_emitting` drain flag. Overdub/replace is
+  a persisted optional state field (`recordMode`); the replace sweep rides
+  the `position` event with a just-written guard. **Feel is applied, never
+  recorded** — CHANCE/HUMAN stay untouched by capture.
 - **State persistence** — by default the shell snapshots `getState()` into
   the session and replays `loadState()`; that's all a device needs. A device
   that self-persists under its own slot-scoped key implements `SlotAware`
