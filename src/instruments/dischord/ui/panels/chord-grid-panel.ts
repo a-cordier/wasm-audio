@@ -49,6 +49,15 @@ export class ChordGridPanel extends SynthPanel {
   @property({ type: Number })
   currentStep = -1;
 
+  /** Step-record edit cursor (-1 = hidden: not armed, or playing). */
+  @property({ type: Number })
+  editCursor = -1;
+
+  /** Step flashing after an approximated take (-1 = none): the chord fell
+   * outside the scale/vocabulary and landed on the nearest fit. */
+  @property({ type: Number })
+  missStep = -1;
+
   @property({ type: Array })
   pattern: ChordStepData[] = [];
 
@@ -143,6 +152,8 @@ export class ChordGridPanel extends SynthPanel {
           "chance-25": chance > 0 && chance <= 25,
           playhead: isPlayhead,
           beat: isBeat,
+          cursor: index === this.editCursor,
+          miss: index === this.missStep,
         })}
         @click=${() => this.onStepClick(index)}
         title=${active
@@ -334,6 +345,19 @@ export class ChordGridPanel extends SynthPanel {
 
       .step.playhead:not(.active) {
         background: color-mix(in srgb, var(--dischord-accent) 30%, transparent);
+      }
+
+      /* Step-record cursor: where the next captured chord lands. */
+      .step.cursor {
+        outline: 1px dashed var(--dischord-accent);
+        outline-offset: 2px;
+      }
+
+      /* An approximated take (outside the scale/vocabulary) flashes its
+         landing step — no red in the theme tokens, capture brings its own. */
+      .step.miss {
+        border-color: var(--dischord-miss-color, #d64545);
+        box-shadow: 0 0 6px 2px var(--dischord-miss-color, #d64545);
       }
 
       .step-degree {

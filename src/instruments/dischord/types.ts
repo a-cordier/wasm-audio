@@ -210,6 +210,9 @@ export const DEFAULT_CONFIG: DischordConfig = {
 
 export const STATE_VERSION = 1;
 
+/** Live-record mode: overdub layers takes, replace erases as the head passes. */
+export type RecordMode = "overdub" | "replace";
+
 export interface SerializedChordStep {
   index: number;
   degree: number;
@@ -242,4 +245,6 @@ export interface DischordState {
   patterns: SerializedChordPattern[];
   activePattern: number;
   bank: number;
+  /** Optional so pre-capture saves load unchanged (missing = overdub). */
+  recordMode?: RecordMode;
 }

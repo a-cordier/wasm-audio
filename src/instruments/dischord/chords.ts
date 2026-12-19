@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Quality } from "./types";
+import { MAX_OCT_OFFSET, Quality } from "./types";
 
 /**
  * Main-thread music tables (the UI and preset side). The processor mirrors
@@ -126,6 +126,135 @@ export function buildChord(
   while (chord[chord.length - 1] > CHORD_NOTE_MAX) for (let k = 0; k < chord.length; k++) chord[k] -= 12;
   while (chord[0] < CHORD_NOTE_MIN) for (let k = 0; k < chord.length; k++) chord[k] += 12;
   return chord;
+}
+
+// --- Chord recognition (capture) — the inverse of buildChord ---
+
+export interface RecognizedChord {
+  /** Scale degree 1-7. */
+  degree: number;
+  /** Octave offset in octaves, -2..+2. */
+  octave: number;
+  quality: Quality;
+  /** True when the bass sits on a scale tone AND the interval set is in the
+   * vocabulary — false marks an approximated take (nearest degree + closest
+   * quality), which the UI flashes. */
+  exact: boolean;
+}
+
+/** QUALITY_INTERVALS folded to bass-relative pitch-class sets, so open and
+ * close voicings of one chord recognize the same (built once, lazily). */
+let qualityPcs: number[][] | null = null;
+
+function shapePcs(q: number): number[] {
+  if (qualityPcs === null) {
+    qualityPcs = QUALITY_INTERVALS.map((shape) => (shape ? foldPcs(shape) : []));
+  }
+  return qualityPcs[q];
+}
+
+function foldPcs(intervals: readonly number[]): number[] {
+  return [...new Set(intervals.map((i) => ((i % 12) + 12) % 12))].sort((a, b) => a - b);
+}
+
+/** The VOICES-deep diatonic stack on a degree, as root-relative pitch classes. */
+function diatonicPcs(di: number, iv: readonly number[], voices: number): number[] {
+  const pcs: number[] = [];
+  for (let k = 0; k < voices; k++) {
+    const idx = di + 2 * k;
+    pcs.push(12 * Math.floor(idx / 7) + iv[idx % 7] - iv[di]);
+  }
+  return foldPcs(pcs);
+}
+
+function setsEqual(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Symmetric-difference size — the "how far outside" score (both sorted). */
+function setDistance(a: readonly number[], b: readonly number[]): number {
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; }
+    else { d++; a[i] < b[j] ? i++ : j++; }
+  }
+  return d + (a.length - i) + (b.length - j);
+}
+
+/**
+ * Recognizes played notes as a degree+quality step — recognition, not
+ * recording. The bass note picks the degree (exact on a scale tone, else the
+ * chromatically nearest degree) and its register picks the octave offset; the
+ * bass-relative pitch-class set picks the quality. DIATONIC wins when the set
+ * is the current VOICES-deep stack (the step keeps following SCALE/KEY
+ * edits), a lone note IS its degree (bass-line capture harmonizes in key),
+ * and a set outside the vocabulary lands on the closest shape by pitch-class
+ * symmetric difference — a take is never refused, only flagged inexact.
+ */
+export function recognizeChord(
+  notes: readonly number[],
+  key: number,
+  scaleIndex: number,
+  voices: number
+): RecognizedChord | null {
+  if (notes.length === 0) return null;
+  const iv = SCALE_INTERVALS[scaleIndex] ?? SCALE_INTERVALS[0];
+  const bass = Math.min(...notes);
+  const bassRel = ((((bass % 12) - key) % 12) + 12) % 12;
+
+  let di = -1;
+  let degreeExact = false;
+  for (let k = 0; k < 7; k++) {
+    if (iv[k] === bassRel) {
+      di = k;
+      degreeExact = true;
+      break;
+    }
+  }
+  if (di < 0) {
+    let best = 12;
+    for (let k = 0; k < 7; k++) {
+      const d = Math.abs(iv[k] - bassRel);
+      const dist = Math.min(d, 12 - d);
+      if (dist < best) {
+        best = dist;
+        di = k;
+      }
+    }
+  }
+
+  const octave = Math.max(
+    -MAX_OCT_OFFSET,
+    Math.min(MAX_OCT_OFFSET, Math.round((bass - (CHORD_BASE_NOTE + key + iv[di])) / 12))
+  );
+
+  const pcs = foldPcs(notes.map((n) => n - bass));
+  const dia = diatonicPcs(di, iv, voices);
+
+  if (pcs.length === 1 || setsEqual(pcs, dia)) {
+    return { degree: di + 1, octave, quality: Quality.DIATONIC, exact: degreeExact };
+  }
+
+  for (let q = 1; q < QUALITY_INTERVALS.length; q++) {
+    if (setsEqual(pcs, shapePcs(q))) {
+      return { degree: di + 1, octave, quality: q as Quality, exact: degreeExact };
+    }
+  }
+
+  // Outside the vocabulary: closest quality (the diatonic stack competes too,
+  // and wins ties — it is the device's default vocabulary).
+  let bestQ: Quality = Quality.DIATONIC;
+  let bestScore = setDistance(pcs, dia);
+  for (let q = 1; q < QUALITY_INTERVALS.length; q++) {
+    const score = setDistance(pcs, shapePcs(q));
+    if (score < bestScore) {
+      bestScore = score;
+      bestQ = q as Quality;
+    }
+  }
+  return { degree: di + 1, octave, quality: bestQ, exact: false };
 }
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];

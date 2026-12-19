@@ -53,8 +53,11 @@ in `__position`, mapped through `getOutputTimestamp` — never against
 message arrival), legato recording the slide bit. Overdub is the default;
 REPLACE (DUB off) erases each step the playhead enters unless just
 recorded. Feel is applied, never recorded: capture leaves CHANCE/HUMAN
-alone. RUDIMENT and DISCHORD still carry no-op `receive()` stubs (items
-23/24 clone this idiom).
+alone. RUDIMENT (item 23) clones it multi-lane (lane-routed hits, grid
+quantize, per-lane REPLACE guard); DISCHORD (item 24) clones it chorded —
+an 80 ms capture group feeds `recognizeChord` (bass picks the degree,
+the bass-relative pc set the quality, nearest + step flash outside the
+vocabulary; hold = tie; played spread never writes STRUM).
 A MIDI source can name a `preferredTarget` plugin id in its registration
 (RUDIMENT → "drumlin", whose receive notes its lanes default to): the
 mount wires its OUT to the first such slot, else the first instrument.

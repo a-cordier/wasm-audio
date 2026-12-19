@@ -145,9 +145,30 @@ export class DischordElement extends LitElement {
   @state()
   private human = DEFAULT_CONFIG.human;
 
+  @state()
+  private recording = false;
+
+  @state()
+  private recordFlash = false;
+
+  /** Live-record mode mirror: true = overdub. */
+  @state()
+  private dub = true;
+
+  /** Step-record edit cursor (-1 = hidden: not armed, or playing). */
+  @state()
+  private editCursor = -1;
+
+  /** Step flashing for an approximated take (-1 = none). */
+  @state()
+  private missStep = -1;
+
   private clipboard: number | null = null;
 
   private readonly keys = new TransportKeys();
+
+  private recordFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  private missFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
   private onPosition = (e: Event) => {
     this.currentStep = (e as CustomEvent).detail.step;
@@ -155,6 +176,8 @@ export class DischordElement extends LitElement {
 
   private onTransport = (e: Event) => {
     this.transport = (e as CustomEvent).detail.state;
+    // Also covers transport changes we did not initiate (a master stop).
+    this.syncCursor();
   };
 
   private onConfigChange = () => {
@@ -165,6 +188,56 @@ export class DischordElement extends LitElement {
     this.syncPattern();
   };
 
+  private onRecordState = (e: Event) => {
+    this.recording = (e as CustomEvent).detail.recording;
+    this.syncCursor();
+  };
+
+  private onCursor = () => {
+    this.syncCursor();
+  };
+
+  private onRecordMode = (e: Event) => {
+    this.dub = (e as CustomEvent).detail.mode === "overdub";
+  };
+
+  private onRecorded = (e: Event) => {
+    const { index, exact } = (e as CustomEvent).detail;
+    // A take may touch two cells (the tied previous step and the landing
+    // one), so re-mirror the whole pattern from the controller.
+    this.syncPattern();
+    this.syncCursor();
+    this.flashRecord();
+    if (exact === false) this.flashMiss(index);
+    else if (this.missStep === index) {
+      // A half-gathered strum can flash inexact; the settled take is exact,
+      // so the lingering flash would misreport — drop it.
+      if (this.missFlashTimer !== null) clearTimeout(this.missFlashTimer);
+      this.missFlashTimer = null;
+      this.missStep = -1;
+    }
+  };
+
+  /** Brief pulse on the REC button — confirms a take actually landed. */
+  private flashRecord() {
+    this.recordFlash = true;
+    if (this.recordFlashTimer !== null) clearTimeout(this.recordFlashTimer);
+    this.recordFlashTimer = setTimeout(() => {
+      this.recordFlash = false;
+      this.recordFlashTimer = null;
+    }, 120);
+  }
+
+  /** Flashes the landing step of an approximated (nearest-fit) take. */
+  private flashMiss(index: number) {
+    this.missStep = index;
+    if (this.missFlashTimer !== null) clearTimeout(this.missFlashTimer);
+    this.missFlashTimer = setTimeout(() => {
+      this.missStep = -1;
+      this.missFlashTimer = null;
+    }, 250);
+  }
+
   connectedCallback() {
     super.connectedCallback();
     if (!this.plugin) return;
@@ -173,9 +246,14 @@ export class DischordElement extends LitElement {
     this.sequencer.addEventListener("transport", this.onTransport);
     this.sequencer.addEventListener("config-change", this.onConfigChange);
     this.sequencer.addEventListener("pattern-change", this.onPatternChange);
+    this.sequencer.addEventListener("record-state", this.onRecordState);
+    this.sequencer.addEventListener("recorded", this.onRecorded);
+    this.sequencer.addEventListener("cursor", this.onCursor);
+    this.sequencer.addEventListener("record-mode", this.onRecordMode);
 
     this.syncConfig();
     this.syncPattern();
+    this.dub = this.sequencer.recordMode === "overdub";
 
     this.keys.attach({
       togglePlayPause: () => this.togglePlayPause(),
@@ -185,18 +263,28 @@ export class DischordElement extends LitElement {
       clearPattern: () => this.clearPattern(),
       copyPattern: () => this.copyPattern(),
       pastePattern: () => this.pastePattern(),
+      toggleRecord: () => this.setRecording(!this.recording),
+      moveCursor: (delta) => this.moveCursor(delta),
+      tieStep: () => this.tieStep(),
+      restStep: () => this.restStep(),
     }, () => this.kbArmed);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this.keys.detach();
+    if (this.recordFlashTimer !== null) clearTimeout(this.recordFlashTimer);
+    if (this.missFlashTimer !== null) clearTimeout(this.missFlashTimer);
 
     if (!this.plugin) return;
     this.sequencer.removeEventListener("position", this.onPosition);
     this.sequencer.removeEventListener("transport", this.onTransport);
     this.sequencer.removeEventListener("config-change", this.onConfigChange);
     this.sequencer.removeEventListener("pattern-change", this.onPatternChange);
+    this.sequencer.removeEventListener("record-state", this.onRecordState);
+    this.sequencer.removeEventListener("recorded", this.onRecorded);
+    this.sequencer.removeEventListener("cursor", this.onCursor);
+    this.sequencer.removeEventListener("record-mode", this.onRecordMode);
   }
 
   // --- Sync from controller ---
@@ -228,6 +316,12 @@ export class DischordElement extends LitElement {
     this.steps = this.sequencer.getPatternSteps();
     this.pattern = this.sequencer.readPattern();
     this.refreshFilled();
+    this.recording = this.sequencer.recording;
+    this.syncCursor();
+  }
+
+  private syncCursor() {
+    this.editCursor = this.recording && !this.sequencer.isPlaying ? this.sequencer.editCursor : -1;
   }
 
   private refreshFilled() {
@@ -284,6 +378,31 @@ export class DischordElement extends LitElement {
     this.syncPattern();
   }
 
+  // --- Record ---
+
+  private setRecording(on: boolean) {
+    // device-slot owns the subscription, filtered by the slot's IN channel
+    // and DEVICE selectors — arming is just a flag on the controller.
+    this.sequencer.recording = on;
+  }
+
+  private moveCursor(delta: number) {
+    if (!this.recording || this.sequencer.isPlaying) return;
+    this.sequencer.moveCursor(delta);
+  }
+
+  // Tie/rest are step-write gestures: gated exactly like the cursor keys.
+
+  private tieStep() {
+    if (!this.recording || this.sequencer.isPlaying) return;
+    this.sequencer.tieStep();
+  }
+
+  private restStep() {
+    if (!this.recording || this.sequencer.isPlaying) return;
+    this.sequencer.restStep();
+  }
+
   render() {
     return html`
       <div class="dischord-layout">
@@ -293,6 +412,9 @@ export class DischordElement extends LitElement {
             .synced=${this.transportSynced}
             .subdivision=${this.subdivision}
             .transport=${this.transport}
+            .recording=${this.recording}
+            .recordFlash=${this.recordFlash}
+            .dub=${this.dub}
             .direction=${this.direction}
             .loop=${this.loop}
             .metronome=${this.metronome}
@@ -366,6 +488,8 @@ export class DischordElement extends LitElement {
             <chord-grid-panel
               .steps=${this.steps}
               .currentStep=${this.currentStep}
+              .editCursor=${this.editCursor}
+              .missStep=${this.missStep}
               .pattern=${this.pattern}
               .brush=${this.brush}
               .tieMode=${this.tieMode}
@@ -394,6 +518,12 @@ export class DischordElement extends LitElement {
         break;
       case ToolbarEvent.STOP:
         this.stop();
+        break;
+      case ToolbarEvent.RECORD:
+        this.setRecording((value as number) === 1);
+        break;
+      case ToolbarEvent.RECORD_MODE:
+        this.sequencer.recordMode = (value as number) === 1 ? "overdub" : "replace";
         break;
       case ToolbarEvent.BPM:
         this.bpm = value as number;

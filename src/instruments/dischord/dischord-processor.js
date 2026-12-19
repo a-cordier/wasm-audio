@@ -505,7 +505,10 @@ class DischordProcessor extends AudioWorkletProcessor {
           this._currentStep = logicalStep;
           if (logicalStep !== this._lastReportedStep) {
             this._lastReportedStep = logicalStep;
-            this.port.postMessage({ type: "__position", step: logicalStep });
+            // The audible onset frame rides along (unwrapped) — the recorder
+            // quantizes against it via getOutputTimestamp, never against
+            // port-message arrival. A swung step reports at its swung onset.
+            this.port.postMessage({ type: "__position", step: logicalStep, frame: currentFrame + frame });
           }
         }
       }

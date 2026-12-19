@@ -15,6 +15,7 @@
  */
 
 import { Channel, INTERNAL_SOURCE, MidiEvent, Status } from "../../midi/types";
+import { isNoteOff, isNoteOn } from "../../midi/codec/decode";
 import { MidiBus } from "../../midi/bus/bus";
 import { MIDI_EVENT_SIZE } from "../../midi/transport/ring-buffer";
 import { DischordNode } from "./dischord-node";
@@ -33,12 +34,15 @@ import {
   MAX_STRUM_MS,
   PATTERN_COUNT,
   Quality,
+  RecordMode,
   STATE_VERSION,
   Subdivision,
   SwitchMode,
   TransportState,
   Voicing,
 } from "./types";
+import { recognizeChord } from "./chords";
+import { ChordRecorder, RecordClock } from "./recorder";
 import { ChordStepData, EMPTY_STEP } from "./pattern-buffer";
 import {
   HasPresets,
@@ -65,7 +69,7 @@ const AUTOSAVE_DEBOUNCE_MS = 500;
  * and dispatches events into the MidiBus. Same contract surface as sequels
  * (midi-source, TransportChild, PatternAddressable, Learnable — the latter
  * is also what registers it in the ParamDirectory, which is how SONG sees
- * it), with the harmony config on top and no recorder.
+ * it), with the harmony config and the chord-recognition recorder on top.
  */
 export class DischordController extends EventTarget implements MidiSourcePlugin, MidiConsumer, Learnable, HasPresets, TransportChild, PatternAddressable {
   readonly descriptor: PluginDescriptor = {
@@ -85,6 +89,12 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
   private transport: TransportState = TransportState.STOPPED;
   private _currentStep = -1;
   private _lastPositionTime = 0;
+  /** Audible onset frame of the last reported step (-1 = unknown). */
+  private _lastStepFrame = -1;
+  /** Live-record mode: overdub layers, replace erases as the head passes. */
+  private _recordMode: RecordMode = "overdub";
+  private readonly recorder = new ChordRecorder();
+  private _recording = false;
   private _bank = 0;
   private _emitting = false;
 
@@ -125,13 +135,18 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
     // this the controller would keep reporting PLAYING, which lies to the UI.
     this.node.onStopped(() => this.stop());
 
-    this.node.onPosition((step) => {
+    this.node.onPosition((step, frame) => {
       this._currentStep = step;
       this._lastPositionTime = performance.now();
+      this._lastStepFrame = step >= 0 && typeof frame === "number" ? frame : -1;
       // Piggyback a drain: port messages are NOT throttled in hidden tabs,
       // while the 10 ms interval clamps to ~1 s there — without this, a
       // backgrounded tab delivered sequenced chords in one-second batches.
       this.drain();
+      // Hold = tie, then the sweep: the extension's fresh write must set the
+      // just-written guard before REPLACE passes over this step.
+      this.extendHold(step);
+      this.replaceSweep(step);
       this.dispatchEvent(new CustomEvent("position", { detail: { step } }));
     });
 
@@ -154,6 +169,7 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
     if (stored) {
       const { bank } = applyState(stored, this.node.config, this.node.pattern);
       this._bank = bank;
+      if (stored.recordMode === "replace") this._recordMode = "replace";
     }
   }
 
@@ -186,15 +202,21 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
         patterns: [],
         activePattern: 0,
         bank: this._bank,
+        recordMode: this._recordMode,
       };
     }
-    return serializeState(this.node.config, this.node.pattern, this.selectedPattern, this._bank);
+    return {
+      ...serializeState(this.node.config, this.node.pattern, this.selectedPattern, this._bank),
+      recordMode: this._recordMode,
+    };
   }
 
   loadState(state: unknown): void {
     if (!this.node) return;
     const { bank } = applyState(state, this.node.config, this.node.pattern);
     this._bank = bank;
+    // Through the setter: a preset switch must move the DUB button too.
+    this.recordMode = (state as Partial<DischordState> | null)?.recordMode === "replace" ? "replace" : "overdub";
     this.scheduleAutosave();
     this.dispatchEvent(new CustomEvent("config-change"));
     this.dispatchEvent(new CustomEvent("pattern-change"));
@@ -220,6 +242,11 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
   /** performance.now() at which the worklet last reported a step. */
   get lastPositionTime(): number {
     return this._lastPositionTime;
+  }
+
+  get stepDurationMs(): number {
+    const config = this.node?.config.getConfig() ?? DEFAULT_CONFIG;
+    return 60000 / (config.bpm * config.subdivision);
   }
 
   get isPlaying(): boolean {
@@ -433,6 +460,10 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
     const clamped = Math.max(0, Math.min(PATTERN_COUNT - 1, Math.round(index)));
     if (clamped === this.selectedPattern) return;
     this.node.config.setActivePattern(clamped);
+    // A switch drops the take in flight and rehomes the edit cursor — SONG's
+    // frame-targeted switches land here too (onPatternApplied).
+    this.recorder.reset();
+    this.recorder.setCursor(0, this.getPatternSteps(clamped));
     this.scheduleAutosave();
     this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: clamped } }));
   }
@@ -556,16 +587,189 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
     this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index } }));
   }
 
-  // --- MidiConsumer ---
+  // --- MidiConsumer: recording ---
+
+  get recording(): boolean {
+    return this._recording;
+  }
+
+  set recording(on: boolean) {
+    if (on === this._recording) return;
+    this._recording = on;
+    this.recorder.reset();
+    if (on) this.recorder.setCursor(0, this.getPatternSteps());
+    this.dispatchEvent(new CustomEvent("record-state", { detail: { recording: on } }));
+  }
+
+  /** Step-record write position. */
+  get editCursor(): number {
+    return this.recorder.cursor;
+  }
+
+  moveCursor(delta: number): void {
+    this.recorder.moveCursor(delta, this.getPatternSteps());
+    this.dispatchEvent(new CustomEvent("cursor", { detail: { cursor: this.recorder.cursor } }));
+  }
 
   /**
-   * MIDI in is deliberately inert for now: the method's presence is what
-   * makes the shell render the KB-arm button (isMidiConsumer duck-type),
-   * which gates the transport keys. Chord capture from played notes is a
-   * future project — recognition, not recording.
+   * MIDI in. device-slot feeds this through the slot's IN channel and DEVICE
+   * filters, so what gets recorded is whatever the header says it listens to.
+   * Recognition, not recording: played notes land as degree+quality steps.
    */
-  receive(_event: MidiEvent): void {
-    // no-op
+  receive(event: MidiEvent): void {
+    // The bus dispatches synchronously, so this is true for exactly the events
+    // we are pushing out ourselves — an armed pattern must not record itself.
+    if (this._emitting || !this._recording) return;
+
+    // KeyboardController and MidiInputPort both reuse one MidiEvent object;
+    // copy the fields before anything can overwrite them.
+    const note = event.data1;
+    const velocity = event.data2;
+    const timestamp = event.timestamp;
+
+    if (isNoteOn(event)) {
+      const landed = this.recorder.noteOn(
+        note,
+        velocity,
+        timestamp,
+        this.recordClock(),
+        (i, notes, vel) => this.writeChord(i, notes, vel),
+        (i, tie) => this.setTie(i, tie)
+      );
+      if (!landed) return;
+      this.dispatchEvent(
+        new CustomEvent("recorded", {
+          detail: { index: landed.step, exact: landed.exact, cursor: this.recorder.cursor },
+        })
+      );
+    } else if (isNoteOff(event)) {
+      this.recorder.noteOff(note, this.recordClock());
+      this.dispatchEvent(new CustomEvent("cursor", { detail: { cursor: this.recorder.cursor } }));
+    }
+  }
+
+  /**
+   * Recognizes the gathered notes against the CURRENT key/scale/voices and
+   * writes the step. The step's CHANCE survives a re-take (feel is applied,
+   * never recorded — only erasure sheds it); the tie is the recorder's to
+   * set. Returns false when the take was approximated (out-of-scale bass or
+   * an interval set outside the vocabulary) — the UI flashes those.
+   */
+  private writeChord(index: number, notes: readonly number[], velocity: number): boolean {
+    if (!this.node) return true;
+    const config = this.node.config.getConfig();
+    const chord = recognizeChord(notes, config.key, config.scale, config.voices);
+    if (!chord) return true;
+    const chance = this.getStep(index).chance;
+    this.setStep(index, chord.degree, chord.octave, velocity, false, chord.quality, chance);
+    return chord.exact;
+  }
+
+  private recordClock(): RecordClock {
+    return {
+      playing: this.isPlaying,
+      currentStep: this._currentStep,
+      stepOnsetMs: this.stepOnsetMs(),
+      stepMs: this.stepDurationMs,
+      length: this.getPatternSteps(),
+    };
+  }
+
+  /**
+   * The reported step's audible onset on the performance clock. The worklet
+   * posts the onset FRAME; getOutputTimestamp maps the audio timeline onto
+   * performance.now(), so quantization rounds against the clock the step is
+   * actually heard on — falling back to message arrival when either side is
+   * missing (old message, API absent).
+   */
+  private stepOnsetMs(): number {
+    if (this._lastStepFrame < 0) return this._lastPositionTime;
+    const ts = this.audioContext.getOutputTimestamp?.();
+    if (!ts || ts.performanceTime === undefined || ts.contextTime === undefined) {
+      return this._lastPositionTime;
+    }
+    return ts.performanceTime + (this._lastStepFrame / this.audioContext.sampleRate - ts.contextTime) * 1000;
+  }
+
+  /** Live-record mode. REPLACE is destructive while recording and playing;
+   * the mode itself is a setting and persists with the device state. */
+  get recordMode(): RecordMode {
+    return this._recordMode;
+  }
+
+  set recordMode(mode: RecordMode) {
+    if (mode === this._recordMode) return;
+    this._recordMode = mode;
+    this.scheduleAutosave();
+    this.dispatchEvent(new CustomEvent("record-mode", { detail: { mode } }));
+  }
+
+  /**
+   * Hold = tie: a chord still held when the playhead enters the next step
+   * ties the step it wrote and lands again on the entered one — the sustain
+   * recorded exactly as the engine plays it back.
+   */
+  private extendHold(step: number): void {
+    if (!this._recording || step < 0 || !this.isPlaying) return;
+    const landed = this.recorder.extendHold(
+      step,
+      this.recordClock(),
+      (i, notes, vel) => this.writeChord(i, notes, vel),
+      (i, tie) => this.setTie(i, tie)
+    );
+    if (!landed) return;
+    this.dispatchEvent(
+      new CustomEvent("recorded", {
+        detail: { index: landed.step, exact: landed.exact, cursor: this.recorder.cursor },
+      })
+    );
+  }
+
+  /**
+   * REPLACE pass: the playhead erases each step it enters — unless the
+   * recorder just put a (quantized-ahead or held-over) chord there. A
+   * late-played chord for the same step writes AFTER this sweep and survives
+   * on its own.
+   */
+  private replaceSweep(step: number): void {
+    if (this._recordMode !== "replace" || !this._recording || step < 0 || !this.isPlaying) return;
+    if (this.recorder.consumeWrite(step)) return;
+    if (this.getStep(step).degree <= 0) return;
+    this.clearStep(step);
+    this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: this.selectedPattern } }));
+  }
+
+  /**
+   * Step-write TIE: holds the previous step's chord open through the cursor —
+   * the previous step gets the TIE bit and its chord repeats on the cursor
+   * step (a tied repeat is zero events at playback: pure sustain), then the
+   * cursor advances. An empty previous step is a silent no-op — same
+   * tolerance as the cursor keys.
+   */
+  tieStep(): void {
+    const length = this.getPatternSteps();
+    const cursor = this.recorder.cursor;
+    const prevIndex = (((cursor - 1) % length) + length) % length;
+    const prev = this.getStep(prevIndex);
+    if (prev.degree <= 0) return;
+    this.setTie(prevIndex, true);
+    const chance = this.getStep(cursor).chance;
+    this.setStep(cursor, prev.degree, prev.octave, prev.velocity, false, prev.quality, chance);
+    this.recorder.moveCursor(1, length);
+    this.dispatchEvent(
+      new CustomEvent("recorded", {
+        detail: { index: cursor, exact: true, cursor: this.recorder.cursor },
+      })
+    );
+  }
+
+  /** Step-write REST: clears the cursor step and advances. */
+  restStep(): void {
+    const cursor = this.recorder.cursor;
+    this.clearStep(cursor);
+    this.recorder.moveCursor(1, this.getPatternSteps());
+    this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: this.selectedPattern } }));
+    this.dispatchEvent(new CustomEvent("cursor", { detail: { cursor: this.recorder.cursor } }));
   }
 
   // --- Learnable ---

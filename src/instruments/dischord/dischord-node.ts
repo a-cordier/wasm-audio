@@ -18,7 +18,7 @@ import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
 import { DischordConfigBuffer } from "./config-buffer";
 import { ChordPatternBuffer } from "./pattern-buffer";
 
-export type PositionCallback = (step: number) => void;
+export type PositionCallback = (step: number, frame?: number) => void;
 export type StoppedCallback = () => void;
 export type PatternAppliedCallback = (index: number) => void;
 export type MuteAppliedCallback = (muted: boolean) => void;
@@ -60,9 +60,9 @@ export class DischordNode extends AudioWorkletNode {
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
 
-  private onMessage(msg: { type: string; step?: number; index?: number; muted?: boolean }): void {
+  private onMessage(msg: { type: string; step?: number; frame?: number; index?: number; muted?: boolean }): void {
     if (msg.type === "__position" && this.positionCallback) {
-      this.positionCallback(msg.step ?? -1);
+      this.positionCallback(msg.step ?? -1, msg.frame);
     } else if (msg.type === "__stopped" && this.stoppedCallback) {
       this.stoppedCallback();
     } else if (msg.type === "__pattern_applied" && this.patternAppliedCallback) {
@@ -94,8 +94,8 @@ export class DischordNode extends AudioWorkletNode {
   /**
    * `startAtFrame` > 0 parks the clock until that AudioContext frame
    * (mod 2^24) — how synced sequencers hit a sample-aligned common downbeat.
-   * No count-in: dischord has no recorder, which is the only thing a
-   * pre-roll ever served.
+   * No count-in (deliberate): capture quantizes against the running clock or
+   * step-writes stopped, so a pre-roll would only delay the downbeat.
    */
   start(startAtFrame = 0): void {
     this.port.postMessage({ type: "__start", startAtFrame });

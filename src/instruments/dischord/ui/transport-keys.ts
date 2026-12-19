@@ -25,18 +25,30 @@ export interface TransportKeyHandlers {
   clearPattern(): void;
   copyPattern(): void;
   pastePattern(): void;
+  toggleRecord(): void;
+  /** Step-record cursor, ±1 (stopped record mode only — the handler gates). */
+  moveCursor(delta: number): void;
+  /** Tie: hold the previous chord through the cursor step (step-write). */
+  tieStep(): void;
+  /** Rest: clear the cursor step and advance (step-write). */
+  restStep(): void;
 }
 
 /**
- * Document-level shortcuts for the chord sequencer — sequels' map minus the
- * recorder keys (no record arm, no edit cursor).
+ * Document-level shortcuts for the chord sequencer — sequels' map, chorded
+ * (the tie key extends the previous chord instead of sliding a note).
  *
  * Deliberately claims no letter keys: the whole letter block belongs to
  * KeyboardController's note map. Matching is on `event.code`, so the digit
  * row works on AZERTY (where `event.key` for an unshifted "1" is "&").
+ * Comma/Period are physical codes like the digits.
  *
  *   Space          play / pause
  *   Shift+Space    stop
+ *   Enter          arm / disarm record
+ *   ← / →          move the edit cursor (step-record)
+ *   , (Comma)      tie — hold the previous chord through the step (step-write)
+ *   . (Period)     rest — clear the step and advance (step-write)
  *   0-9            select pattern within the bank
  *   Shift+0-3      select bank
  *   Backspace      clear the current pattern
@@ -102,6 +114,27 @@ export class TransportKeys {
       case "Backspace":
         e.preventDefault();
         handlers.clearPattern();
+        break;
+      case "Enter":
+      case "NumpadEnter":
+        e.preventDefault();
+        handlers.toggleRecord();
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        handlers.moveCursor(-1);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        handlers.moveCursor(1);
+        break;
+      case "Comma":
+        e.preventDefault();
+        handlers.tieStep();
+        break;
+      case "Period":
+        e.preventDefault();
+        handlers.restStep();
         break;
     }
   };
