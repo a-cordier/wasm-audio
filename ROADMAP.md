@@ -655,25 +655,68 @@ switches (the existing recorder reset on `selectPattern`). Feel stays
 applied, never recorded: CHANCE/HUMAN untouched. The idiom is documented
 in the `add-synth` skill + CLAUDE.md; items 23/24 clone it.
 
-### 23. [ ] RUDIMENT step record — drums from fingers
-The multi-lane form: incoming notes route through the existing lane note
-assignments, velocity byte per hit, realtime quantize shares item 22's
-frame→grid mapping, per-lane polymeter honored (`grid mod laneLen`). A
-note no lane owns must not vanish silently — flash something (plan-time:
-nearest lane's header, or a dedicated unmapped LED). Stretch, not scope:
-fast double-hits inside one step inferring RATCHET. CHANCE/HUMAN stay
-untouched — feel is applied, never recorded.
+### 23. [x] RUDIMENT step record — drums from fingers — done 2026-12-19
+Play-tested and approved. Item 22's multi-lane clone
+(`recorder.ts`: DrumRecorder). Incoming
+notes route through the lane note assignments (first owning lane; velocity
+byte per hit; RUDIMENT's register gained drumlin's `keyboardOctaveShift:
+-12`, so KB-armed fingers land on the kit). The grid is polyphonic, so the
+slide/next-step legato went: hits struck while other pads are HELD land on
+the SAME cursor column, the cursor advancing once the whole hand lifts.
+Realtime quantize shares item 22's frame→grid mapping — rudiment's
+`__position` now carries the audible onset frame — rounding to the nearest
+GRID step, each lane modding by its OWN length (polymeter honored, stopped
+cursor included: `cursor mod laneLen`). A note no lane owns doesn't vanish
+silently: it holds the cursor and flashes the nearest lane's header
+(`record-miss`). REC/DUB mirror sequels' toolbar (Enter arms, arrows move
+the cursor; `recordMode` persisted as an optional state field, old saves
+load unchanged); REPLACE sweeps per lane per grid tick with a per-lane
+just-written guard. CHANCE/RATCHET/HUMAN stay untouched — feel is applied,
+never recorded (recording over a hit keeps its feel; only erasure sheds
+it). Stretch item deferred: fast double-hits inferring RATCHET. Live-verified
+(stopped column writes, both quantize roundings, ahead-write surviving the
+replace sweep, overdub keeping hits, KB end-to-end, legacy-state load).
 
-### 24. [ ] DISCHORD chord capture — recognition, not recording
-Played notes → degree+quality steps, the project item 10's disposition
-named. A capture window groups near-simultaneous ons into one chord
-(strum tolerance ~80 ms — plan-time); recognition runs against the
-current SCALE/root: bass note picks the degree, the interval set picks
-the quality from DISCHORD's own vocabulary; a chord outside it lands on
-the nearest degree + closest quality and flashes the step — never refuse
-a take mid-flow. Plan-time decisions: does played spread/order write the
-step's STRUM; do held chords across steps record ties (likely yes — hold
-= tie, matching the slide/legato ring idiom).
+### 24. [x] DISCHORD chord capture — recognition, not recording — done 2026-12-19
+Play-tested and approved. Item 22's chord-recognizing
+clone (`recorder.ts`: `ChordRecorder`). A capture group gathers ons
+within 80 ms of the FIRST
+on (`STRUM_TOLERANCE_MS`); each joiner re-recognizes the gathered notes
+and rewrites the SAME step, so recognition converges as the chord
+completes and a rake never smears across steps. Recognition
+(`recognizeChord`, chords.ts — the inverse of buildChord): the bass note
+picks the degree (exact on a scale tone, else chromatically nearest) and
+its register the octave offset; the bass-relative, octave-folded
+pitch-class set picks the quality — DIATONIC preferred when it equals the
+current VOICES-deep stack (the step keeps following SCALE/KEY edits), a
+lone note IS its degree (bass-line capture harmonizes in key), and a set
+outside the vocabulary lands on the closest shape by pc symmetric
+difference, flagged inexact — the step flashes
+(`--dischord-miss-color`), never a refused take. Plan-time decisions:
+played spread/order does NOT write STRUM (device-level feel, applied
+never recorded — the group window absorbs the rake); hold = tie, YES —
+playing, a chord still held when the playhead enters the next step ties
+the written step and lands again on the entered one (the engine's
+common-tone sustain, recorded as it plays back); stopped, a new group
+struck over still-held keys ties the previous step and takes the next
+(the slide run, chorded); no count-in (unchanged — capture quantizes
+live). Quantize shares item 22's frame-honest mapping (dischord's
+`__position` now carries the audible onset frame; a swung step reports
+at its swung onset). Velocity is the mean of the grouped strikes; a
+re-take keeps the step's CHANCE (feel is applied, never recorded — only
+erasure sheds it). REC/DUB mirror sequels' toolbar (Enter arms, arrows
+move the cursor, Comma ties the previous chord through the cursor step,
+Period rests; `recordMode` persisted as an optional state field, old
+saves load unchanged); REPLACE sweeps per step with the just-written
+guard (the tie extension writes before the sweep and survives it). A
+half-gathered strum may flash inexact; an exact settle on the same step
+drops the flash. Live-verified (stopped write + window join converging
+DIA→MAJ7, legato tie + next-step claim, lone-note harmonizing, cluster →
+nearest degree + SUS4 + flash, both quantize roundings frame-honest,
+hold across two boundaries recorded as tie/tie/untied, replace erase +
+ahead-write surviving the sweep + overdub keeping, recordMode
+round-tripping localStorage and a reload, legacy state loading as
+overdub, KB end-to-end through the arm gate, Comma/Period/arrows).
 
 ### 25. [ ] The desk under MOTION — mixer params as automation targets
 Item 6's deferral: fader/EQ/sends enter the ParamDirectory, so MOTION
