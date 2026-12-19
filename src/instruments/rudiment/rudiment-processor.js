@@ -379,7 +379,9 @@ class RudimentProcessor extends AudioWorkletProcessor {
           if (grid !== this._lastReportedGrid) {
             this._lastReportedGrid = grid;
             const steps = this._lengthsView[this._activePattern] || 1;
-            this.port.postMessage({ type: "__position", step: grid % steps, grid });
+            // The step's audible onset frame rides along (unwrapped — this is
+            // a port message, not a ring slot): capture quantizes against it.
+            this.port.postMessage({ type: "__position", step: grid % steps, grid, frame: currentFrame + frame });
           }
         }
       }

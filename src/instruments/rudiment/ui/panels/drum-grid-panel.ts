@@ -75,6 +75,15 @@ export class DrumGridPanel extends LitElement {
   @property({ type: Number })
   grid = -1;
 
+  /** Step-record edit cursor (pattern-grid index, −1 = hidden); each lane
+   * shows it at cursor mod its own length — exactly where a hit would land. */
+  @property({ type: Number })
+  cursor = -1;
+
+  /** Lane whose header flashes for an unmapped note (−1 = none). */
+  @property({ type: Number })
+  missLane = -1;
+
   @property({ type: Number })
   page = 0;
 
@@ -125,6 +134,7 @@ export class DrumGridPanel extends LitElement {
     const length = this.laneLengths[lane] || PAGE_STEPS;
     const muted = this.laneMutes[lane] === true;
     const head = this.grid >= 0 ? this.grid % length : -1;
+    const cursorStep = this.cursor >= 0 ? this.cursor % length : -1;
     const cells = [];
     for (let i = 0; i < PAGE_STEPS; i++) {
       const step = first + i;
@@ -143,6 +153,7 @@ export class DrumGridPanel extends LitElement {
             alt: Math.floor(step / 4) % 2 === 1,
             ghost: step >= length,
             head: step === head,
+            cursor: step === cursorStep,
             soft: velocity > 0 && velocity < VELOCITY_LEVELS[1],
             mid: velocity >= VELOCITY_LEVELS[1] && velocity < VELOCITY_LEVELS[2],
             acc: velocity >= VELOCITY_LEVELS[2],
@@ -172,7 +183,7 @@ export class DrumGridPanel extends LitElement {
               @blur=${() => (this.editingLane = -1)}
             />`
           : html`<button
-              class="lane-name"
+              class=${classMap({ "lane-name": true, miss: lane === this.missLane })}
               title=${`${this.laneNoteNames[lane] ?? ""} — double-click to label`}
               @click=${() => this.emit("lane-select", { lane })}
               @dblclick=${() => this.beginRename(lane)}
@@ -418,6 +429,19 @@ export class DrumGridPanel extends LitElement {
     .cell.head {
       outline: 1px solid var(--lighter);
       outline-offset: -1px;
+    }
+
+    /* Step-record cursor: where the next fingered hit lands on this lane. */
+    .cell.cursor {
+      outline: 1px dashed var(--rudiment-accent);
+      outline-offset: -1px;
+    }
+
+    /* An unmapped note flashes the nearest lane's header — nothing recorded. */
+    .lane-name.miss {
+      background: var(--rudiment-miss-color, #d64545);
+      color: var(--lighter);
+      border-color: var(--rudiment-miss-color, #d64545);
     }
 
     .lane.muted .cell {

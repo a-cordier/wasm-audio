@@ -16,7 +16,9 @@
 
 import { Channel, INTERNAL_SOURCE, MidiEvent, Status } from "../../midi/types";
 import { MidiBus } from "../../midi/bus/bus";
+import { isNoteOff, isNoteOn } from "../../midi/codec/decode";
 import { MIDI_EVENT_SIZE } from "../../midi/transport/ring-buffer";
+import { DrumRecorder, RecordClock } from "./recorder";
 import { RudimentNode } from "./rudiment-node";
 import { RudimentPresets } from "./presets";
 import { applyState, clearStoredState, loadStoredState, saveState, serializeState } from "./storage";
@@ -29,6 +31,7 @@ import {
   LANE_COUNT,
   MAX_STEPS,
   PATTERN_COUNT,
+  RecordMode,
   RudimentState,
   STATE_VERSION,
   Subdivision,
@@ -83,6 +86,13 @@ export class RudimentController
   private transport: TransportState = TransportState.STOPPED;
   private _currentStep = -1;
   private _currentGrid = -1;
+  private _lastPositionTime = 0;
+  /** Audible onset frame of the last reported grid step (-1 = unknown). */
+  private _lastGridFrame = -1;
+  /** Live-record mode: overdub layers, replace erases as the head passes. */
+  private _recordMode: RecordMode = "overdub";
+  private readonly recorder = new DrumRecorder();
+  private _recording = false;
   private _bank = 0;
   private _emitting = false;
 
@@ -113,12 +123,15 @@ export class RudimentController
     // Through the mixer: the click obeys the CLICK bus like any sequencer's.
     this.node.connect(this.output);
 
-    this.node.onPosition((step, grid) => {
+    this.node.onPosition((step, grid, frame) => {
       this._currentStep = step;
       this._currentGrid = grid;
+      this._lastPositionTime = performance.now();
+      this._lastGridFrame = grid >= 0 ? frame : -1;
       // Piggyback a drain: port messages are not throttled in hidden tabs,
       // while the 10 ms interval clamps to ~1 s there.
       this.drain();
+      this.replaceSweep(grid);
       this.dispatchEvent(new CustomEvent("position", { detail: { step, grid } }));
     });
 
@@ -137,6 +150,7 @@ export class RudimentController
     if (stored) {
       const { bank } = applyState(stored, this.node.config, this.node.pattern);
       this._bank = bank;
+      if (stored.recordMode === "replace") this._recordMode = "replace";
     }
   }
 
@@ -174,15 +188,22 @@ export class RudimentController
         patterns: [],
         activePattern: 0,
         bank: this._bank,
+        recordMode: this._recordMode,
       };
     }
-    return serializeState(this.node.config, this.node.pattern, this.selectedPattern, this._bank);
+    return {
+      ...serializeState(this.node.config, this.node.pattern, this.selectedPattern, this._bank),
+      recordMode: this._recordMode,
+    };
   }
 
   loadState(state: unknown): void {
     if (!this.node) return;
     const { bank } = applyState(state, this.node.config, this.node.pattern);
     this._bank = bank;
+    // Through the setter: a preset switch must move the DUB button too.
+    const restored = state as Partial<RudimentState> | null;
+    this.recordMode = restored?.recordMode === "replace" ? "replace" : "overdub";
     this.scheduleAutosave();
     this.dispatchEvent(new CustomEvent("config-change"));
     this.dispatchEvent(new CustomEvent("pattern-change"));
@@ -221,6 +242,12 @@ export class RudimentController
 
   get isEmitting(): boolean {
     return this._emitting;
+  }
+
+  /** Duration of one step in milliseconds, from bpm and subdivision. */
+  get stepDurationMs(): number {
+    const config = this.node?.config.getConfig() ?? DEFAULT_CONFIG;
+    return 60000 / (config.bpm * config.subdivision);
   }
 
   // --- Transport ---
@@ -401,6 +428,10 @@ export class RudimentController
     const clamped = Math.max(0, Math.min(PATTERN_COUNT - 1, Math.round(index)));
     if (clamped === this.selectedPattern) return;
     this.node.config.setActivePattern(clamped);
+    // Capture follows the switch: held keys drop, the cursor rehomes to the
+    // new pattern's cycle (SONG-driven switches land here too).
+    this.recorder.reset();
+    this.recorder.setCursor(0, this.getPatternSteps(clamped));
     this.scheduleAutosave();
     this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: clamped } }));
   }
@@ -546,12 +577,153 @@ export class RudimentController
     this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index } }));
   }
 
-  // --- MidiConsumer ---
+  // --- MidiConsumer: recording ---
 
-  /** Inert: its presence makes the shell render the KB-arm button, which
-   * gates the transport keys. Step recording from input is future work. */
-  receive(_event: MidiEvent): void {
-    // no-op
+  get recording(): boolean {
+    return this._recording;
+  }
+
+  set recording(on: boolean) {
+    if (on === this._recording) return;
+    this._recording = on;
+    this.recorder.reset();
+    if (on) this.recorder.setCursor(0, this.getPatternSteps());
+    this.dispatchEvent(new CustomEvent("record-state", { detail: { recording: on } }));
+  }
+
+  /** Step-record write position (a pattern-grid index; lanes mod it by
+   * their own length). */
+  get editCursor(): number {
+    return this.recorder.cursor;
+  }
+
+  moveCursor(delta: number): void {
+    this.recorder.moveCursor(delta, this.getPatternSteps());
+    this.dispatchEvent(new CustomEvent("cursor", { detail: { cursor: this.recorder.cursor } }));
+  }
+
+  /** Live-record mode. REPLACE is destructive while recording and playing;
+   * the mode itself is a setting and persists with the device state. */
+  get recordMode(): RecordMode {
+    return this._recordMode;
+  }
+
+  set recordMode(mode: RecordMode) {
+    if (mode === this._recordMode) return;
+    this._recordMode = mode;
+    this.scheduleAutosave();
+    this.dispatchEvent(new CustomEvent("record-mode", { detail: { mode } }));
+  }
+
+  /** First lane whose note assignment owns `note`, −1 when none does. */
+  private laneForNote(note: number): number {
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      if (this.getLaneNote(lane) === note) return lane;
+    }
+    return -1;
+  }
+
+  /** The lane whose note sits closest to `note` — the unmapped flash's home. */
+  private nearestLane(note: number): number {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      const dist = Math.abs(this.getLaneNote(lane) - note);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = lane;
+      }
+    }
+    return best;
+  }
+
+  /** A lane's effective cycle in the selected pattern (polymeter honored). */
+  private laneStepCount(lane: number): number {
+    return this.getLaneLength(lane) || this.getPatternSteps();
+  }
+
+  /**
+   * MIDI in. device-slot feeds this through the slot's IN channel and DEVICE
+   * filters, so what gets recorded is whatever the header says it listens to.
+   */
+  receive(event: MidiEvent): void {
+    // The bus dispatches synchronously, so this is true for exactly the events
+    // we are pushing out ourselves — an armed pattern must not record itself.
+    if (this._emitting || !this._recording) return;
+
+    // KeyboardController and MidiInputPort both reuse one MidiEvent object;
+    // copy the fields before anything can overwrite them.
+    const note = event.data1;
+    const velocity = event.data2;
+    const timestamp = event.timestamp;
+
+    if (isNoteOn(event)) {
+      const lane = this.laneForNote(note);
+      if (lane < 0) {
+        // A note no lane owns must not vanish silently: hold it (the cursor
+        // waits for the whole hand) and flash the nearest lane's header.
+        this.recorder.hold(note);
+        this.dispatchEvent(new CustomEvent("record-miss", { detail: { note, lane: this.nearestLane(note) } }));
+        return;
+      }
+      const landed = this.recorder.noteOn(lane, this.laneStepCount(lane), note, velocity, timestamp, this.recordClock(),
+        (l, s, v) => this.setHit(l, s, v)
+      );
+      if (!landed) return;
+      this.dispatchEvent(
+        new CustomEvent("recorded", {
+          detail: { lane: landed.lane, step: landed.step, velocity, cursor: this.recorder.cursor },
+        })
+      );
+    } else if (isNoteOff(event)) {
+      this.recorder.noteOff(note, this.recordClock());
+      this.dispatchEvent(new CustomEvent("cursor", { detail: { cursor: this.recorder.cursor } }));
+    }
+  }
+
+  private recordClock(): RecordClock {
+    return {
+      playing: this.isPlaying,
+      currentGrid: this._currentGrid,
+      stepOnsetMs: this.stepOnsetMs(),
+      stepMs: this.stepDurationMs,
+      length: this.getPatternSteps(),
+    };
+  }
+
+  /**
+   * The reported grid step's audible onset on the performance clock. The
+   * worklet posts the onset FRAME; getOutputTimestamp maps the audio timeline
+   * onto performance.now(), so quantization rounds against the clock the step
+   * is actually heard on — falling back to message arrival when either side
+   * is missing (old message, API absent).
+   */
+  private stepOnsetMs(): number {
+    if (this._lastGridFrame < 0) return this._lastPositionTime;
+    const ts = this.audioContext.getOutputTimestamp?.();
+    if (!ts || ts.performanceTime === undefined || ts.contextTime === undefined) {
+      return this._lastPositionTime;
+    }
+    return ts.performanceTime + (this._lastGridFrame / this.audioContext.sampleRate - ts.contextTime) * 1000;
+  }
+
+  /**
+   * REPLACE pass: every lane's playhead erases the step it enters — unless
+   * the recorder just put a (quantized-ahead) hit there. A late-played hit
+   * for the same step writes AFTER this sweep and survives on its own. Runs
+   * per grid tick, so a short lane is swept once per ITS own cycle.
+   */
+  private replaceSweep(grid: number): void {
+    if (this._recordMode !== "replace" || !this._recording || grid < 0 || !this.isPlaying) return;
+    let changed = false;
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      const step = grid % this.laneStepCount(lane);
+      if (this.recorder.consumeWrite(lane, step)) continue;
+      if (this.getHit(lane, step) <= 0) continue;
+      this.setHit(lane, step, 0);
+      changed = true;
+    }
+    if (changed) this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: this.selectedPattern } }));
   }
 
   // --- Learnable ---

@@ -25,11 +25,14 @@ export interface TransportKeyHandlers {
   clearPattern(): void;
   copyPattern(): void;
   pastePattern(): void;
+  toggleRecord(): void;
+  /** Step-record cursor, ±1 (stopped record mode only — the handler gates). */
+  moveCursor(delta: number): void;
 }
 
 /**
  * Document-level shortcuts for the drum sequencer — sequels' map minus the
- * recorder keys (no record arm, no edit cursor).
+ * tie/rest keys (the drum grid has no slides; arrows already skip steps).
  *
  * Deliberately claims no letter keys: the whole letter block belongs to
  * KeyboardController's note map. Matching is on `event.code`, so the digit
@@ -37,6 +40,8 @@ export interface TransportKeyHandlers {
  *
  *   Space          play / pause
  *   Shift+Space    stop
+ *   Enter          arm / disarm record
+ *   ← / →          move the edit cursor (step-record)
  *   0-9            select pattern within the bank
  *   Shift+0-3      select bank
  *   Backspace      clear the current pattern
@@ -102,6 +107,19 @@ export class TransportKeys {
       case "Backspace":
         e.preventDefault();
         handlers.clearPattern();
+        break;
+      case "Enter":
+      case "NumpadEnter":
+        e.preventDefault();
+        handlers.toggleRecord();
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        handlers.moveCursor(-1);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        handlers.moveCursor(1);
         break;
     }
   };

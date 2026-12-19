@@ -31,4 +31,7 @@ pluginRegistry.register({
   workletModules: ["rudiment-processor.js"],
   // Lane notes default to DRUMLIN's receive notes: wire to one if mounted.
   preferredTarget: "drumlin",
+  // Same shift as drumlin, so KB-armed capture fingers the same kit map
+  // (W lands on the kick at 36, not an unmapped C3).
+  keyboardOctaveShift: -12,
 });

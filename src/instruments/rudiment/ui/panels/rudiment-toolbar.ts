@@ -23,6 +23,8 @@ import { SUBDIVISIONS, SUBDIVISION_NAMES, TransportState } from "../../types";
 export const enum ToolbarEvent {
   PLAY_PAUSE = "play-pause",
   STOP = "stop",
+  RECORD = "record",
+  RECORD_MODE = "record-mode",
   BPM = "bpm",
   SUBDIVISION = "subdivision",
   METRONOME = "metronome",
@@ -46,6 +48,17 @@ export class RudimentToolbar extends LitElement {
 
   @property({ type: Number })
   transport: number = TransportState.STOPPED;
+
+  @property({ type: Boolean })
+  recording = false;
+
+  /** Momentary pulse confirming a hit was captured. */
+  @property({ type: Boolean })
+  recordFlash = false;
+
+  /** Live-record mode: true = overdub (the default), false = replace. */
+  @property({ type: Boolean })
+  dub = true;
 
   @property({ type: Boolean })
   metronome = false;
@@ -87,6 +100,22 @@ export class RudimentToolbar extends LitElement {
             @click=${() => this.emit(ToolbarEvent.STOP, 0)}
           >
             ■
+          </button>
+          <button
+            class=${classMap({ "round-btn": true, "rec-btn": true, active: this.recording, flash: this.recordFlash })}
+            title="Record (Enter)"
+            @click=${() => this.emit(ToolbarEvent.RECORD, this.recording ? 0 : 1)}
+          >
+            ●
+          </button>
+          <button
+            class=${classMap({ "toggle-btn": true, active: this.dub })}
+            title=${this.dub
+              ? "overdub — recorded hits layer over the pattern"
+              : "replace — while recording, each lane's playhead erases the steps it passes"}
+            @click=${() => this.emit(ToolbarEvent.RECORD_MODE, this.dub ? 0 : 1)}
+          >
+            DUB
           </button>
         </div>
         <div class="panel click-panel">
@@ -256,6 +285,24 @@ export class RudimentToolbar extends LitElement {
 
     .stop-btn {
       font-size: 0.7em;
+    }
+
+    /* No red in the theme tokens — the record indicator brings its own. */
+    .rec-btn {
+      font-size: 0.7em;
+      --rec-color: #d64545;
+    }
+
+    .rec-btn.active {
+      background: var(--rec-color);
+      border-color: var(--rec-color);
+      color: var(--lighter);
+    }
+
+    .rec-btn.flash {
+      background: var(--lighter);
+      border-color: var(--lighter);
+      color: var(--rec-color);
     }
 
     .lcd-row {

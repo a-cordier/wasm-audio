@@ -164,6 +164,10 @@ export function sanitizeLabel(raw: unknown): string {
   return raw.replace(/\s+/g, " ").trim().toUpperCase().slice(0, LANE_LABEL_MAX);
 }
 
+/** Live-record mode: overdub layers hits over the pattern, replace erases
+ * each lane step the playhead enters while recording. */
+export type RecordMode = "overdub" | "replace";
+
 // --- Serialization ---
 
 export const STATE_VERSION = 1;
@@ -198,6 +202,8 @@ export interface RudimentState {
   patterns: SerializedDrumPattern[];
   activePattern: number;
   bank: number;
+  /** Optional (absent = overdub) so pre-capture saves load unchanged. */
+  recordMode?: RecordMode;
 }
 
 /** C4 = 60 naming (the sequels / DRUMLIN convention: GM kick 36 = "C2"). */

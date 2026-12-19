@@ -19,8 +19,9 @@ import { RudimentConfigBuffer } from "./config-buffer";
 import { DrumPatternBuffer } from "./pattern-buffer";
 
 /** `step` = the pattern position, `grid` = steps since the pattern origin
- * (lanes derive their own polymetric positions from it); both −1 = stopped. */
-export type PositionCallback = (step: number, grid: number) => void;
+ * (lanes derive their own polymetric positions from it); both −1 = stopped.
+ * `frame` = the step's audible onset frame, unwrapped (−1 = unknown). */
+export type PositionCallback = (step: number, grid: number, frame: number) => void;
 export type PatternAppliedCallback = (index: number) => void;
 export type MuteAppliedCallback = (muted: boolean) => void;
 
@@ -58,9 +59,9 @@ export class RudimentNode extends AudioWorkletNode {
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
 
-  private onMessage(msg: { type: string; step?: number; grid?: number; index?: number; muted?: boolean }): void {
+  private onMessage(msg: { type: string; step?: number; grid?: number; frame?: number; index?: number; muted?: boolean }): void {
     if (msg.type === "__position" && this.positionCallback) {
-      this.positionCallback(msg.step ?? -1, msg.grid ?? -1);
+      this.positionCallback(msg.step ?? -1, msg.grid ?? -1, typeof msg.frame === "number" ? msg.frame : -1);
     } else if (msg.type === "__pattern_applied" && this.patternAppliedCallback) {
       this.patternAppliedCallback(msg.index ?? 0);
     } else if (msg.type === "__mute_applied" && this.muteAppliedCallback) {

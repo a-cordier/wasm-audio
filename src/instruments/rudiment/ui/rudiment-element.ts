@@ -94,9 +94,19 @@ export class RudimentElement extends LitElement {
   /** Raw per-lane length of the selected pattern (0 = follows STEPS). */
   @state() private laneLengthsRaw: number[] = new Array(LANE_COUNT).fill(0);
   @state() private filled: boolean[] = new Array(PATTERN_COUNT).fill(false);
+  @state() private recording = false;
+  @state() private recordFlash = false;
+  /** Live-record mode mirror: true = overdub. */
+  @state() private dub = true;
+  /** Step-record cursor (−1 = hidden: not armed, or playing). */
+  @state() private editCursor = -1;
+  /** Lane header flashing for an unmapped note (−1 = none). */
+  @state() private missLane = -1;
 
   private clipboard: number | null = null;
   private readonly keys = new TransportKeys();
+  private recordFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  private missFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
   private onPosition = (e: Event) => {
     this.grid = (e as CustomEvent).detail.grid;
@@ -104,10 +114,55 @@ export class RudimentElement extends LitElement {
 
   private onTransport = (e: Event) => {
     this.transport = (e as CustomEvent).detail.state;
+    // Also covers transport changes we did not initiate (a master stop).
+    this.syncCursor();
   };
 
   private onConfigChange = () => this.syncConfig();
   private onPatternChange = () => this.syncPattern();
+
+  private onRecordState = (e: Event) => {
+    this.recording = (e as CustomEvent).detail.recording;
+    this.syncCursor();
+  };
+
+  private onCursor = () => {
+    this.syncCursor();
+  };
+
+  private onRecordMode = (e: Event) => {
+    this.dub = (e as CustomEvent).detail.mode === "overdub";
+  };
+
+  private onRecorded = (e: Event) => {
+    const { lane, step, velocity } = (e as CustomEvent).detail;
+    const next = [...this.pattern];
+    next[lane] = [...next[lane]];
+    next[lane][step] = velocity;
+    this.pattern = next;
+    this.refreshFilled();
+    this.syncCursor();
+    this.flashRecord();
+  };
+
+  private onRecordMiss = (e: Event) => {
+    this.missLane = (e as CustomEvent).detail.lane;
+    if (this.missFlashTimer !== null) clearTimeout(this.missFlashTimer);
+    this.missFlashTimer = setTimeout(() => {
+      this.missLane = -1;
+      this.missFlashTimer = null;
+    }, 250);
+  };
+
+  /** Brief pulse on the REC button — confirms a hit actually landed. */
+  private flashRecord() {
+    this.recordFlash = true;
+    if (this.recordFlashTimer !== null) clearTimeout(this.recordFlashTimer);
+    this.recordFlashTimer = setTimeout(() => {
+      this.recordFlash = false;
+      this.recordFlashTimer = null;
+    }, 120);
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -117,9 +172,15 @@ export class RudimentElement extends LitElement {
     this.sequencer.addEventListener("transport", this.onTransport);
     this.sequencer.addEventListener("config-change", this.onConfigChange);
     this.sequencer.addEventListener("pattern-change", this.onPatternChange);
+    this.sequencer.addEventListener("record-state", this.onRecordState);
+    this.sequencer.addEventListener("recorded", this.onRecorded);
+    this.sequencer.addEventListener("record-miss", this.onRecordMiss);
+    this.sequencer.addEventListener("cursor", this.onCursor);
+    this.sequencer.addEventListener("record-mode", this.onRecordMode);
 
     this.syncConfig();
     this.syncPattern();
+    this.dub = this.sequencer.recordMode === "overdub";
 
     this.keys.attach({
       togglePlayPause: () => this.togglePlayPause(),
@@ -129,18 +190,27 @@ export class RudimentElement extends LitElement {
       clearPattern: () => this.clearPattern(),
       copyPattern: () => this.copyPattern(),
       pastePattern: () => this.pastePattern(),
+      toggleRecord: () => this.setRecording(!this.recording),
+      moveCursor: (delta) => this.moveCursor(delta),
     }, () => this.kbArmed);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this.keys.detach();
+    if (this.recordFlashTimer !== null) clearTimeout(this.recordFlashTimer);
+    if (this.missFlashTimer !== null) clearTimeout(this.missFlashTimer);
 
     if (!this.plugin) return;
     this.sequencer.removeEventListener("position", this.onPosition);
     this.sequencer.removeEventListener("transport", this.onTransport);
     this.sequencer.removeEventListener("config-change", this.onConfigChange);
     this.sequencer.removeEventListener("pattern-change", this.onPatternChange);
+    this.sequencer.removeEventListener("record-state", this.onRecordState);
+    this.sequencer.removeEventListener("recorded", this.onRecorded);
+    this.sequencer.removeEventListener("record-miss", this.onRecordMiss);
+    this.sequencer.removeEventListener("cursor", this.onCursor);
+    this.sequencer.removeEventListener("record-mode", this.onRecordMode);
   }
 
   // --- Sync from controller (the controller is the source of truth) ---
@@ -172,6 +242,12 @@ export class RudimentElement extends LitElement {
     // Pages past every lane's reach ghost; never sit on one.
     this.page = Math.min(this.page, this.pageCount - 1);
     this.refreshFilled();
+    this.recording = this.sequencer.recording;
+    this.syncCursor();
+  }
+
+  private syncCursor() {
+    this.editCursor = this.recording && !this.sequencer.isPlaying ? this.sequencer.editCursor : -1;
   }
 
   private refreshFilled() {
@@ -234,6 +310,19 @@ export class RudimentElement extends LitElement {
     this.syncPattern();
   }
 
+  // --- Record ---
+
+  private setRecording(on: boolean) {
+    // device-slot owns the subscription, filtered by the slot's IN channel
+    // and DEVICE selectors — arming is just a flag on the controller.
+    this.sequencer.recording = on;
+  }
+
+  private moveCursor(delta: number) {
+    if (!this.recording || this.sequencer.isPlaying) return;
+    this.sequencer.moveCursor(delta);
+  }
+
   render() {
     return html`
       <div class="rudiment-layout">
@@ -243,6 +332,9 @@ export class RudimentElement extends LitElement {
             .synced=${this.transportSynced}
             .subdivision=${this.subdivision}
             .transport=${this.transport}
+            .recording=${this.recording}
+            .recordFlash=${this.recordFlash}
+            .dub=${this.dub}
             .metronome=${this.metronome}
             .hasClipboard=${this.clipboard !== null}
             @change=${this.onToolbarChange}
@@ -344,6 +436,8 @@ export class RudimentElement extends LitElement {
               .laneMutes=${this.laneMutes}
               .selectedLane=${this.selectedLane}
               .grid=${this.grid}
+              .cursor=${this.editCursor}
+              .missLane=${this.missLane}
               .page=${this.page}
               .brush=${this.brush}
               @hit-change=${this.onHitChange}
@@ -439,6 +533,12 @@ export class RudimentElement extends LitElement {
         break;
       case ToolbarEvent.STOP:
         this.stop();
+        break;
+      case ToolbarEvent.RECORD:
+        this.setRecording((value as number) === 1);
+        break;
+      case ToolbarEvent.RECORD_MODE:
+        this.sequencer.recordMode = (value as number) === 1 ? "overdub" : "replace";
         break;
       case ToolbarEvent.BPM:
         this.bpm = value as number;
