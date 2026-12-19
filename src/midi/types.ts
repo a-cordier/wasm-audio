@@ -98,6 +98,13 @@ export interface AftertouchData {
 
 export type MidiHandler = (event: MidiEvent) => void;
 
+/**
+ * System-realtime lane callback: the raw status byte (≥ 0xF8) and the
+ * hardware DOMHighResTimeStamp. Deliberately not a MidiEvent — a 24 ppqn
+ * clock stream stays off the bus (the ParamDirectory dispatch rule).
+ */
+export type RealtimeListener = (byte: number, timestamp: number) => void;
+
 export interface RouteFilter {
   channel?: Channel | Channel[];
   status?: Status | Status[];

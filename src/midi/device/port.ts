@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { MidiEvent, MidiSource, MidiTarget, RouteFilter, Disposable, Channel, Status } from "../types";
+import { MidiEvent, MidiSource, MidiTarget, RouteFilter, Disposable, Channel, Status, RealtimeListener } from "../types";
 import { decode, decodeInto } from "../codec/decode";
 
 /**
@@ -28,6 +28,10 @@ export class MidiInputPort implements MidiSource {
 
   private readonly port: MIDIInput;
   private readonly connections: { target: MidiTarget; filter?: RouteFilter }[] = [];
+  // System-realtime lane (bytes ≥ 0xF8): a 24 ppqn clock stream must never
+  // become MidiEvents fanning out through the bus — listeners here get the
+  // raw byte + hardware timestamp and nothing else (the ClockFollower).
+  private readonly realtimeListeners: RealtimeListener[] = [];
   private readonly decodeBuffer: MidiEvent = {
     status: Status.NOTE_ON,
     channel: 0 as Channel,
@@ -60,13 +64,37 @@ export class MidiInputPort implements MidiSource {
     };
   }
 
+  /**
+   * Subscribe to system-realtime bytes (0xF8 clock, 0xFA/0xFB/0xFC
+   * start/continue/stop…). Web MIDI delivers each as its own one-byte
+   * message, so they are peeled here before the channel codec (which
+   * drops ≥ 0xF0) and never enter the bus.
+   */
+  connectRealtime(listener: RealtimeListener): Disposable {
+    this.realtimeListeners.push(listener);
+    return {
+      dispose: () => {
+        const idx = this.realtimeListeners.indexOf(listener);
+        if (idx !== -1) this.realtimeListeners.splice(idx, 1);
+      },
+    };
+  }
+
   disconnect(): void {
     this.port.onmidimessage = null;
     this.connections.length = 0;
+    this.realtimeListeners.length = 0;
   }
 
   private onMessage = (e: MIDIMessageEvent): void => {
-    if (!decodeInto(e.data as Uint8Array, e.timeStamp, this.decodeBuffer)) return;
+    const data = e.data as Uint8Array;
+    if (data.length > 0 && data[0] >= 0xf8) {
+      for (let i = 0, len = this.realtimeListeners.length; i < len; i++) {
+        this.realtimeListeners[i](data[0], e.timeStamp);
+      }
+      return;
+    }
+    if (!decodeInto(data, e.timeStamp, this.decodeBuffer)) return;
 
     for (let i = 0, len = this.connections.length; i < len; i++) {
       const conn = this.connections[i];

@@ -745,3 +745,106 @@ no tap; CC learn → PAN end-to-end through the bus, persisting as a user
 edit; eject mid-sweep releasing the address without errors; drumlin's
 KICK aux strip registering, taking LEVEL through the fader law, and
 withdrawing on unroute). Passes the ear test.
+
+## Phase 7 — the outside world (MIDI I/O)
+
+The rack plays, records, mixes and arranges itself — alone. Hardware is
+half-heard already: `src/midi/` ships a full Web MIDI layer (DeviceManager
+with hot-plug, input/output ports, the codec, the bus), every input
+auto-connects to the main bus at startup, so a hardware keyboard plays
+armed devices and lands on MIDI-learn today. But `decode()` drops every
+byte ≥ 0xF0 — clock, start, stop and song position die at the port —
+`MidiOutputPort` has no callers, and the whole system asks for MIDI
+permission unprompted at page load (the exact dialog AUDIO IN's
+gesture-driven ENABLE was built to avoid). This phase keeps the
+transport's oldest promise (transport-controller.ts: "an external
+MIDI-clock-in adapter later maps 0xFA/FB/FC + 0xF8 tempo estimation onto
+the same start()/stop()/setBpm() calls — children cannot tell the
+difference, by design"), then points the arrow the other way. Exit
+criterion: a jam with real gear — a groovebox clocks the rack through a
+tempo drift without a synced sequencer hiccuping, a hardware synth played
+into the capture pass records frame-honest, the rack clocks and sequences
+an external drum machine, and stop never leaves a note hanging — all
+surviving a reload and the owner's ears.
+
+### 26. [~] MIDI clock in — the master learns to follow
+Built, awaiting the owner's play-test with real gear. The
+system-realtime lane: Web MIDI delivers each realtime message as its own
+one-byte `onmidimessage`, so `MidiInputPort` peels bytes ≥ 0xF8 BEFORE
+the channel codec (which drops ≥ 0xF0) and forwards them on a dedicated
+path — `connectRealtime(listener)`, raw byte + hardware timestamp, never
+`MidiEvent`s through the bus (a 24 ppqn tick stream must not fan out
+through slot listeners, the ParamDirectory dispatch rule).
+`ClockFollower` (`src/midi/transport/clock-follower.ts`) keeps the
+transport's oldest promise: 0xFA/0xFB/0xFC map onto the existing
+`start()`/`stop()`, 0xF8 tempo (WINDOW-ELAPSED over up to four beats of
+tick stamps — newest minus oldest, so interior jitter telescopes away
+exactly; ≥8 intervals before the first estimate; a median was built
+first and failed the ±3 ms jitter test with 34 tempo events — medians
+don't telescope) into `setBpm` — children cannot tell the difference.
+Decisions as built: DEADBAND, not fractional tempo — the estimate
+applies only when it leaves the current BPM by ≥0.75 (a true fractional
+tempo parks on its nearest integer), so jitter never thrashes children
+with re-anchors
+(tempo follows, phase is ours: children stay anchored on the
+AudioContext clock); 0xFB (continue) = start on our own downbeat, song
+position deferred; clock loss is graceful — ticks stopping without 0xFC
+leave the master running at the last estimate. Transport strip gained
+the SOURCE LCD stepper (INT | each connected input, hot-plug-fed); while
+following, BPM −/+/TAP ghost ("following external clock" — conditional
+relevance, the sequels-SYNC idiom) with the LCD reading the followed
+tempo live; PLAY/STOP stays live (local abort — it already mirrors
+remote starts through `transport-state`). Source persists by port NAME
+under the session's `ui` field — machine environment, not composition:
+never in a preset, never dirties. A vanished port shows its name ghosted
+("device not connected"), follower inert, re-attaching on hot-plug;
+stepping away drops it. Live-verified (synthetic realtime streams
+through the real port handler: steady 120 = zero tempo events, 120→140
+drift = a clean 121…140 ramp, ±3 ms jitter at 140 = zero events,
+start/continue/stop, beat position continuous to 0.012 beats across the
+whole ramp, notes/CC from the same port unaffected while ticks never
+reach the bus, UI ghosting both ways + vanished-port ghost + step-away
+drop, reload restoring the name ghosted, preset snapshot carrying no
+`ui`, INT restored).
+
+### 27. [ ] MIDI out — the rack drives gear
+`MidiOutputPort` gets its callers. Routing: a sequencer's OUT (or the
+main bus — played input echoed through, soft-thru) addresses a named
+output port + channel; the mount-time `preferredTarget` wiring stays,
+hardware is one more target kind. Timing is item 22's mapping inverted:
+scheduled events carry their audible AudioContext frame — convert
+frame→`performance.now()` ms through `getOutputTimestamp` and hand
+`MIDIOutput.send(data, timestamp)` the future stamp, so hardware hears
+the same lookahead the instrument rings do (the scheduling clock's
+24 ms). The events must surface from the sequencer processors, which
+today write straight into instrument rings — the `__position` idiom
+extended: the processor posts its scheduled batch (status/note/vel/
+frame) as it emits, nothing re-derived. Clock out is the mirror of item
+26: 0xF8 at 24 ppqn derived absolutely from the anchor (`frac(beats)`,
+never an accumulator — the LFO phase rule), 0xFA/0xFC on transport
+edges, phase-continuous across `setBpm` re-anchors. Hygiene is
+non-negotiable: every routed note tracks its off, and stop, eject,
+retarget and pattern mute flush hanging notes (tracked offs first, CC
+123 all-notes-off as the belt-and-braces) — a DAW that leaves gear
+droning fails the ear test by definition. Out routing persists per slot;
+clock out is a transport-strip toggle persisted on the session.
+
+### 28. [ ] The patchbay — ports become visible
+Access and routing stop being invisible defaults. Permission goes
+gesture-driven, the AUDIO IN precedent: no `requestMIDIAccess` at page
+load — a MIDI entry in the global menu (or the rail) ENABLEs on click,
+remembers the grant (a prior grant resolves silently next launch, so an
+already-blessed session still auto-connects), and degrades to today's
+empty-list warning without it. Ports get a panel: inputs and outputs
+listed with enable toggles (an input's toggle = its bus connection; all
+on stays the hardware-faithful default), activity LEDs (dot-flash on
+traffic, the meter-rAF discipline — stop when the panel folds),
+hot-plug tracked live (`onPortChange` already notifies; the UI just
+renders it). Slot IN keeps its channel filter — OMNI merge is faithful
+hardware behavior — but the capture-era question from item 23 finally
+gets its answer here: whether REC-armed capture should ignore other
+sequencers' bus output by default, decided once, as a bus/source rule,
+not per device. Enabled-port set and clock/out choices persist on the
+session (`ui` is chrome; this is routing — it travels with presets'
+`current` export like strip settings do). LCDs may read "OFF" /
+"DENIED" / a port name; no explainer prose anywhere.

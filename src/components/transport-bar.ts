@@ -39,6 +39,14 @@ export class TransportBar extends LitElement {
   @property({ attribute: false })
   audioContext?: AudioContext;
 
+  /** Connected MIDI input names — the SOURCE stepper's cycle after INT. */
+  @property({ attribute: false })
+  clockSources: string[] = [];
+
+  /** Current clock source: an input name, or null = INT (internal clock). */
+  @property({ attribute: false })
+  clockSource: string | null = null;
+
   @state()
   private playing = false;
 
@@ -111,6 +119,31 @@ export class TransportBar extends LitElement {
     this.transport?.setBpm(bpm);
   }
 
+  /** Following = an external source is chosen AND its port is present. */
+  private get following(): boolean {
+    return this.clockSource !== null && this.clockSources.includes(this.clockSource);
+  }
+
+  /** A stored source whose port vanished: shown ghosted, follower inert. */
+  private get sourceMissing(): boolean {
+    return this.clockSource !== null && !this.clockSources.includes(this.clockSource);
+  }
+
+  private stepSource(dir: 1 | -1) {
+    // INT first, then every connected input. A vanished stored name is not
+    // in the cycle: stepping away from it drops it.
+    const cycle: (string | null)[] = [null, ...this.clockSources];
+    const idx = this.clockSource === null ? 0 : cycle.indexOf(this.clockSource);
+    const next = idx === -1
+      ? dir === 1 ? cycle[cycle.length > 1 ? 1 : 0] : null
+      : cycle[(idx + dir + cycle.length) % cycle.length];
+    this.dispatchEvent(new CustomEvent("clock-source", {
+      detail: { source: next },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
   private onTap = () => {
     const now = performance.now();
     if (this.tapTimes.length > 0 && now - this.tapTimes[this.tapTimes.length - 1] > TAP_TIMEOUT_MS) {
@@ -139,13 +172,38 @@ export class TransportBar extends LitElement {
           @click=${this.togglePlay}
         >${this.playing ? "■" : "▶"}</button>
         <div class="bpm-group">
-          <button class="inc-btn" @click=${() => this.setBpm(this.bpm - 1)}>-</button>
+          <button
+            class="inc-btn"
+            ?disabled=${this.following}
+            title=${this.following ? "following external clock" : ""}
+            @click=${() => this.setBpm(this.bpm - 1)}
+          >-</button>
           <lcd-element .text=${String(this.bpm)}></lcd-element>
-          <button class="inc-btn" @click=${() => this.setBpm(this.bpm + 1)}>+</button>
-          <button class="tap-btn" title="Tap tempo" @click=${this.onTap}>TAP</button>
+          <button
+            class="inc-btn"
+            ?disabled=${this.following}
+            title=${this.following ? "following external clock" : ""}
+            @click=${() => this.setBpm(this.bpm + 1)}
+          >+</button>
+          <button
+            class="tap-btn"
+            ?disabled=${this.following}
+            title=${this.following ? "following external clock" : "Tap tempo"}
+            @click=${this.onTap}
+          >TAP</button>
         </div>
         <div class="position">
           <lcd-element .text=${this.position}></lcd-element>
+        </div>
+        <div
+          class=${classMap({ "source-group": true, ghost: this.sourceMissing })}
+          title=${this.sourceMissing
+            ? "device not connected"
+            : "clock source — INT or an external MIDI clock"}
+        >
+          <button class="inc-btn" @click=${() => this.stepSource(-1)}>-</button>
+          <lcd-element .text=${this.clockSource ?? "INT"}></lcd-element>
+          <button class="inc-btn" @click=${() => this.stepSource(1)}>+</button>
         </div>
         </div>
         <div class="side menu"><slot name="menu"></slot></div>
@@ -229,8 +287,25 @@ export class TransportBar extends LitElement {
       cursor: pointer;
     }
 
+    .inc-btn:disabled,
+    .tap-btn:disabled {
+      opacity: var(--transport-ghost-opacity, 0.35);
+      cursor: default;
+    }
+
     .position {
       --lcd-screen-width: 64px;
+    }
+
+    .source-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      --lcd-screen-width: var(--transport-source-lcd-width, 96px);
+    }
+
+    .source-group.ghost lcd-element {
+      opacity: var(--transport-ghost-opacity, 0.35);
     }
   `;
 }

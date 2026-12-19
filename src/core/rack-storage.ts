@@ -66,6 +66,10 @@ export interface RackSession {
     mixerSends: boolean;
     /** Dragged board height in px (null = natural height). */
     mixerHeight: number | null;
+    /** External MIDI clock source: an input port NAME (null = internal).
+     * Machine environment, not composition — chrome, like the docks:
+     * never part of a preset, never dirties. */
+    clockSource?: string | null;
   };
   /** Working copy only: the preset this session descends from (absent =
    * INIT / pre-preset session) and whether it has unsaved changes. */
@@ -153,6 +157,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
     mixerEq?: unknown;
     mixerSends?: unknown;
     mixerHeight?: unknown;
+    clockSource?: unknown;
   } | undefined;
   const rawPreset = parsed.preset as { id?: unknown; dirty?: unknown } | undefined;
   return {
@@ -180,6 +185,9 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
       mixerSends: rawUi?.mixerSends !== false,
       mixerHeight: typeof rawUi?.mixerHeight === "number" && Number.isFinite(rawUi.mixerHeight)
         ? Math.max(120, Math.round(rawUi.mixerHeight))
+        : null,
+      clockSource: typeof rawUi?.clockSource === "string" && rawUi.clockSource.length > 0
+        ? rawUi.clockSource
         : null,
     },
     preset: typeof rawPreset?.id === "string"

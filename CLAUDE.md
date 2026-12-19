@@ -16,8 +16,15 @@ and imported once in `src/components/daw-element.ts`. The descriptor carries
 the master — start/stop/tempo anchored on the AudioContext clock; devices opt
 in per slot (SYNC toggle, persisted). Master start = shared sample-anchored
 downbeat; a synced device's own play quantizes to the master's next beat;
-tempo follows the master (local BPM ghosted). Sources are pluggable: external
-MIDI clock in later maps onto the same start/stop/setBpm calls. **Scheduled
+tempo follows the master (local BPM ghosted). Sources are pluggable, and
+external MIDI clock in EXISTS (`ClockFollower`): realtime bytes (≥ 0xF8)
+ride a dedicated port lane (`connectRealtime` — never the bus; a 24 ppqn
+tick stream must not fan out through slot listeners) and drive the same
+start/stop/setBpm calls — tempo is window-elapsed over the tick stamps
+(newest − oldest, so interior jitter telescopes away; never a median or
+per-interval math) behind a ±0.75 BPM deadband, so jitter never
+re-anchors children; the transport strip's SOURCE stepper picks the port
+(BPM ghosts while following). **Scheduled
 MIDI events carry their audible AudioContext frame (mod 2^24) in ring slot
 +3** — the sequencer emits from a 24 ms-lookahead scheduling clock and
 instrument processors take only events due in the current block

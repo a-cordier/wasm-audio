@@ -53,6 +53,7 @@ import { MidiControlAdapter } from "../control/adapters/midi-adapter";
 
 import { MixerEngine, ChannelStripState, stripTargetId } from "../mixer";
 import { TransportController } from "../midi/transport/transport-controller";
+import { ClockFollower } from "../midi/transport/clock-follower";
 import { addWorkletModuleOnce } from "../runtime/worklet-modules";
 
 import "./device-slot/device-slot";
@@ -144,6 +145,8 @@ export class Daw extends LitElement {
   private midiBus: MidiBus;
   private keyboard: KeyboardController;
   private mixerEngine: MixerEngine;
+  /** External MIDI clock in (item 26): follows one input's realtime lane. */
+  private clockFollower = new ClockFollower(this.transport);
 
   private plugins = new Map<string, Plugin>();
   // One "aux-outputs-changed" listener per separate-outs device (by slot id).
@@ -194,6 +197,15 @@ export class Daw extends LitElement {
 
   @state()
   private mixerBodyHeight: number | null = null;
+
+  // External clock source: a stored input port NAME (null = INT). Chrome,
+  // like the docks — persists on the session's ui field, never in presets.
+  @state()
+  private clockSource: string | null = null;
+
+  // Connected MIDI input names, hot-plug-fed (the SOURCE stepper's cycle).
+  @state()
+  private midiInputNames: string[] = [];
 
   // Board focus is a gesture, not a setting (like capture arming): it hides
   // the rack, so a reload never restores into it.
@@ -284,10 +296,15 @@ export class Daw extends LitElement {
     for (const input of this.midi.devices.inputs.values()) {
       input.connect(this.midiBus);
     }
+    this.midiInputNames = this.midi.inputNames();
     this.midi.onPortChange((port, event) => {
       if (event === "connected" && "connect" in port) {
         (port as any).connect(this.midiBus);
       }
+      this.midiInputNames = this.midi.inputNames();
+      // A stored clock source re-attaches when its port reappears and goes
+      // inert (name kept, stepper ghosts) when it vanishes.
+      this.resolveClockSource();
     });
 
     this.keyboard = new KeyboardController();
@@ -311,6 +328,8 @@ export class Daw extends LitElement {
       this.mixerShowEq = stored.ui?.mixerEq !== false;
       this.mixerShowSends = stored.ui?.mixerSends !== false;
       this.mixerBodyHeight = stored.ui?.mixerHeight ?? null;
+      this.clockSource = stored.ui?.clockSource ?? null;
+      this.resolveClockSource();
       await this.restoreSession(stored);
     } else {
       // First launch on a short window: the board starts folded so the rack
@@ -379,7 +398,47 @@ export class Daw extends LitElement {
       getBindingManager().unregisterSource(this.midiAdapter);
       this.midiAdapter = null;
     }
+    this.clockFollower.dispose();
   }
+
+  // --- External MIDI clock (item 26) ---
+
+  /** The SOURCE stepper's choice: an input port name, or null for INT. */
+  private setClockSource(name: string | null) {
+    if (name === this.clockSource) return;
+    this.clockSource = name;
+    this.resolveClockSource();
+    this.scheduleSessionSave();
+  }
+
+  /**
+   * (Re)bind the follower to whatever port currently carries the stored
+   * name — exact match, the names the stepper itself offers. No port =
+   * inert follower, name kept (the stepper shows it ghosted; hot-plug
+   * re-resolves).
+   */
+  private resolveClockSource() {
+    if (!this.midi) return;
+    const name = this.clockSource;
+    if (name === null) {
+      this.clockFollower.detach();
+      return;
+    }
+    let found = null;
+    for (const port of this.midi.devices.inputs.values()) {
+      if (port.name === name) {
+        found = port;
+        break;
+      }
+    }
+    if (found) this.clockFollower.attach(found);
+    else this.clockFollower.detach();
+  }
+
+  private onClockSource = (e: Event) => {
+    const name = (e as CustomEvent).detail.source as string | null;
+    this.setClockSource(name);
+  };
 
   // --- Rack construction ---
 
@@ -853,6 +912,7 @@ export class Daw extends LitElement {
         mixerEq: this.mixerShowEq,
         mixerSends: this.mixerShowSends,
         mixerHeight: this.mixerBodyHeight,
+        clockSource: this.clockSource,
       },
       preset: { id: this.currentPresetId, dirty: this.presetDirty },
     });
@@ -1134,6 +1194,9 @@ export class Daw extends LitElement {
       <transport-bar
         .transport=${this.transport}
         .audioContext=${this.audioContext}
+        .clockSources=${this.midiInputNames}
+        .clockSource=${this.clockSource}
+        @clock-source=${this.onClockSource}
       >
         <preset-bar
           slot="menu"
