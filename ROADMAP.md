@@ -767,8 +767,8 @@ into the capture pass records frame-honest, the rack clocks and sequences
 an external drum machine, and stop never leaves a note hanging — all
 surviving a reload and the owner's ears.
 
-### 26. [~] MIDI clock in — the master learns to follow
-Built, awaiting the owner's play-test with real gear. The
+### 26. [x] MIDI clock in — the master learns to follow — done 2026-12-19
+Approved by the owner. The
 system-realtime lane: Web MIDI delivers each realtime message as its own
 one-byte `onmidimessage`, so `MidiInputPort` peels bytes ≥ 0xF8 BEFORE
 the channel codec (which drops ≥ 0xF0) and forwards them on a dedicated
