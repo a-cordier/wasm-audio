@@ -11,6 +11,8 @@ import {
 } from "./types";
 import { MAX_FADER_GAIN } from "./fader-law";
 import { captureBus } from "../core/capture-bus";
+import { getParamDirectory } from "../control/param-directory";
+import { StripAutomationTarget, stripTargetId } from "./strip-automation";
 
 export type EqBand = "low" | "mid" | "midFreq" | "high";
 
@@ -96,6 +98,11 @@ export class MixerEngine extends EventTarget {
   /** The routed source node per channel slot (disconnected on remove/swap). */
   private sources = new Map<string, AudioNode>();
   private clickRouting = new Map<string, AudioNode>();
+  /** Strip automation adapters (ParamDirectory entries), keyed by channel id.
+   * Registered in addChannel, withdrawn in removeChannel: strip addresses
+   * live and die with ROUTING, not with plugin mounts (aux strips included).
+   * The fixed buses (MASTER/CLICK) stay out. */
+  private stripTargets = new Map<string, StripAutomationTarget>();
 
   private _masterGain = 0.8;
   private _clickGain = 0.8;
@@ -213,8 +220,35 @@ export class MixerEngine extends EventTarget {
     this.soloActive = this.channels.some((c) => c.strip.solo);
     this.applyAllChannelGains();
 
+    // The strip enters the automation address book: MOTION can ride it and
+    // MIDI-learn can land on it the moment the channel exists.
+    this.registerStrip(channel);
+
     this.dispatchEvent(new Event("channels-changed"));
     return channel;
+  }
+
+  /** (Re-)register a strip's directory entry — on birth, on relabel, and
+   * whenever the send-bus list moves (the SEND param set follows it). */
+  private registerStrip(channel: MixerChannel): void {
+    let target = this.stripTargets.get(channel.slotId);
+    if (!target) {
+      target = new StripAutomationTarget(this, channel, () =>
+        // A directory write moved strip state behind the board's back; the
+        // board listens and re-renders so panels follow the sweep. This is
+        // deliberately an engine event, not the BindingManager bus — a
+        // control-rate tick stream must not fan out through slot listeners
+        // or trigger session saves.
+        this.dispatchEvent(new Event("strip-values-changed"))
+      );
+      this.stripTargets.set(channel.slotId, target);
+    }
+    getParamDirectory().register(stripTargetId(channel.slotId), `${channel.label} MIX`, target);
+  }
+
+  private unregisterStrip(channelId: string): void {
+    if (!this.stripTargets.delete(channelId)) return;
+    getParamDirectory().unregister(stripTargetId(channelId));
   }
 
   /**
@@ -225,6 +259,11 @@ export class MixerEngine extends EventTarget {
     const channel = this.byId.get(slotId);
     if (!channel) return;
     this.byId.delete(slotId);
+
+    // Out of the automation address book FIRST (the unmountSlot rule): no
+    // tick may dispatch into a strip that is ramping down — and its holds
+    // die with it, so the address is fully released on eject.
+    this.unregisterStrip(slotId);
 
     // Withdraw the capture tap BEFORE any disconnect, so capture listeners
     // let go of the pan node first (the capture-bus law).
@@ -324,6 +363,8 @@ export class MixerEngine extends EventTarget {
     // A channel that just became a return may have been solo-gated — the
     // solo exemption (returns stay audible) must take effect now.
     this.applyAllChannelGains();
+    // Every strip grew a SEND address — refresh the directory entries.
+    for (const channel of this.channels) this.registerStrip(channel);
     this.dispatchEvent(new Event("channels-changed"));
     return bus;
   }
@@ -346,6 +387,8 @@ export class MixerEngine extends EventTarget {
     // Its channel (if it outlives the bus) is a plain strip again — plain
     // strips take the normal solo gate.
     this.applyAllChannelGains();
+    // The SEND address left every strip — refresh the directory entries.
+    for (const channel of this.channels) this.registerStrip(channel);
     this.dispatchEvent(new Event("channels-changed"));
   }
 
@@ -522,6 +565,8 @@ export class MixerEngine extends EventTarget {
     const channel = this.byId.get(slotId);
     if (!channel || channel.label === label) return;
     channel.label = label;
+    // The directory entry's name is the strip's — renames flow everywhere.
+    this.registerStrip(channel);
     this.dispatchEvent(new Event("channels-changed"));
   }
 
@@ -603,6 +648,7 @@ export class MixerEngine extends EventTarget {
   }
 
   dispose(): void {
+    for (const channel of this.channels) this.unregisterStrip(channel.slotId);
     for (const channel of this.channels) {
       channel.nodes.input.disconnect();
       for (const insert of channel.nodes.inserts) insert.disconnect();

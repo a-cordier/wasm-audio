@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from "lit";
+import { LitElement, html, css, nothing, TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { faderMixerMeterSkin } from "../common/controls/skins/fader-mixer-meter-skin";
@@ -7,12 +7,17 @@ import {
   gainToFader,
   EqBand,
   EQ_GAIN_DB,
-  EQ_MID_FREQ_MIN,
-  EQ_MID_FREQ_MAX,
   EQ_MID_FREQ_DEFAULT,
+  eqMidFreqToNorm,
+  normToEqMidFreq,
+  stripTargetId,
+  sendControlId,
 } from "../../mixer";
+import { ControlID } from "../../control/types";
+import { LearnController, getBindingManager } from "../../control/binding-manager";
 import "../common/controls/fader-element";
 import "../common/controls/knob-element";
+import "../common/controls/control-learn-wrapper";
 
 const FADER_MAX = 127;
 /** GR LED threshold: light once the limiter actually bites. */
@@ -32,10 +37,19 @@ export interface StripSend {
   allowed: boolean;
 }
 
-// The FREQ knob sweeps the mid exponentially — equal throw per octave.
-const FREQ_LOG_SPAN = Math.log(EQ_MID_FREQ_MAX / EQ_MID_FREQ_MIN);
-const freqToKnob = (hz: number) => Math.log(hz / EQ_MID_FREQ_MIN) / FREQ_LOG_SPAN;
-const knobToFreq = (v: number) => Math.round(EQ_MID_FREQ_MIN * Math.exp(v * FREQ_LOG_SPAN));
+// The FREQ knob sweeps the mid exponentially — equal throw per octave. The
+// mapping is the mixer's (shared with the strip's automation address, so a
+// learned CC lands exactly where the same knob position would).
+const freqToKnob = eqMidFreqToNorm;
+const knobToFreq = normToEqMidFreq;
+
+/** Strip control → its ControlID (the strip's ParamDirectory addresses). */
+const EQ_CONTROL_IDS: Record<EqBand, ControlID> = {
+  high: ControlID.MIX_EQ_HI,
+  mid: ControlID.MIX_EQ_MID,
+  midFreq: ControlID.MIX_EQ_FREQ,
+  low: ControlID.MIX_EQ_LO,
+};
 
 @customElement("channel-strip")
 export class ChannelStrip extends LitElement {
@@ -67,6 +81,35 @@ export class ChannelStrip extends LitElement {
    * the layout entirely — chrome density, not conditional relevance. */
   @property({ type: Boolean }) hideEq = false;
   @property({ type: Boolean }) hideSends = false;
+
+  // Learn state: the controller re-renders this strip when learn mode
+  // moves, so the L button and the wrappers' highlights stay current.
+  private learn = new LearnController(this);
+
+  /** The strip's ParamDirectory address id — learn scope and MOTION target. */
+  private get stripSlotId(): string {
+    return stripTargetId(this.channelId);
+  }
+
+  private get learning(): boolean {
+    return getBindingManager().isLearningSlot(this.stripSlotId);
+  }
+
+  private toggleLearn() {
+    const bm = getBindingManager();
+    if (bm.isLearningSlot(this.stripSlotId)) bm.exitLearnMode();
+    else bm.enterLearnMode(this.stripSlotId);
+  }
+
+  /** MIDI-learn scope on a strip control — the fixed buses stay out (their
+   * controls are not strip addresses), so masters render the bare control. */
+  private learnWrap(controlId: number | null, inner: TemplateResult): TemplateResult {
+    if (this.master || controlId === null) return inner;
+    return html`<control-learn-wrapper
+      .controlID=${controlId as ControlID}
+      .slotId=${this.stripSlotId}
+    >${inner}</control-learn-wrapper>`;
+  }
 
   /** The nameplate is the way BACK to the device: clicking it asks the
    * shell to scroll the strip's slot into view (buses have no slot). */
@@ -117,7 +160,11 @@ export class ChannelStrip extends LitElement {
         : !send.allowed
           ? "would close a feedback loop"
           : `send to ${send.label} — ${Math.round(send.level * 100)}%`;
-    return html`
+    // Self-sends are permanently dead (never an address); DAG-refused edges
+    // keep their wrapper — the binding is legal and its writes are inert.
+    return this.learnWrap(
+      send.self ? null : sendControlId(send.busId),
+      html`
       <knob-element
         style=${send.accent ? `--control-cursor-color: ${send.accent}` : ""}
         .label=${send.label}
@@ -128,14 +175,17 @@ export class ChannelStrip extends LitElement {
         title=${title}
         @change=${(e: CustomEvent) => this.onSendChange(send.busId, e.detail.value)}
       ></knob-element>
-    `;
+    `
+    );
   }
 
   private renderEqKnob(label: string, band: EqBand, value: number, busTitle: string) {
     // The FREQ knob carries a normalized 0..1 value (log sweep); gain knobs
     // carry dB directly. Alt-drag is the fine adjust, as everywhere.
     const isFreq = band === "midFreq";
-    return html`
+    return this.learnWrap(
+      EQ_CONTROL_IDS[band],
+      html`
       <knob-element
         .label=${label}
         .range=${isFreq ? { min: 0, max: 1 } : { min: -EQ_GAIN_DB, max: EQ_GAIN_DB }}
@@ -146,7 +196,8 @@ export class ChannelStrip extends LitElement {
         @change=${(e: CustomEvent) =>
           this.onEqChange(band, isFreq ? knobToFreq(e.detail.value) : e.detail.value)}
       ></knob-element>
-    `;
+    `
+    );
   }
 
   private get dbDisplay(): string {
@@ -185,24 +236,32 @@ export class ChannelStrip extends LitElement {
               ${this.sends.map((s) => this.renderSendKnob(s))}
             </div>`
           : nothing}
+        ${this.learnWrap(ControlID.MIX_LEVEL, html`
         <fader-element
           style="--meter-level: ${this.meterLevel}"
           .value=${faderValue}
           .skin=${faderMixerMeterSkin}
           @change=${this.onFaderChange}
-        ></fader-element>
+        ></fader-element>`)}
         <div class="pan-row">
+          ${this.learnWrap(ControlID.MIX_PAN, html`
           <input type="range" class="pan-slider"
             min="-1" max="1" step="0.01"
             .value=${String(this.pan)}
             ?disabled=${this.master}
             title=${busTitle}
             @input=${this.onPanInput}
-          />
+          />`)}
         </div>
         <div class="btn-row">
           <button class=${classMap(muteClasses)} ?disabled=${this.master} title=${busTitle} @click=${this.onMuteClick}>M</button>
           <button class=${classMap(soloClasses)} ?disabled=${this.master} title=${busTitle} @click=${this.onSoloClick}>S</button>
+          <button
+            class=${classMap({ "ctrl-btn": true, learn: true, active: this.learning })}
+            ?disabled=${this.master}
+            title=${this.master ? busTitle : "MIDI learn — click a strip control, then move a CC"}
+            @click=${this.toggleLearn}
+          >L</button>
           ${this.limiter
             ? html`<span
                 class=${classMap({ "gr-led": true, lit: this.gainReduction < GR_LIT_DB })}
@@ -361,7 +420,15 @@ export class ChannelStrip extends LitElement {
 
     .btn-row {
       display: flex;
+      flex-wrap: wrap; /* a squeezed strip stacks L under M/S, never clips */
+      justify-content: center;
       gap: 2px;
+    }
+
+    /* MIDI learn armed: the strip's controls are pick targets. */
+    .ctrl-btn.learn.active {
+      background: var(--lcd-led-on-color, #b4d455);
+      color: var(--mixer-bg, #141414);
     }
 
     .ctrl-btn {

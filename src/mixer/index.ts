@@ -15,3 +15,5 @@ export {
 } from "./types";
 export type { ChannelStripState, ChannelEqState } from "./types";
 export { faderToGain, gainToFader, MAX_FADER_GAIN } from "./fader-law";
+export { eqMidFreqToNorm, normToEqMidFreq } from "./types";
+export { stripTargetId, sendControlId, MIX_SEND_BASE } from "./strip-automation";

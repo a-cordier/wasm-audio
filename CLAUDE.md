@@ -226,7 +226,23 @@ aborts (armed cancels, recording early-finishes, trailing-trimmed).
 shell registers every Learnable plugin on mount (and unregisters first
 thing on eject, before teardown), and automation dispatches straight to
 `plugin.handleControlChange(ControlID, raw)` — the same addresses
-MIDI-learn uses, so the target's engine AND panel knob follow. Modules
+MIDI-learn uses, so the target's engine AND panel knob follow. **Mixer
+strips are targets too** (item 25, `mixer/strip-automation.ts`): the
+ENGINE registers one adapter per channel in addChannel and withdraws it
+in removeChannel — strip addresses (`mix:<channelId>`, entry
+"<LABEL> MIX") live and die with ROUTING, aux strips included, never
+with plugin mounts. LEVEL maps raw through the fader law exactly as a
+drag, EQ FREQ through the shared log sweep (`eqMidFreqToNorm`), sends
+keep the DAG rule (a refused edge leaves the write inert inside
+setSend); SEND control ids are dynamic (MIX_SEND_BASE + the loop's slot
+number — stable across reloads) and strip entries re-register when the
+bus list or a label moves. Strip snapshots go through
+`restState("mix:"+id, …)` in saveStrip, so strip sweeps never dirty;
+the board follows directory writes via the engine's
+"strip-values-changed" event (never the BindingManager bus), and each
+strip's L button + learn wrappers scope MIDI-learn to `mix:` ids,
+dispatched by the shell's strip control-change listener. CLICK/MASTER
+stay out. Modules
 never call it directly: they go through `directory.automate()` (rest-value
 holds — see App presets). Dispatch
 deliberately bypasses the BindingManager event bus: a control-rate tick

@@ -193,6 +193,16 @@ export enum ControlID {
 
   // ENSEMBLE (chorus grows voices, ROADMAP item 19) — appended
   CHORUS_WANDER,
+
+  // Mixer strips (ROADMAP item 25) — appended. These address a STRIP entry
+  // in the ParamDirectory (slot id "mix:<channelId>"), not a device; send
+  // knobs get dynamic ids above MIX_SEND_BASE (strip-automation.ts).
+  MIX_LEVEL,
+  MIX_PAN,
+  MIX_EQ_HI,
+  MIX_EQ_MID,
+  MIX_EQ_FREQ,
+  MIX_EQ_LO,
 }
 
 export interface ControlSignal {

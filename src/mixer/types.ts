@@ -34,6 +34,17 @@ export function createDefaultEqState(): ChannelEqState {
   return { low: 0, mid: 0, midFreq: EQ_MID_FREQ_DEFAULT, high: 0 };
 }
 
+// The mid FREQ sweep is exponential — equal throw per octave. One mapping,
+// shared by the board's knob and the strip's automation address, so a MIDI
+// CC or a MOTION sweep lands exactly where the same knob position would.
+const FREQ_LOG_SPAN = Math.log(EQ_MID_FREQ_MAX / EQ_MID_FREQ_MIN);
+
+/** Mid-peak center Hz → normalized knob position (0..1, log). */
+export const eqMidFreqToNorm = (hz: number) => Math.log(hz / EQ_MID_FREQ_MIN) / FREQ_LOG_SPAN;
+
+/** Normalized knob position (0..1) → mid-peak center Hz (log). */
+export const normToEqMidFreq = (v: number) => Math.round(EQ_MID_FREQ_MIN * Math.exp(v * FREQ_LOG_SPAN));
+
 export interface ChannelStripState {
   /** Linear amplitude, 0..MAX_FADER_GAIN (+6 dB) — the fader law maps throw
    * position to this; persisted values stay plain amplitude. */

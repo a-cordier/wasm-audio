@@ -51,6 +51,7 @@ export class MixerElement extends LitElement {
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.engine?.removeEventListener("channels-changed", this.onChannelsChanged);
     this.engine?.removeEventListener("send-edges-changed", this.onChannelsChanged);
+    this.engine?.removeEventListener("strip-values-changed", this.onChannelsChanged);
     cancelAnimationFrame(this.rafId);
   }
 
@@ -61,7 +62,10 @@ export class MixerElement extends LitElement {
 
   /** Strips follow mount/unmount — the engine says when the list moved.
    * The send-edge set rides the same handler: a freed or opened edge
-   * re-ghosts the knobs (canSend is re-asked on every render). */
+   * re-ghosts the knobs (canSend is re-asked on every render). Directory
+   * writes (MOTION sweeps, learned CCs) ride it too, as
+   * "strip-values-changed": the panel knob follows the sweep — Lit batches
+   * the control-rate stream into at most one render per frame. */
   private onChannelsChanged = () => {
     this.requestUpdate();
   };
@@ -73,8 +77,10 @@ export class MixerElement extends LitElement {
       const previous = changed.get("engine") as MixerEngine | undefined;
       previous?.removeEventListener("channels-changed", this.onChannelsChanged);
       previous?.removeEventListener("send-edges-changed", this.onChannelsChanged);
+      previous?.removeEventListener("strip-values-changed", this.onChannelsChanged);
       this.engine?.addEventListener("channels-changed", this.onChannelsChanged);
       this.engine?.addEventListener("send-edges-changed", this.onChannelsChanged);
+      this.engine?.addEventListener("strip-values-changed", this.onChannelsChanged);
     }
     if (changed.has("collapsed")) {
       cancelAnimationFrame(this.rafId);

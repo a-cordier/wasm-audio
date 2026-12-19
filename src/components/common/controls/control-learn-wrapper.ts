@@ -41,12 +41,22 @@ export class ControlLearnWrapper extends LitElement {
   @property({ type: Number })
   controlID: ControlID;
 
+  /** Explicit learn scope for controls that live outside a device slot
+   * (mixer strips pass their directory address id, "mix:<channelId>");
+   * unset, the scope is the ancestor DEVICE-SLOT as ever. */
+  @property({ type: String })
+  slotId: string | null = null;
+
   private learn = new LearnController(this);
-  private _slotId: string | null = null;
+  private _ancestorSlotId: string | null = null;
+
+  private get _slotId(): string | null {
+    return this.slotId ?? this._ancestorSlotId;
+  }
 
   connectedCallback() {
     super.connectedCallback();
-    this._slotId = findAncestorSlotId(this);
+    this._ancestorSlotId = findAncestorSlotId(this);
   }
 
   get hasFocus() {

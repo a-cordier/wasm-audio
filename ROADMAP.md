@@ -718,7 +718,7 @@ ahead-write surviving the sweep + overdub keeping, recordMode
 round-tripping localStorage and a reload, legacy state loading as
 overdub, KB end-to-end through the arm gate, Comma/Period/arrows).
 
-### 25. [ ] The desk under MOTION — mixer params as automation targets
+### 25. [x] The desk under MOTION — mixer params as automation targets — done 2026-12-19
 Item 6's deferral: fader/EQ/sends enter the ParamDirectory, so MOTION
 rides a filter sweep or a send throw and MIDI-learn lands on strips for
 free (Learnable). Strip addresses stay slot-scoped; the rest-value hold
@@ -729,3 +729,19 @@ directory write as inert as the ghosted knob. Registration follows
 addChannel/removeChannel, not plugin mount (channels are born and die
 with routing, aux strips included). Bus strips (CLICK/MASTER) come last
 or stay out.
+Built as one adapter per channel (`mixer/strip-automation.ts`, directory
+id `mix:<channelId>`, entry "<LABEL> MIX"): LEVEL rides the fader law,
+EQ FREQ the shared log sweep, PAN/EQ/SEND the linear maps — every write
+lands on the engine's ramps; SEND addresses are dynamic
+(MIX_SEND_BASE + the loop's slot number, stable across reloads) and
+follow the bus list; the board grew a per-strip L (learn) button, learn
+wrappers on fader/pan/EQ/sends, and follows directory sweeps via a
+"strip-values-changed" engine event. CLICK/MASTER stayed out.
+Live-verified (strip entries + SEND params tracking bus mounts,
+self-send excluded; MOTION riding LEVEL/EQ FREQ/SEND with the panel
+following; snapshot reading rest mid-sweep, park keeping it, a
+parked-edit becoming the new rest; refused DAG edge inert — no level,
+no tap; CC learn → PAN end-to-end through the bus, persisting as a user
+edit; eject mid-sweep releasing the address without errors; drumlin's
+KICK aux strip registering, taking LEVEL through the fader law, and
+withdrawing on unroute). Passes the ear test.

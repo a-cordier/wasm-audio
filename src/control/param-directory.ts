@@ -19,7 +19,10 @@ import { Plugin, Learnable, LearnableParam, isLearnable } from "../core/types";
 /**
  * The automation address book: every mounted Learnable device, keyed by slot
  * id (an automatable address is the pair slotId + ControlID — the same
- * addresses MIDI-learn dispatches to). The shell feeds it on mount/unmount;
+ * addresses MIDI-learn dispatches to). The shell feeds it on mount/unmount —
+ * and the mixer engine feeds it per STRIP (ids "mix:<channelId>", item 25),
+ * registered in addChannel and withdrawn in removeChannel, so strip
+ * addresses live and die with routing, not with plugin mounts;
  * automation modules enumerate targets here and dispatch straight into
  * `plugin.handleControlChange`, which moves the engine AND the panel — no
  * learn ceremony, no event fan-out, and the session-save hook stays out of

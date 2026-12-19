@@ -51,7 +51,7 @@ import { getBindingManager } from "../control/binding-manager";
 import { getParamDirectory } from "../control/param-directory";
 import { MidiControlAdapter } from "../control/adapters/midi-adapter";
 
-import { MixerEngine, ChannelStripState } from "../mixer";
+import { MixerEngine, ChannelStripState, stripTargetId } from "../mixer";
 import { TransportController } from "../midi/transport/transport-controller";
 import { addWorkletModuleOnce } from "../runtime/worklet-modules";
 
@@ -242,6 +242,20 @@ export class Daw extends LitElement {
   // any of them means device state moved, so the session snapshot is stale.
   private onAnyControlChange = () => this.scheduleSessionSave();
 
+  // MIDI-learn dispatch for mixer strips: device bindings are delivered by
+  // the device's own slot element, but strips have no slot — their learned
+  // CCs land here, routed to the strip's directory entry (a USER edit, so
+  // the onAnyControlChange save above still applies).
+  private onStripControlChange = ((e: CustomEvent) => {
+    const { controlId, value, slotId } = e.detail as {
+      controlId: number;
+      value: number;
+      slotId: string | null;
+    };
+    if (!slotId?.startsWith("mix:")) return;
+    getParamDirectory().resolve(slotId)?.plugin.handleControlChange(controlId, value);
+  }) as EventListener;
+
   async connectedCallback() {
     super.connectedCallback();
 
@@ -265,6 +279,7 @@ export class Daw extends LitElement {
     this.midiAdapter = new MidiControlAdapter(this.midiBus);
     getBindingManager().registerSource(this.midiAdapter);
     getBindingManager().addEventListener("control-change", this.onAnyControlChange);
+    getBindingManager().addEventListener("control-change", this.onStripControlChange);
 
     for (const input of this.midi.devices.inputs.values()) {
       input.connect(this.midiBus);
@@ -359,6 +374,7 @@ export class Daw extends LitElement {
     this.removeEventListener("change", this.onAnyControlChange);
     this.transport.removeEventListener("transport-tempo", this.onAnyControlChange);
     getBindingManager().removeEventListener("control-change", this.onAnyControlChange);
+    getBindingManager().removeEventListener("control-change", this.onStripControlChange);
     if (this.midiAdapter) {
       getBindingManager().unregisterSource(this.midiAdapter);
       this.midiAdapter = null;
@@ -1044,7 +1060,11 @@ export class Daw extends LitElement {
     const channel = this.mixerEngine.getChannel(slotId);
     if (!channel) return undefined;
     // Send levels for ejected loops would otherwise pile up forever.
-    return { ...channel.strip, sends: this.mixerEngine.pruneSends(channel.strip.sends) };
+    const strip = { ...channel.strip, sends: this.mixerEngine.pruneSends(channel.strip.sends) };
+    // Rest values, like device state above: a strip under automation reads
+    // what it held before the module took it — a sweep never dirties a
+    // preset and a save never bakes a mid-sweep value.
+    return getParamDirectory().restState(stripTargetId(slotId), strip);
   }
 
   /** Strip snapshots for a device's separate-out channels, keyed by voice. */
