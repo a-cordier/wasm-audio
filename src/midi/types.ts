@@ -99,6 +99,18 @@ export interface AftertouchData {
 export type MidiHandler = (event: MidiEvent) => void;
 
 /**
+ * The capture rule (item 28, settling item 23's question): a LIVE event is
+ * one somebody PLAYED — hardware input and the computer keyboard stamp frame
+ * 0; every sequencer's scheduled output carries a real frame (item 22, by
+ * construction). Recorders capture live events only, so a REC-armed device
+ * never records another sequencer's bus output — decided once, at the
+ * bus/source level, never a per-device option.
+ */
+export function isLiveEvent(event: MidiEvent): boolean {
+  return !event.frame;
+}
+
+/**
  * System-realtime lane callback: the raw status byte (≥ 0xF8) and the
  * hardware DOMHighResTimeStamp. Deliberately not a MidiEvent — a 24 ppqn
  * clock stream stays off the bus (the ParamDirectory dispatch rule).

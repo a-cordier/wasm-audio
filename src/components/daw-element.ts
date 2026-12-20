@@ -20,7 +20,8 @@ import { classMap } from "lit/directives/class-map.js";
 import { createMidi, Midi } from "../midi/api";
 import { MidiBus } from "../midi/bus/bus";
 import { KeyboardController, KbTarget } from "../midi/keyboard";
-import { Channel } from "../midi/types";
+import { Channel, Disposable } from "../midi/types";
+import { AccessState } from "../midi/device/manager";
 
 import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots } from "../core/slot";
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
@@ -55,6 +56,8 @@ import { MixerEngine, ChannelStripState, stripTargetId } from "../mixer";
 import { TransportController } from "../midi/transport/transport-controller";
 import { ClockFollower } from "../midi/transport/clock-follower";
 import { MidiOutSender, ClockOutSender } from "../midi/transport/midi-out";
+import { DevicePicker, PickerAnchor } from "./device-picker";
+import "./midi-panel";
 import { addWorkletModuleOnce } from "../runtime/worklet-modules";
 
 import "./device-slot/device-slot";
@@ -220,6 +223,29 @@ export class Daw extends LitElement {
   @state()
   private clockOutEnabled = false;
 
+  // The patchbay (item 28): gesture-driven hardware access + per-port
+  // patch toggles. The disabled sets are routing (travel with presets);
+  // the opt-in flag is machine chrome (ui.midiEnabled).
+  @state()
+  private midiAccessState: AccessState = "off";
+
+  @state()
+  private midiPanelAnchor: PickerAnchor | null = null;
+
+  @state()
+  private disabledInputs: Set<string> = new Set();
+
+  @state()
+  private disabledOutputs: Set<string> = new Set();
+
+  /** Owned bus taps per input port id — the patchbay's input toggles need
+   * the Disposable the old fire-and-forget connect() discarded. */
+  private inputBusTaps = new Map<string, Disposable>();
+
+  /** The stored opt-in, kept so a save never wipes it on a launch where the
+   * silent re-enable did not run (permission gone back to "prompt"). */
+  private storedMidiOptIn = false;
+
   // Board focus is a gesture, not a setting (like capture arming): it hides
   // the rack, so a reload never restores into it.
   @state()
@@ -299,8 +325,12 @@ export class Daw extends LitElement {
       await import("../instruments/template/register");
     }
 
-    this.midi = await createMidi();
+    // Construction only — NO hardware access yet: the permission request
+    // waits for the patchbay's ENABLE gesture (or an opted-in session's
+    // silent re-enable below). Buses, keyboard and sequencers need no ports.
+    this.midi = createMidi();
     this.midiBus = this.midi.bus("main");
+    this.midiAccessState = navigator.requestMIDIAccess ? "off" : "unsupported";
 
     // One CC adapter for the whole app: bindings are globally keyed and the
     // control-change event carries the slot id, so per-slot adapters would
@@ -310,19 +340,17 @@ export class Daw extends LitElement {
     getBindingManager().addEventListener("control-change", this.onAnyControlChange);
     getBindingManager().addEventListener("control-change", this.onStripControlChange);
 
-    for (const input of this.midi.devices.inputs.values()) {
-      input.connect(this.midiBus);
-    }
-    this.midiInputNames = this.midi.inputNames();
-    this.midiOutputNames = this.midi.outputNames();
     this.midiOut = new MidiOutSender(this.audioContext, this.midiBus, this.midi, this.transport);
     this.clockOutSender = new ClockOutSender(this.audioContext, this.transport, this.midi);
-    this.midi.onPortChange((port, event) => {
-      if (event === "connected" && "connect" in port) {
-        (port as any).connect(this.midiBus);
-      }
+    // The patchbay gates live as closures over the disabled sets — set once,
+    // they follow every toggle without re-registration.
+    this.midiOut.setPortFilter((name) => !this.disabledOutputs.has(name));
+    this.clockOutSender.setPortFilter((name) => !this.disabledOutputs.has(name));
+    // First grant and hot-plug converge here: enable() notifies per port.
+    this.midi.onPortChange(() => {
+      this.syncInputConnections();
       this.midiInputNames = this.midi.inputNames();
-      this.midiOutputNames = this.midi.outputNames();
+      this.midiOutputNames = this.enabledOutputNames();
       // A stored clock source re-attaches when its port reappears and goes
       // inert (name kept, stepper ghosts) when it vanishes; out routes the
       // same (a vanished port's route sits inert, name kept).
@@ -356,6 +384,12 @@ export class Daw extends LitElement {
       this.clockOutSender?.setExcludedPort(this.clockSource);
       this.clockOutEnabled = stored.transport?.clockOut === true;
       if (this.clockOutEnabled) this.clockOutSender?.setEnabled(true);
+      // (The disabled port sets restore inside restoreSession — they are
+      // routing and travel with presets.)
+      // The user once pressed ENABLE: re-enable silently while the browser
+      // still remembers the grant — never an unprompted permission dialog.
+      this.storedMidiOptIn = stored.ui?.midiEnabled === true;
+      if (this.storedMidiOptIn) void this.maybeSilentEnable();
       await this.restoreSession(stored);
     } else {
       // First launch on a short window: the board starts folded so the rack
@@ -427,6 +461,8 @@ export class Daw extends LitElement {
     this.clockFollower.dispose();
     this.midiOut?.dispose();
     this.clockOutSender?.dispose();
+    for (const tap of this.inputBusTaps.values()) tap.dispose();
+    this.inputBusTaps.clear();
   }
 
   // --- External MIDI clock (item 26) ---
@@ -478,6 +514,92 @@ export class Daw extends LitElement {
     if (enabled === this.clockOutEnabled) return;
     this.clockOutEnabled = enabled;
     this.clockOutSender?.setEnabled(enabled);
+    this.scheduleSessionSave();
+  };
+
+  // --- The patchbay (item 28) ---
+
+  /**
+   * Hardware access on a gesture (ENABLE/RETRY) — or silently at launch for
+   * an opted-in session. enable() notifies "connected" per port, so the
+   * onPortChange handler does all the wiring; this only records the outcome.
+   */
+  private async enableMidi(fromGesture: boolean): Promise<void> {
+    const state = await this.midi.enable();
+    this.midiAccessState = state;
+    if (state === "ready") this.storedMidiOptIn = true;
+    if (fromGesture && state === "ready") this.scheduleSessionSave();
+  }
+
+  /**
+   * Launch re-enable: only while the browser still remembers the grant — a
+   * revoked permission must never re-prompt without a gesture. Where the
+   * Permissions API can't answer, the stored opt-in is trusted (the user DID
+   * press ENABLE once; a re-prompt after revocation is acceptable there).
+   */
+  private async maybeSilentEnable(): Promise<void> {
+    try {
+      const status = await navigator.permissions.query({ name: "midi" as PermissionName });
+      if (status.state !== "granted") return;
+    } catch {
+      // No queryable "midi" permission in this browser — trust the opt-in.
+    }
+    await this.enableMidi(false);
+  }
+
+  /** Inputs the bus hears: connected AND patched. Owns the tap Disposables —
+   * reconciled on first grant, hot-plug and every patchbay toggle. */
+  private syncInputConnections() {
+    for (const [id, tap] of [...this.inputBusTaps]) {
+      const port = this.midi.devices.inputs.get(id);
+      if (!port || this.disabledInputs.has(port.name)) {
+        tap.dispose();
+        this.inputBusTaps.delete(id);
+      }
+    }
+    for (const port of this.midi.devices.inputs.values()) {
+      if (this.disabledInputs.has(port.name) || this.inputBusTaps.has(port.id)) continue;
+      this.inputBusTaps.set(port.id, port.connect(this.midiBus));
+    }
+  }
+
+  /** Outputs the rack offers (HW steppers, CLK): connected AND patched. */
+  private enabledOutputNames(): string[] {
+    return this.midi.outputNames().filter((name) => !this.disabledOutputs.has(name));
+  }
+
+  private onMidiPanel = (e: Event) => {
+    const rect = (e as CustomEvent).detail.rect as DOMRect;
+    this.midiPanelAnchor = this.midiPanelAnchor ? null : DevicePicker.anchorFor(rect);
+  };
+
+  private onMidiPanelClose = () => {
+    this.midiPanelAnchor = null;
+  };
+
+  private onMidiEnable = () => {
+    void this.enableMidi(true);
+  };
+
+  private onPortToggle = (e: Event) => {
+    const { kind, name, enabled } = (e as CustomEvent).detail as {
+      kind: "input" | "output";
+      name: string;
+      enabled: boolean;
+    };
+    const set = kind === "input" ? this.disabledInputs : this.disabledOutputs;
+    if (enabled) set.delete(name);
+    else set.add(name);
+    // New identity so every consumer (panel, slots) re-renders.
+    if (kind === "input") {
+      this.disabledInputs = new Set(this.disabledInputs);
+      this.syncInputConnections();
+    } else {
+      this.disabledOutputs = new Set(this.disabledOutputs);
+      this.midiOutputNames = this.enabledOutputNames();
+      // An unpatched output is as good as unplugged: routes flush-and-ghost.
+      this.midiOut?.resolvePorts();
+    }
     this.scheduleSessionSave();
   };
 
@@ -567,6 +689,14 @@ export class Daw extends LitElement {
    */
   private async restoreSession(session: RackSession, fromPreset = false) {
     this.slotCounter = session.slotCounter;
+
+    // The patchbay's disabled sets are routing like hwPort: they travel with
+    // presets, so a preset open re-applies them like any other session load.
+    this.disabledInputs = new Set(session.midi?.disabledInputs ?? []);
+    this.disabledOutputs = new Set(session.midi?.disabledOutputs ?? []);
+    this.syncInputConnections();
+    this.midiOutputNames = this.enabledOutputNames();
+    this.midiOut?.resolvePorts();
 
     const slots: SlotConfig[] = [];
     for (const entry of session.slots) {
@@ -961,6 +1091,12 @@ export class Daw extends LitElement {
       slots,
       transport: { bpm: this.transport.bpm, clockOut: this.clockOutEnabled },
       mixer: { master: this.mixerEngine.masterGain, click: this.mixerEngine.clickGain },
+      // Always materialized (sanitize mirrors this) so the canonical dirty
+      // check compares stably across old and new sessions.
+      midi: {
+        disabledInputs: [...this.disabledInputs],
+        disabledOutputs: [...this.disabledOutputs],
+      },
     };
   }
 
@@ -983,6 +1119,7 @@ export class Daw extends LitElement {
         mixerSends: this.mixerShowSends,
         mixerHeight: this.mixerBodyHeight,
         clockSource: this.clockSource,
+        midiEnabled: this.midiAccessState === "ready" || this.storedMidiOptIn,
       },
       preset: { id: this.currentPresetId, dirty: this.presetDirty },
     });
@@ -1270,6 +1407,8 @@ export class Daw extends LitElement {
         .clockSource=${this.clockSource}
         .clockOut=${this.clockOutEnabled}
         .hasOutputs=${this.midiOutputNames.length > 0}
+        .midiAccess=${this.midiAccessState}
+        @midi-panel=${this.onMidiPanel}
         @clock-source=${this.onClockSource}
         @clock-out=${this.onClockOut}
       >
@@ -1288,6 +1427,16 @@ export class Daw extends LitElement {
           @preset-import=${this.onPresetImport}
         ></preset-bar>
       </transport-bar>
+      <midi-panel
+        .midi=${this.midi}
+        .accessState=${this.midiAccessState}
+        .disabledInputs=${this.disabledInputs}
+        .disabledOutputs=${this.disabledOutputs}
+        .anchor=${this.midiPanelAnchor}
+        @midi-enable=${this.onMidiEnable}
+        @port-toggle=${this.onPortToggle}
+        @panel-close=${this.onMidiPanelClose}
+      ></midi-panel>
       ${!this.audioReady
         ? html`
           <div class="power-overlay" @click=${this.powerOn}>
@@ -1321,6 +1470,7 @@ export class Daw extends LitElement {
             .audioContext=${this.audioContext}
             .mixerEngine=${this.mixerEngine}
             .selectedSlotIds=${this.selectedSlotIds}
+            .disabledOutputs=${this.disabledOutputs}
             @slot-selected=${this.onSlotSelected}
             @slot-deselected=${this.onSlotDeselected}
             @slot-config-changed=${this.onSlotConfigChanged}

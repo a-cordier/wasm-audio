@@ -76,6 +76,11 @@ export class DeviceSlot extends LitElement {
   @property({ attribute: false })
   selectedSlotIds: Set<string> = new Set();
 
+  /** Patchbay-unpatched output names: absent from the HW stepper cycle, and
+   * a route naming one ghosts exactly like an unplugged port. */
+  @property({ attribute: false })
+  disabledOutputs: Set<string> = new Set();
+
   @state()
   private midiChannel: Channel | "omni" = "omni";
 
@@ -387,7 +392,7 @@ export class DeviceSlot extends LitElement {
 
   private stepHwPort(dir: 1 | -1) {
     if (this.config?.mode !== "leaf" || !this.plugin) return;
-    const cycle: (string | null)[] = [null, ...this.availableOutputs];
+    const cycle: (string | null)[] = [null, ...this.enabledOutputs];
     const idx = this.hwPort === null ? 0 : cycle.indexOf(this.hwPort);
     const next = idx === -1
       ? dir === 1 ? cycle[cycle.length > 1 ? 1 : 0] : null
@@ -436,9 +441,15 @@ export class DeviceSlot extends LitElement {
     return `CH ${this.outputChannel + 1}`;
   }
 
-  /** A stored route whose port vanished: shown ghosted, the sender inert. */
+  /** Outputs the HW stepper offers: connected AND patched in the patchbay. */
+  private get enabledOutputs(): string[] {
+    return this.availableOutputs.filter((name) => !this.disabledOutputs.has(name));
+  }
+
+  /** A stored route whose port vanished or was unpatched: shown ghosted,
+   * the sender inert. */
   private get hwPortMissing(): boolean {
-    return this.hwPort !== null && !this.availableOutputs.includes(this.hwPort);
+    return this.hwPort !== null && !this.enabledOutputs.includes(this.hwPort);
   }
 
   private get kbActive(): boolean {
@@ -611,6 +622,7 @@ export class DeviceSlot extends LitElement {
         .audioContext=${this.audioContext}
         .mixerEngine=${this.mixerEngine}
         .selectedSlotIds=${this.selectedSlotIds}
+        .disabledOutputs=${this.disabledOutputs}
       ></device-slot>
     `;
   }

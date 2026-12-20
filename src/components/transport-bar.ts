@@ -55,6 +55,11 @@ export class TransportBar extends LitElement {
   @property({ attribute: false })
   hasOutputs = false;
 
+  /** Hardware access state — the MIDI button lights when ready, ghosts when
+   * the browser has no Web MIDI at all. */
+  @property({ attribute: false })
+  midiAccess: "off" | "ready" | "denied" | "unsupported" = "off";
+
   @state()
   private playing = false;
 
@@ -152,6 +157,15 @@ export class TransportBar extends LitElement {
     }));
   }
 
+  private openMidiPanel = (e: Event) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    this.dispatchEvent(new CustomEvent("midi-panel", {
+      detail: { rect },
+      bubbles: true,
+      composed: true,
+    }));
+  };
+
   private toggleClockOut = () => {
     this.dispatchEvent(new CustomEvent("clock-out", {
       detail: { enabled: !this.clockOut },
@@ -227,6 +241,12 @@ export class TransportBar extends LitElement {
           title=${this.hasOutputs ? "send MIDI clock to connected gear" : "no MIDI outputs"}
           @click=${this.toggleClockOut}
         >CLK</button>
+        <button
+          class=${classMap({ "tap-btn": true, "clk-btn": true, active: this.midiAccess === "ready" })}
+          ?disabled=${this.midiAccess === "unsupported"}
+          title=${this.midiAccess === "unsupported" ? "Web MIDI not supported" : "MIDI ports — the patchbay"}
+          @click=${this.openMidiPanel}
+        >MIDI</button>
         </div>
         <div class="side menu"><slot name="menu"></slot></div>
       </div>

@@ -63,6 +63,10 @@ export interface RackSession {
   transport?: { bpm: number; clockOut?: boolean };
   /** Mixer bus levels (the strips persist per slot in `slots[].mixer`). */
   mixer?: { master: number; click: number };
+  /** The patchbay: unpatched ports by NAME (default all-on stays the
+   * hardware-faithful empty set). Routing like hwPort — travels with
+   * presets; a named port that is absent simply has no effect. */
+  midi?: { disabledInputs: string[]; disabledOutputs: string[] };
   /** Workspace chrome state (docked panels). Never part of a preset. */
   ui?: {
     mixerCollapsed: boolean;
@@ -76,6 +80,10 @@ export interface RackSession {
      * Machine environment, not composition — chrome, like the docks:
      * never part of a preset, never dirties. */
     clockSource?: string | null;
+    /** The user once pressed the patchbay's ENABLE: launches re-enable MIDI
+     * silently while the browser still remembers the grant. Machine
+     * environment, like clockSource. */
+    midiEnabled?: boolean;
   };
   /** Working copy only: the preset this session descends from (absent =
    * INIT / pre-preset session) and whether it has unsaved changes. */
@@ -89,6 +97,17 @@ function clampChannel(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(0, Math.min(15, Math.round(value)))
     : fallback;
+}
+
+/** Deduped, non-empty port names only; always materialized so the canonical
+ * preset JSON compares stably across old and new sessions. */
+function sanitizePortNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const names = new Set<string>();
+  for (const value of raw) {
+    if (typeof value === "string" && value.length > 0) names.add(value);
+  }
+  return [...names];
 }
 
 function sanitizeAuxMixer(raw: unknown): Record<string, ChannelStripState> | undefined {
@@ -161,6 +180,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
   const rawTransport = parsed.transport as { bpm?: unknown; clockOut?: unknown } | undefined;
   const rawBpm = rawTransport?.bpm;
   const rawMixer = parsed.mixer as { master?: unknown; click?: unknown } | undefined;
+  const rawMidi = parsed.midi as { disabledInputs?: unknown; disabledOutputs?: unknown } | undefined;
   const rawUi = parsed.ui as {
     mixerCollapsed?: unknown;
     browserOpen?: unknown;
@@ -168,6 +188,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
     mixerSends?: unknown;
     mixerHeight?: unknown;
     clockSource?: unknown;
+    midiEnabled?: unknown;
   } | undefined;
   const rawPreset = parsed.preset as { id?: unknown; dirty?: unknown } | undefined;
   return {
@@ -187,6 +208,10 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
       master: sanitizeBusGain(rawMixer?.master, 0.8),
       click: sanitizeBusGain(rawMixer?.click, 0.8),
     },
+    midi: {
+      disabledInputs: sanitizePortNames(rawMidi?.disabledInputs),
+      disabledOutputs: sanitizePortNames(rawMidi?.disabledOutputs),
+    },
     ui: {
       mixerCollapsed: rawUi?.mixerCollapsed === true,
       // The browser rail defaults to open — absent means legacy session.
@@ -200,6 +225,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
       clockSource: typeof rawUi?.clockSource === "string" && rawUi.clockSource.length > 0
         ? rawUi.clockSource
         : null,
+      midiEnabled: rawUi?.midiEnabled === true,
     },
     preset: typeof rawPreset?.id === "string"
       ? { id: rawPreset.id, dirty: rawPreset.dirty === true }

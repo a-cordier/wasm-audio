@@ -32,6 +32,9 @@ export class MidiInputPort implements MidiSource {
   // become MidiEvents fanning out through the bus — listeners here get the
   // raw byte + hardware timestamp and nothing else (the ClockFollower).
   private readonly realtimeListeners: RealtimeListener[] = [];
+  /** performance.now() of the last message — the patchbay's activity LED
+   * reads it at rAF rate while the panel is open; one number write here. */
+  lastActivity = 0;
   private readonly decodeBuffer: MidiEvent = {
     status: Status.NOTE_ON,
     channel: 0 as Channel,
@@ -87,6 +90,7 @@ export class MidiInputPort implements MidiSource {
   }
 
   private onMessage = (e: MIDIMessageEvent): void => {
+    this.lastActivity = performance.now();
     const data = e.data as Uint8Array;
     if (data.length > 0 && data[0] >= 0xf8) {
       for (let i = 0, len = this.realtimeListeners.length; i < len; i++) {
@@ -140,6 +144,9 @@ export class MidiOutputPort implements MidiTarget {
   private readonly sendBuf3 = new Uint8Array(3);
   private readonly sendBuf2 = new Uint8Array(2);
   private readonly sendBuf1 = new Uint8Array(1);
+  /** performance.now() of the last send (queue time for future-stamped
+   * sends) — the patchbay's activity LED. */
+  lastActivity = 0;
 
   constructor(port: MIDIOutput) {
     this.port = port;
@@ -160,6 +167,7 @@ export class MidiOutputPort implements MidiTarget {
    * 0/absent sends now.
    */
   sendRaw(status: Status, channel: Channel, data1: number, data2: number, timestamp = 0): void {
+    this.lastActivity = performance.now();
     const statusByte = (status << 4) | channel;
 
     if (status === Status.PROGRAM_CHANGE || status === Status.CHANNEL_AFTERTOUCH) {
@@ -177,6 +185,7 @@ export class MidiOutputPort implements MidiTarget {
   /** System-realtime send (0xF8 clock, 0xFA/0xFC start/stop): one raw byte,
    * optionally future-stamped — the out mirror of `connectRealtime`. */
   sendRealtime(byte: number, timestamp = 0): void {
+    this.lastActivity = performance.now();
     this.sendBuf1[0] = byte;
     this.port.send(this.sendBuf1, timestamp);
   }

@@ -124,6 +124,8 @@ export class MidiOutSender {
   private readonly transport: TransportController;
   private readonly routes = new Map<string, OutRoute>();
   private subscription: Disposable | null = null;
+  /** Patchbay gate: a port this rejects is as good as unplugged here. */
+  private portFilter: (name: string) => boolean = () => true;
 
   private readonly onTransportState = (e: Event): void => {
     if (!(e as CustomEvent).detail?.playing) this.flushAll();
@@ -165,6 +167,13 @@ export class MidiOutSender {
     for (const route of this.routes.values()) this.resolveRoute(route);
   }
 
+  /** The patchbay's output toggles: a disabled port is treated as absent
+   * (routes ghost until it is re-enabled). Re-resolves immediately. */
+  setPortFilter(filter: (name: string) => boolean): void {
+    this.portFilter = filter;
+    this.resolvePorts();
+  }
+
   flushAll(): void {
     for (const route of this.routes.values()) this.flushRoute(route);
   }
@@ -180,12 +189,21 @@ export class MidiOutSender {
   private resolveRoute(route: OutRoute): void {
     const prev = route.port;
     route.port = route.portName ? this.findPort(route.portName) : null;
-    // The port vanished with notes sounding: nothing to send them to —
-    // tracking resets so a re-plug never receives stale releases.
-    if (prev && !route.port) route.sounding.clear();
+    // The route lost its port with notes possibly sounding. UNPATCHED
+    // (patchbay toggle) the old port still works — release through it;
+    // UNPLUGGED the sends throw into a closed port and tracking just
+    // resets, so a re-plug never receives stale releases.
+    if (prev && route.port !== prev) {
+      try {
+        this.flushThrough(prev, route);
+      } catch {
+        route.sounding.clear();
+      }
+    }
   }
 
   private findPort(name: string): MidiOutputPort | null {
+    if (!this.portFilter(name)) return null;
     // Exact-name match (the clock-source rule): substring matching could
     // re-attach a stored route to the wrong port of a multi-port interface.
     for (const port of this.midi.devices.outputs.values()) {
@@ -225,11 +243,14 @@ export class MidiOutSender {
   }
 
   private flushRoute(route: OutRoute): void {
-    const port = route.port;
-    if (!port) {
+    if (!route.port) {
       route.sounding.clear();
       return;
     }
+    this.flushThrough(route.port, route);
+  }
+
+  private flushThrough(port: MidiOutputPort, route: OutRoute): void {
     port.clear();
     const at = performance.now() + FLUSH_DELAY_MS;
     for (const key of route.sounding) {
@@ -262,6 +283,8 @@ export class ClockOutSender {
 
   private enabled = false;
   private excludedPort: string | null = null;
+  /** Patchbay gate, like the note sender's: disabled ports hear no clock. */
+  private portFilter: (name: string) => boolean = () => true;
 
   private anchorTime = 0;
   private bpm = 120;
@@ -326,6 +349,10 @@ export class ClockOutSender {
     this.excludedPort = name;
   }
 
+  setPortFilter(filter: (name: string) => boolean): void {
+    this.portFilter = filter;
+  }
+
   dispose(): void {
     this.disposed = true;
     if (this.enabled && this.playing) this.endRun();
@@ -377,7 +404,7 @@ export class ClockOutSender {
 
   private *targets(): IterableIterator<MidiOutputPort> {
     for (const port of this.midi.devices.outputs.values()) {
-      if (port.name !== this.excludedPort) yield port;
+      if (port.name !== this.excludedPort && this.portFilter(port.name)) yield port;
     }
   }
 

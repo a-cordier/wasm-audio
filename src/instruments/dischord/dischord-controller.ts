@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Channel, INTERNAL_SOURCE, MidiEvent, Status } from "../../midi/types";
+import { Channel, INTERNAL_SOURCE, isLiveEvent, MidiEvent, Status } from "../../midi/types";
 import { isNoteOff, isNoteOn } from "../../midi/codec/decode";
 import { MidiBus } from "../../midi/bus/bus";
 import { MIDI_EVENT_SIZE } from "../../midi/transport/ring-buffer";
@@ -619,7 +619,9 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
   receive(event: MidiEvent): void {
     // The bus dispatches synchronously, so this is true for exactly the events
     // we are pushing out ourselves — an armed pattern must not record itself.
-    if (this._emitting || !this._recording) return;
+    // isLiveEvent is the wider rule (item 28): capture records what is
+    // PLAYED, never any sequencer's scheduled (frame-stamped) output.
+    if (this._emitting || !this._recording || !isLiveEvent(event)) return;
 
     // KeyboardController and MidiInputPort both reuse one MidiEvent object;
     // copy the fields before anything can overwrite them.

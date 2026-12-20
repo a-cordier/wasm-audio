@@ -38,7 +38,20 @@ retarget, eject and pagehide. `ClockOutSender` broadcasts 0xF8 at
 never an accumulator) to every output except the clock-IN source, pumped
 by MOTION's "automation" tick worklet; routes and the CLK toggle are
 routing, not chrome — they persist on slots / the session transport
-block and travel with presets, unlike `ui.clockSource`. **Scheduled
+block and travel with presets, unlike `ui.clockSource`. **MIDI access
+is gesture-driven** (the patchbay): `createMidi()` never touches
+`requestMIDIAccess` — `midi.enable()` runs behind the transport strip's
+MIDI-button popover (ENABLE / DENIED+RETRY / port rows with activity
+LEDs, rAF only while open), notifying per-port "connected" so first
+grant and hot-plug share one path; `ui.midiEnabled` (chrome) re-enables
+silently next launch only while `permissions.query` still says granted.
+Patch toggles are asymmetric: input OFF = its bus tap only (shell-owned
+Disposables — the realtime clock lane and the SOURCE stepper stay),
+output OFF = absent for sending (both senders' `setPortFilter`, the HW
+stepper cycle, CLK's reach; routes keep their name and ghost, flushing
+through the still-working port on the way out); the disabled sets
+persist on the session's `midi` block — routing, travels with presets.
+**Scheduled
 MIDI events carry their audible AudioContext frame (mod 2^24) in ring slot
 +3** — the sequencer emits from a 24 ms-lookahead scheduling clock and
 instrument processors take only events due in the current block
@@ -74,7 +87,11 @@ in `__position`, mapped through `getOutputTimestamp` — never against
 message arrival), legato recording the slide bit. Overdub is the default;
 REPLACE (DUB off) erases each step the playhead enters unless just
 recorded. Feel is applied, never recorded: capture leaves CHANCE/HUMAN
-alone. RUDIMENT (item 23) clones it multi-lane (lane-routed hits, grid
+alone. **Capture records what is PLAYED, never what is sequenced**:
+`isLiveEvent` (`midi/types.ts` — scheduled events carry a frame stamp
+by construction, live sources stamp 0) gates all three recorders'
+`receive()`; never filter capture by source instead (KB shares
+`INTERNAL_SOURCE` with the sequencer drains). RUDIMENT (item 23) clones it multi-lane (lane-routed hits, grid
 quantize, per-lane REPLACE guard); DISCHORD (item 24) clones it chorded —
 an 80 ms capture group feeds `recognizeChord` (bass picks the degree,
 the bass-relative pc set the quality, nearest + step flash outside the

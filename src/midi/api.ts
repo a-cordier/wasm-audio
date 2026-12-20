@@ -15,7 +15,7 @@
  */
 
 import { MidiEvent, MidiHandler, MidiTarget, RouteFilter, Status, Channel, Disposable, OMNI_CHANNEL } from "./types";
-import { DeviceManager } from "./device/manager";
+import { DeviceManager, AccessState } from "./device/manager";
 import { MidiInputPort, MidiOutputPort } from "./device/port";
 import { MidiBus } from "./bus/bus";
 import { MidiRingBuffer } from "./transport/ring-buffer";
@@ -89,6 +89,19 @@ export class Midi {
   }
 
   /**
+   * Request hardware access (the patchbay ENABLE gesture, or a silent launch
+   * re-enable for an opted-in session). Until then the system runs with an
+   * empty device list — buses, keyboard and sequencers need no hardware.
+   */
+  enable(options?: MIDIOptions): Promise<AccessState> {
+    return this.devices.enable(options);
+  }
+
+  get accessState(): AccessState {
+    return this.devices.state;
+  }
+
+  /**
    * Get a fluent builder for a named input device.
    * Throws if no matching input is found.
    */
@@ -150,10 +163,10 @@ export class Midi {
 }
 
 /**
- * Create and initialize the MIDI system.
+ * Create the MIDI system — buses and routing only, NO hardware access: that
+ * is a permission dialog, so it waits for `midi.enable()` behind a gesture
+ * (or an opted-in session's silent launch re-enable).
  */
-export async function createMidi(options?: MIDIOptions): Promise<Midi> {
-  const devices = new DeviceManager();
-  await devices.init(options);
-  return new Midi(devices);
+export function createMidi(): Midi {
+  return new Midi(new DeviceManager());
 }

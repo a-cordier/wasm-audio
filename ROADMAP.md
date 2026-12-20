@@ -857,22 +857,44 @@ and no `ui`; vanished-name step-away drops to a real port or OFF).
 Pattern-mute flush and SONG-driven mute hygiene ride the sequencers' own
 emitted offs (verified balanced); mute-specific flushing was not needed.
 
-### 28. [ ] The patchbay — ports become visible
-Access and routing stop being invisible defaults. Permission goes
-gesture-driven, the AUDIO IN precedent: no `requestMIDIAccess` at page
-load — a MIDI entry in the global menu (or the rail) ENABLEs on click,
-remembers the grant (a prior grant resolves silently next launch, so an
-already-blessed session still auto-connects), and degrades to today's
-empty-list warning without it. Ports get a panel: inputs and outputs
-listed with enable toggles (an input's toggle = its bus connection; all
-on stays the hardware-faithful default), activity LEDs (dot-flash on
-traffic, the meter-rAF discipline — stop when the panel folds),
-hot-plug tracked live (`onPortChange` already notifies; the UI just
-renders it). Slot IN keeps its channel filter — OMNI merge is faithful
-hardware behavior — but the capture-era question from item 23 finally
-gets its answer here: whether REC-armed capture should ignore other
-sequencers' bus output by default, decided once, as a bus/source rule,
-not per device. Enabled-port set and clock/out choices persist on the
-session (`ui` is chrome; this is routing — it travels with presets'
-`current` export like strip settings do). LCDs may read "OFF" /
-"DENIED" / a port name; no explainer prose anywhere.
+### 28. [~] The patchbay — ports become visible
+Built, awaiting the owner's jam with real gear (it rides the same
+session as item 27). Access and routing stopped being invisible
+defaults. **Permission is gesture-driven**, the AUDIO IN precedent:
+`createMidi()` is now synchronous construction with no access request —
+`DeviceManager.enable()` (off/ready/denied/unsupported) runs behind the
+patchbay's ENABLE button, notifying per-port "connected" so first grant
+and hot-plug converge on one path. The opt-in persists as
+`ui.midiEnabled` (machine chrome, like `clockSource`); next launch
+re-enables silently only while `permissions.query({name:"midi"})` still
+says granted — a revoked grant never re-prompts without a gesture, a
+browser without the query trusts the flag. No support degrades to the
+empty-list warning and a ghosted button. **The patchbay is a popover**
+from a MIDI button after CLK (the device-picker pattern, re-clamped for
+its own width): off → one ENABLE name-button; denied → DENIED LCD +
+RETRY; ready → IN/OUT rows with activity LEDs (dot-flash on traffic,
+`lastActivity` stamped in the port classes, rAF loop only while open —
+the meter discipline) and patch toggles, hot-plug rendered live.
+**Toggles are asymmetric by design**: an input's toggle is its bus
+connection only (the shell now owns the tap Disposables and reconciles
+them in one place) — the realtime lane stays, so a disabled groovebox
+can still clock the rack and the SOURCE stepper stays unfiltered; an
+output's toggle makes the port absent for sending — both senders filter
+it, routes keep their name but ghost like an unplugged port (releasing
+in-flight notes through the still-working port on the way out), it
+leaves the HW stepper cycle and CLK's reach. All-on stays the
+hardware-faithful default. **The item-23 question is settled**: capture
+records what is PLAYED, never what is sequenced — one shared
+`isLiveEvent` predicate (scheduled events carry a frame stamp by
+construction since item 22; live sources stamp 0) in all three
+recorders' receive gates, decided once at the bus level, no per-device
+option. Disabled-port sets persist on the session's `midi` block —
+routing, travels with presets, re-applied on every preset open.
+Live-verified with stubbed access + fake ports: no access call at
+load; ENABLE → ready, taps, names; DENIED + RETRY recovery;
+silent-re-enable branches (granted enables, prompt stays off); input
+toggle mutes the bus while 0xF8 still flows; output toggle ghosts
+routes, empties clock targets and flushes through the old port; LEDs
+flash and the rAF loop provably stops on close; capture takes frame-0
+and refuses frame-stamped on the armed channel; sets round-trip reload
+and the snapshot carries `midi` with no `ui`.

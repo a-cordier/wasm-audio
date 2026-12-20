@@ -20,8 +20,17 @@ export type PortEvent = "connected" | "disconnected";
 export type PortListener = (port: MidiInputPort | MidiOutputPort, event: PortEvent) => void;
 
 /**
+ * Hardware access state. "off" until enable() runs — the patchbay's ENABLE
+ * gesture, or a silent launch re-enable for a session that already opted in
+ * (the AUDIO IN precedent: never an unprompted permission dialog at load).
+ */
+export type AccessState = "off" | "ready" | "denied" | "unsupported";
+
+/**
  * Manages Web MIDI device access, port lifecycle, and hot-plug events.
  * Not a singleton — multiple instances can coexist for testing or isolation.
+ * Construction is inert: no port exists and no permission is requested until
+ * enable().
  */
 export class DeviceManager {
   readonly inputs = new Map<string, MidiInputPort>();
@@ -29,30 +38,50 @@ export class DeviceManager {
 
   private midiAccess: MIDIAccess | null = null;
   private listeners: PortListener[] = [];
+  private _state: AccessState = "off";
+  private enabling: Promise<AccessState> | null = null;
 
-  async init(options?: MIDIOptions): Promise<this> {
-    // Web MIDI is optional: it is absent on Safari/Firefox and may be denied by
-    // the user or the environment. In every such case we degrade to a working
-    // synth with an empty device list (on-screen keyboard + sequencer still
-    // drive it) rather than leaving the whole UI unrendered.
+  get state(): AccessState {
+    return this._state;
+  }
+
+  /**
+   * Request hardware access and register every present port, notifying
+   * listeners with the same "connected" events hot-plug fires — first grant
+   * and re-plug converge on one path. Re-entrant calls share one request;
+   * once ready it resolves immediately. Web MIDI is optional: absent
+   * (Safari/Firefox) or denied, we degrade to a working synth with an empty
+   * device list (on-screen keyboard + sequencer still drive it).
+   */
+  enable(options?: MIDIOptions): Promise<AccessState> {
+    if (this._state === "ready") return Promise.resolve(this._state);
+    if (this.enabling) return this.enabling;
+
     if (!navigator.requestMIDIAccess) {
       console.warn("Web MIDI API not supported in this browser — continuing without MIDI devices.");
-      return this;
+      this._state = "unsupported";
+      return Promise.resolve(this._state);
     }
 
-    try {
-      this.midiAccess = await navigator.requestMIDIAccess(options ?? { sysex: false });
-    } catch (err) {
-      console.warn("Web MIDI access unavailable — continuing without MIDI devices.", err);
-      return this;
-    }
-
-    this.midiAccess.onstatechange = this.onStateChange;
-
-    this.midiAccess.inputs.forEach((port) => this.registerInput(port));
-    this.midiAccess.outputs.forEach((port) => this.registerOutput(port));
-
-    return this;
+    this.enabling = navigator
+      .requestMIDIAccess(options ?? { sysex: false })
+      .then((access) => {
+        this.midiAccess = access;
+        this.midiAccess.onstatechange = this.onStateChange;
+        this.midiAccess.inputs.forEach((port) => this.notify(this.registerInput(port), "connected"));
+        this.midiAccess.outputs.forEach((port) => this.notify(this.registerOutput(port), "connected"));
+        this._state = "ready";
+        return this._state;
+      })
+      .catch((err) => {
+        console.warn("Web MIDI access unavailable — continuing without MIDI devices.", err);
+        this._state = "denied";
+        return this._state;
+      })
+      .finally(() => {
+        this.enabling = null;
+      });
+    return this.enabling;
   }
 
   /**
