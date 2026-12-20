@@ -139,6 +139,7 @@ export class MidiOutputPort implements MidiTarget {
   private readonly port: MIDIOutput;
   private readonly sendBuf3 = new Uint8Array(3);
   private readonly sendBuf2 = new Uint8Array(2);
+  private readonly sendBuf1 = new Uint8Array(1);
 
   constructor(port: MIDIOutput) {
     this.port = port;
@@ -148,17 +149,45 @@ export class MidiOutputPort implements MidiTarget {
   }
 
   receive(event: MidiEvent): void {
-    const statusByte = (event.status << 4) | event.channel;
+    this.sendRaw(event.status, event.channel, event.data1, event.data2, event.timestamp);
+  }
 
-    if (event.status === Status.PROGRAM_CHANGE || event.status === Status.CHANNEL_AFTERTOUCH) {
+  /**
+   * Channel-voice send without a MidiEvent object — the hot path for the
+   * out-forwarder, which rewrites the channel and must not mutate the bus's
+   * shared event. `timestamp` is a DOMHighResTimeStamp; a future value asks
+   * the MIDI subsystem to hold the bytes until then (the out-lane lookahead),
+   * 0/absent sends now.
+   */
+  sendRaw(status: Status, channel: Channel, data1: number, data2: number, timestamp = 0): void {
+    const statusByte = (status << 4) | channel;
+
+    if (status === Status.PROGRAM_CHANGE || status === Status.CHANNEL_AFTERTOUCH) {
       this.sendBuf2[0] = statusByte;
-      this.sendBuf2[1] = event.data1;
-      this.port.send(this.sendBuf2, event.timestamp);
+      this.sendBuf2[1] = data1;
+      this.port.send(this.sendBuf2, timestamp);
     } else {
       this.sendBuf3[0] = statusByte;
-      this.sendBuf3[1] = event.data1;
-      this.sendBuf3[2] = event.data2;
-      this.port.send(this.sendBuf3, event.timestamp);
+      this.sendBuf3[1] = data1;
+      this.sendBuf3[2] = data2;
+      this.port.send(this.sendBuf3, timestamp);
+    }
+  }
+
+  /** System-realtime send (0xF8 clock, 0xFA/0xFC start/stop): one raw byte,
+   * optionally future-stamped — the out mirror of `connectRealtime`. */
+  sendRealtime(byte: number, timestamp = 0): void {
+    this.sendBuf1[0] = byte;
+    this.port.send(this.sendBuf1, timestamp);
+  }
+
+  /** Cancel queued future-stamped sends. Guarded: `MIDIOutput.clear()` is in
+   * the spec but not every browser ships it — absent, the pending bytes play
+   * out and the caller's explicit note-offs (sent after) still land last. */
+  clear(): void {
+    const port = this.port as { clear?: () => void };
+    if (typeof port.clear === "function") {
+      port.clear();
     }
   }
 

@@ -29,6 +29,12 @@ export interface SlotConfig {
   collapsed?: boolean;
   /** Follows the master transport (child clock mode). */
   sync?: boolean;
+  /** Hardware MIDI out: a named output port (null = OFF). Routing, not
+   * chrome — it travels with presets and ghosts where the gear is absent. */
+  hwPort?: string | null;
+  /** The hardware channel the route rewrites onto (defaults to mirror the
+   * slot's OUT channel the first time a port is picked). */
+  hwChannel?: Channel;
 
   children?: SlotConfig[];
 }
@@ -37,7 +43,7 @@ export function createLeafSlot(
   id: string,
   name: string,
   pluginId: string,
-  options: Partial<Pick<SlotConfig, "inputDevice" | "midiChannel" | "outputChannel" | "collapsed" | "sync">> = {}
+  options: Partial<Pick<SlotConfig, "inputDevice" | "midiChannel" | "outputChannel" | "collapsed" | "sync" | "hwPort" | "hwChannel">> = {}
 ): SlotConfig {
   return {
     id,

@@ -807,27 +807,55 @@ reach the bus, UI ghosting both ways + vanished-port ghost + step-away
 drop, reload restoring the name ghosted, preset snapshot carrying no
 `ui`, INT restored).
 
-### 27. [ ] MIDI out — the rack drives gear
-`MidiOutputPort` gets its callers. Routing: a sequencer's OUT (or the
-main bus — played input echoed through, soft-thru) addresses a named
-output port + channel; the mount-time `preferredTarget` wiring stays,
-hardware is one more target kind. Timing is item 22's mapping inverted:
-scheduled events carry their audible AudioContext frame — convert
-frame→`performance.now()` ms through `getOutputTimestamp` and hand
-`MIDIOutput.send(data, timestamp)` the future stamp, so hardware hears
-the same lookahead the instrument rings do (the scheduling clock's
-24 ms). The events must surface from the sequencer processors, which
-today write straight into instrument rings — the `__position` idiom
-extended: the processor posts its scheduled batch (status/note/vel/
-frame) as it emits, nothing re-derived. Clock out is the mirror of item
-26: 0xF8 at 24 ppqn derived absolutely from the anchor (`frac(beats)`,
-never an accumulator — the LFO phase rule), 0xFA/0xFC on transport
-edges, phase-continuous across `setBpm` re-anchors. Hygiene is
-non-negotiable: every routed note tracks its off, and stop, eject,
-retarget and pattern mute flush hanging notes (tracked offs first, CC
-123 all-notes-off as the belt-and-braces) — a DAW that leaves gear
-droning fails the ear test by definition. Out routing persists per slot;
-clock out is a transport-strip toggle persisted on the session.
+### 27. [~] MIDI out — the rack drives gear
+Built, awaiting the owner's jam with real gear. `MidiOutputPort` got its
+callers — and the planned processor surfacing turned out already built:
+the three sequencer drain loops re-dispatch every scheduled event onto
+the main bus WITH its frame stamp intact, so MIDI out is a bus
+subscriber (`MidiOutSender`, `midi/transport/midi-out.ts`), one
+shell-owned instance, one subscription. A route per midi-source slot
+(HW port stepper `OFF | <outputs>` + HW CH stepper in the slot header;
+ghost idioms from item 26 — a vanished name shows ghosted and re-attaches
+on hot-plug, HW CH ghosts while OFF, the first pick mirrors the OUT
+channel): events on the slot's bus OUT channel forward with the channel
+nibble rewritten — soft-thru falls out of the junction (a played
+keyboard routed onto that channel echoes through), and a loop guard
+skips events whose `source` is the route's own port. Timing is item
+22's mapping inverted: the frame stamp (mod 2^24, signed-window
+unwrapped) maps through `getOutputTimestamp` to a FUTURE
+`MIDIOutput.send` stamp — hardware hears the instrument rings'
+lookahead, frame 0 = live = now, `sendRaw` keeps the hot path
+allocation-free. Hygiene: per-route sounding set; flush = `clear()`
+(guarded — not every browser ships it), tracked offs, CC 123, the
+releases stamped now+40 ms so in-flight future-stamped ons can never
+outlive them where clear() is missing; fires on transport stop,
+retarget, OFF, eject and pagehide; a vanished port just drops tracking.
+Clock out (`ClockOutSender`) is item 26 mirrored: 0xFA on the anchor,
+0xF8 at 24 ppqn with tick k's time ABSOLUTE from the anchor pair (never
+an accumulator), 0xFC + clear on stop, phase-continuous across `setBpm`
+(next index recomputed from the time already scheduled through);
+broadcast to every output EXCEPT the active clock-IN source (the
+feedback guard — notes still flow there); the ~300 ms horizon tops up
+off MOTION's "automation" worklet tick clock, reused (hidden tabs clamp
+timers, not ports — no new worklet file). The live battery caught one
+design flaw: per-batch `getOutputTimestamp` reads wobble ±0.5 ms
+(quantization), and that rode every tick as spacing jitter — the fix is
+one held base pair (`ContextClockMap`, re-synced only past 2 ms of real
+drift), after which spacing is exact to ±0.05 ms at 120 and 140 with
+clean seams. Persistence: `hwPort`/`hwChannel` per slot entry,
+`transport.clockOut` on the session — routing, not chrome: they travel
+with presets and dirty like any setting (`ui.clockSource` stays the lone
+machine-environment exception); CLK ghosts with zero outputs.
+Live-verified (fake `MIDIOutput` under the real port class: frame→stamp
+exact to 0.0 ms, nibble rewritten, live events stamped now, wrong
+channel + own-source events not forwarded; stop/retarget/eject flush
+order clear→offs→CC123 with sounding cleared; sequels end-to-end 4
+ons/4 offs all future-stamped; tick spacing exact at both tempos,
+FA…F8…FC framing, excluded port 0 ticks while its notes flow; reload
+restores the route ghosted + CLK state, snapshot carries hwPort/clockOut
+and no `ui`; vanished-name step-away drops to a real port or OFF).
+Pattern-mute flush and SONG-driven mute hygiene ride the sequencers' own
+emitted offs (verified balanced); mute-specific flushing was not needed.
 
 ### 28. [ ] The patchbay — ports become visible
 Access and routing stop being invisible defaults. Permission goes

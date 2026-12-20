@@ -43,6 +43,11 @@ export interface RackSlotEntry {
   auxMixer?: Record<string, ChannelStripState>;
   collapsed: boolean;
   sync: boolean;
+  /** Hardware MIDI out route (midi-source slots): a named output port (null
+   * = OFF) and the channel rewritten onto it. Routing, not chrome — travels
+   * with presets; an absent port ghosts until hot-plug (the item-26 idiom). */
+  hwPort?: string | null;
+  hwChannel?: number;
   /** Rack row index (rows are the arrangement unit — devices sit side by side). */
   row: number;
   /** Device state snapshot from plugin.getState(); absent for self-persisting devices. */
@@ -53,8 +58,9 @@ export interface RackSession {
   version: number;
   slotCounter: number;
   slots: RackSlotEntry[];
-  /** Master transport settings. */
-  transport?: { bpm: number };
+  /** Master transport settings. `clockOut`: broadcast MIDI clock to
+   * connected gear — routing like the slots' hwPort, so it travels. */
+  transport?: { bpm: number; clockOut?: boolean };
   /** Mixer bus levels (the strips persist per slot in `slots[].mixer`). */
   mixer?: { master: number; click: number };
   /** Workspace chrome state (docked panels). Never part of a preset. */
@@ -111,6 +117,9 @@ function sanitizeEntry(raw: unknown, index: number): RackSlotEntry | null {
     auxMixer: sanitizeAuxMixer(e.auxMixer),
     collapsed: e.collapsed === true,
     sync: e.sync === true,
+    hwPort: typeof e.hwPort === "string" && e.hwPort.length > 0 ? e.hwPort : null,
+    // Absent stays absent: the first port pick defaults it to mirror OUT.
+    hwChannel: typeof e.hwChannel === "number" ? clampChannel(e.hwChannel, 0) : undefined,
     // Legacy sessions (no row) flow into ONE row — it wraps to fill the
     // viewport, so wide screens stay fully used until the user makes rows.
     row: typeof e.row === "number" && Number.isFinite(e.row)
@@ -149,7 +158,8 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
   const slots = parsed.slots
     .map((raw, index) => sanitizeEntry(raw, index))
     .filter((e): e is RackSlotEntry => e !== null);
-  const rawBpm = (parsed.transport as { bpm?: unknown } | undefined)?.bpm;
+  const rawTransport = parsed.transport as { bpm?: unknown; clockOut?: unknown } | undefined;
+  const rawBpm = rawTransport?.bpm;
   const rawMixer = parsed.mixer as { master?: unknown; click?: unknown } | undefined;
   const rawUi = parsed.ui as {
     mixerCollapsed?: unknown;
@@ -171,6 +181,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
       bpm: typeof rawBpm === "number" && Number.isFinite(rawBpm)
         ? Math.max(20, Math.min(300, Math.round(rawBpm)))
         : 120,
+      clockOut: rawTransport?.clockOut === true,
     },
     mixer: {
       master: sanitizeBusGain(rawMixer?.master, 0.8),

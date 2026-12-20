@@ -26,7 +26,7 @@ import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots } from "
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
 import { captureBus } from "../core/capture-bus";
 import type { Plugin, InstrumentPlugin } from "../core/types";
-import { isInstrumentPlugin, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isTransportChild } from "../core/types";
+import { isInstrumentPlugin, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isMidiSourcePlugin, isTransportChild } from "../core/types";
 import { RackSession, RackSlotEntry, loadRackSession, saveRackSession } from "../core/rack-storage";
 import {
   AppPreset,
@@ -54,6 +54,7 @@ import { MidiControlAdapter } from "../control/adapters/midi-adapter";
 import { MixerEngine, ChannelStripState, stripTargetId } from "../mixer";
 import { TransportController } from "../midi/transport/transport-controller";
 import { ClockFollower } from "../midi/transport/clock-follower";
+import { MidiOutSender, ClockOutSender } from "../midi/transport/midi-out";
 import { addWorkletModuleOnce } from "../runtime/worklet-modules";
 
 import "./device-slot/device-slot";
@@ -147,6 +148,9 @@ export class Daw extends LitElement {
   private mixerEngine: MixerEngine;
   /** External MIDI clock in (item 26): follows one input's realtime lane. */
   private clockFollower = new ClockFollower(this.transport);
+  /** MIDI out (item 27): per-slot routes to hardware + clock broadcast. */
+  private midiOut: MidiOutSender | null = null;
+  private clockOutSender: ClockOutSender | null = null;
 
   private plugins = new Map<string, Plugin>();
   // One "aux-outputs-changed" listener per separate-outs device (by slot id).
@@ -207,6 +211,15 @@ export class Daw extends LitElement {
   @state()
   private midiInputNames: string[] = [];
 
+  // Connected MIDI output names (the slots' HW steppers; CLK ghosts empty).
+  @state()
+  private midiOutputNames: string[] = [];
+
+  // MIDI clock out — routing, not chrome: persists on the session's
+  // transport block and travels with presets, unlike ui.clockSource.
+  @state()
+  private clockOutEnabled = false;
+
   // Board focus is a gesture, not a setting (like capture arming): it hides
   // the rack, so a reload never restores into it.
   @state()
@@ -248,8 +261,12 @@ export class Daw extends LitElement {
   };
 
   // The reload backstop: whatever in-session triggers missed, the session is
-  // snapshotted synchronously before the page goes away.
-  private onPageHide = () => this.saveSessionNow();
+  // snapshotted synchronously before the page goes away — and routed gear
+  // gets its releases (a closed tab must never leave a note droning).
+  private onPageHide = () => {
+    this.midiOut?.flushAll();
+    this.saveSessionNow();
+  };
   // Panels dispatch composed "change" events that bubble all the way up here;
   // any of them means device state moved, so the session snapshot is stale.
   private onAnyControlChange = () => this.scheduleSessionSave();
@@ -297,14 +314,20 @@ export class Daw extends LitElement {
       input.connect(this.midiBus);
     }
     this.midiInputNames = this.midi.inputNames();
+    this.midiOutputNames = this.midi.outputNames();
+    this.midiOut = new MidiOutSender(this.audioContext, this.midiBus, this.midi, this.transport);
+    this.clockOutSender = new ClockOutSender(this.audioContext, this.transport, this.midi);
     this.midi.onPortChange((port, event) => {
       if (event === "connected" && "connect" in port) {
         (port as any).connect(this.midiBus);
       }
       this.midiInputNames = this.midi.inputNames();
+      this.midiOutputNames = this.midi.outputNames();
       // A stored clock source re-attaches when its port reappears and goes
-      // inert (name kept, stepper ghosts) when it vanishes.
+      // inert (name kept, stepper ghosts) when it vanishes; out routes the
+      // same (a vanished port's route sits inert, name kept).
       this.resolveClockSource();
+      this.midiOut?.resolvePorts();
     });
 
     this.keyboard = new KeyboardController();
@@ -330,6 +353,9 @@ export class Daw extends LitElement {
       this.mixerBodyHeight = stored.ui?.mixerHeight ?? null;
       this.clockSource = stored.ui?.clockSource ?? null;
       this.resolveClockSource();
+      this.clockOutSender?.setExcludedPort(this.clockSource);
+      this.clockOutEnabled = stored.transport?.clockOut === true;
+      if (this.clockOutEnabled) this.clockOutSender?.setEnabled(true);
       await this.restoreSession(stored);
     } else {
       // First launch on a short window: the board starts folded so the rack
@@ -399,6 +425,8 @@ export class Daw extends LitElement {
       this.midiAdapter = null;
     }
     this.clockFollower.dispose();
+    this.midiOut?.dispose();
+    this.clockOutSender?.dispose();
   }
 
   // --- External MIDI clock (item 26) ---
@@ -408,6 +436,9 @@ export class Daw extends LitElement {
     if (name === this.clockSource) return;
     this.clockSource = name;
     this.resolveClockSource();
+    // The feedback guard moves with the source: clock out never echoes back
+    // at the device the rack is following.
+    this.clockOutSender?.setExcludedPort(name);
     this.scheduleSessionSave();
   }
 
@@ -439,6 +470,37 @@ export class Daw extends LitElement {
     const name = (e as CustomEvent).detail.source as string | null;
     this.setClockSource(name);
   };
+
+  // --- MIDI out (item 27) ---
+
+  private onClockOut = (e: Event) => {
+    const enabled = (e as CustomEvent).detail.enabled === true;
+    if (enabled === this.clockOutEnabled) return;
+    this.clockOutEnabled = enabled;
+    this.clockOutSender?.setEnabled(enabled);
+    this.scheduleSessionSave();
+  };
+
+  /**
+   * Reconcile the sender's route table with the slot tree: one route per
+   * midi-source slot (OFF routes included — they carry the bus channel so a
+   * later port pick is live at once). Runs on restore, mount, eject and
+   * every header edit; the sender flushes retargets itself.
+   */
+  private syncMidiOutRoutes() {
+    if (!this.midiOut) return;
+    for (const slot of this.leafSlots()) {
+      const plugin = this.plugins.get(slot.id);
+      if (!plugin || !isMidiSourcePlugin(plugin)) continue;
+      const busChannel = (slot.outputChannel ?? 0) as Channel;
+      this.midiOut.setRoute(
+        slot.id,
+        busChannel,
+        slot.hwPort ?? null,
+        (slot.hwChannel ?? busChannel) as Channel
+      );
+    }
+  }
 
   // --- Rack construction ---
 
@@ -521,6 +583,8 @@ export class Daw extends LitElement {
           inputDevice: entry.inputDevice,
           collapsed: entry.collapsed,
           sync: entry.sync,
+          hwPort: entry.hwPort ?? null,
+          hwChannel: entry.hwChannel as Channel | undefined,
         })
       );
     }
@@ -563,6 +627,7 @@ export class Daw extends LitElement {
       this.routeSlot(slot, entry.mixer, entry.auxMixer);
       this.wireSync(slot.id, entry.sync);
     }
+    this.syncMidiOutRoutes();
   }
 
   /** `fresh`: the device must not read any slot-scoped stored state — a new
@@ -728,6 +793,7 @@ export class Daw extends LitElement {
     });
     await this.instantiateSlot(slot, true);
     this.routeSlot(slot);
+    this.syncMidiOutRoutes();
     if (slot.sync) this.wireSync(slot.id, true);
     const rows = [...(this.slotTree.children ?? [])];
     if (rows.length === 0) {
@@ -752,6 +818,8 @@ export class Daw extends LitElement {
     // plugin that is ramping down or disposed.
     getParamDirectory().unregister(slotId);
     if (isClockObserver(plugin)) this.transport.unobserve(plugin);
+    // Routed gear gets its releases before the device goes away.
+    this.midiOut?.removeRoute(slotId);
 
     // Ramp to silence before teardown so the unmount never clicks.
     if (!silent && isAudioProducer(plugin)) {
@@ -878,6 +946,8 @@ export class Daw extends LitElement {
           auxMixer: this.saveAuxStrips(slot.id, plugin),
           collapsed: slot.collapsed === true,
           sync: slot.sync === true,
+          hwPort: slot.hwPort ?? null,
+          hwChannel: slot.hwChannel,
           row: rowIndex,
           // Rest values: an automated param reads what it held before the
           // module took it, never the mid-sweep value.
@@ -889,7 +959,7 @@ export class Daw extends LitElement {
       version: 1,
       slotCounter: this.slotCounter,
       slots,
-      transport: { bpm: this.transport.bpm },
+      transport: { bpm: this.transport.bpm, clockOut: this.clockOutEnabled },
       mixer: { master: this.mixerEngine.masterGain, click: this.mixerEngine.clickGain },
     };
   }
@@ -1139,6 +1209,8 @@ export class Daw extends LitElement {
   }
 
   private onSlotConfigChanged() {
+    // Header edits include the HW out steppers — keep the sender in step.
+    this.syncMidiOutRoutes();
     this.scheduleSessionSave();
   }
 
@@ -1196,7 +1268,10 @@ export class Daw extends LitElement {
         .audioContext=${this.audioContext}
         .clockSources=${this.midiInputNames}
         .clockSource=${this.clockSource}
+        .clockOut=${this.clockOutEnabled}
+        .hasOutputs=${this.midiOutputNames.length > 0}
         @clock-source=${this.onClockSource}
+        @clock-out=${this.onClockOut}
       >
         <preset-bar
           slot="menu"

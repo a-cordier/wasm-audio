@@ -89,6 +89,17 @@ export class DeviceSlot extends LitElement {
   private availableInputs: string[] = [];
 
   @state()
+  private availableOutputs: string[] = [];
+
+  // Hardware MIDI out route (midi-source slots): port name (null = OFF) and
+  // the channel rewritten onto the wire — the shell owns the actual sender.
+  @state()
+  private hwPort: string | null = null;
+
+  @state()
+  private hwChannel: Channel = 0 as Channel;
+
+  @state()
   private learning = false;
 
   @state()
@@ -115,6 +126,8 @@ export class DeviceSlot extends LitElement {
     this.midiChannel = this.config?.midiChannel ?? "omni";
     this.outputChannel = this.config?.outputChannel ?? (0 as Channel);
     this.inputDevice = this.config?.inputDevice ?? "all";
+    this.hwPort = this.config?.hwPort ?? null;
+    this.hwChannel = (this.config?.hwChannel ?? this.config?.outputChannel ?? 0) as Channel;
     this.collapsed = this.config?.collapsed === true;
     this.setupCoreFeatures();
   }
@@ -189,12 +202,15 @@ export class DeviceSlot extends LitElement {
   private syncDeviceList() {
     if (!this.midi) {
       this.availableInputs = [];
+      this.availableOutputs = [];
       return;
     }
     this.availableInputs = this.midi.inputNames();
+    this.availableOutputs = this.midi.outputNames();
     this.portChangeCleanup?.();
     this.portChangeCleanup = this.midi.onPortChange(() => {
       this.availableInputs = this.midi!.inputNames();
+      this.availableOutputs = this.midi!.outputNames();
     });
   }
 
@@ -365,6 +381,35 @@ export class DeviceSlot extends LitElement {
     this.notifyConfigChanged();
   }
 
+  // --- Hardware MIDI out (the SOURCE-stepper semantics from the transport
+  // strip: OFF first, then every output; a vanished stored name is not in
+  // the cycle, so stepping away from it drops it) ---
+
+  private stepHwPort(dir: 1 | -1) {
+    if (this.config?.mode !== "leaf" || !this.plugin) return;
+    const cycle: (string | null)[] = [null, ...this.availableOutputs];
+    const idx = this.hwPort === null ? 0 : cycle.indexOf(this.hwPort);
+    const next = idx === -1
+      ? dir === 1 ? cycle[cycle.length > 1 ? 1 : 0] : null
+      : cycle[(idx + dir + cycle.length) % cycle.length];
+    if (next === this.hwPort) return;
+    // The first pick defaults the wire channel to mirror the bus OUT.
+    if (this.hwPort === null && next !== null && this.config.hwChannel === undefined) {
+      this.hwChannel = this.outputChannel;
+      this.config.hwChannel = this.hwChannel;
+    }
+    this.hwPort = next;
+    this.config.hwPort = next;
+    this.notifyConfigChanged();
+  }
+
+  private stepHwChannel(delta: number) {
+    if (this.config?.mode !== "leaf" || !this.plugin) return;
+    this.hwChannel = Math.max(0, Math.min(15, this.hwChannel + delta)) as Channel;
+    this.config.hwChannel = this.hwChannel;
+    this.notifyConfigChanged();
+  }
+
   private onDeviceChange(e: Event) {
     const select = e.target as HTMLSelectElement;
     this.inputDevice = select.value;
@@ -389,6 +434,11 @@ export class DeviceSlot extends LitElement {
 
   private get outChannelDisplay(): string {
     return `CH ${this.outputChannel + 1}`;
+  }
+
+  /** A stored route whose port vanished: shown ghosted, the sender inert. */
+  private get hwPortMissing(): boolean {
+    return this.hwPort !== null && !this.availableOutputs.includes(this.hwPort);
   }
 
   private get kbActive(): boolean {
@@ -902,6 +952,30 @@ export class DeviceSlot extends LitElement {
                 <button class="ch-btn" @click=${() => this.onOutChannelChange(1)}>+</button>
               </div>
             </div>
+            <div
+              class=${classMap({ "control-group": true, "hw-missing": this.hwPortMissing })}
+              title=${this.hwPortMissing
+                ? "device not connected"
+                : "hardware MIDI out — OFF or an output port"}
+            >
+              <label class="control-label">HW</label>
+              <div class="channel-control hw-port">
+                <button class="ch-btn" @click=${() => this.stepHwPort(-1)}>-</button>
+                <lcd-element .text=${this.hwPort ?? "OFF"}></lcd-element>
+                <button class="ch-btn" @click=${() => this.stepHwPort(1)}>+</button>
+              </div>
+            </div>
+            <div
+              class=${classMap({ "control-group": true, "hw-off": this.hwPort === null })}
+              title=${this.hwPort === null ? "no hardware out routed" : "hardware channel"}
+            >
+              <label class="control-label">HW CH</label>
+              <div class="channel-control">
+                <button class="ch-btn" ?disabled=${this.hwPort === null} @click=${() => this.stepHwChannel(-1)}>-</button>
+                <lcd-element .text=${`CH ${this.hwChannel + 1}`}></lcd-element>
+                <button class="ch-btn" ?disabled=${this.hwPort === null} @click=${() => this.stepHwChannel(1)}>+</button>
+              </div>
+            </div>
           `
         : nothing}
     `;
@@ -1099,6 +1173,24 @@ export class DeviceSlot extends LitElement {
     .ch-btn:active {
       background: var(--button-active-background-color, #192734);
       color: var(--button-active-label-color, #b4d455);
+    }
+
+    .ch-btn:disabled {
+      opacity: var(--slot-ghost-opacity, 0.35);
+      cursor: default;
+    }
+
+    /* Port names need more glass than "CH 16". */
+    .channel-control.hw-port {
+      --lcd-screen-width: var(--slot-hw-lcd-width, 72px);
+    }
+
+    /* A routed port that vanished, or no route at all: the group ghosts in
+     * place (conditional relevance — never removed). */
+    .control-group.hw-missing lcd-element,
+    .control-group.hw-off lcd-element,
+    .control-group.hw-off .control-label {
+      opacity: var(--slot-ghost-opacity, 0.35);
     }
 
     .device-select {

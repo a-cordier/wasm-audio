@@ -47,6 +47,14 @@ export class TransportBar extends LitElement {
   @property({ attribute: false })
   clockSource: string | null = null;
 
+  /** MIDI clock out: broadcast 0xF8/0xFA/0xFC to connected gear. */
+  @property({ attribute: false })
+  clockOut = false;
+
+  /** Whether any MIDI output port exists — CLK ghosts without one. */
+  @property({ attribute: false })
+  hasOutputs = false;
+
   @state()
   private playing = false;
 
@@ -144,6 +152,14 @@ export class TransportBar extends LitElement {
     }));
   }
 
+  private toggleClockOut = () => {
+    this.dispatchEvent(new CustomEvent("clock-out", {
+      detail: { enabled: !this.clockOut },
+      bubbles: true,
+      composed: true,
+    }));
+  };
+
   private onTap = () => {
     const now = performance.now();
     if (this.tapTimes.length > 0 && now - this.tapTimes[this.tapTimes.length - 1] > TAP_TIMEOUT_MS) {
@@ -205,6 +221,12 @@ export class TransportBar extends LitElement {
           <lcd-element .text=${this.clockSource ?? "INT"}></lcd-element>
           <button class="inc-btn" @click=${() => this.stepSource(1)}>+</button>
         </div>
+        <button
+          class=${classMap({ "tap-btn": true, "clk-btn": true, active: this.clockOut && this.hasOutputs })}
+          ?disabled=${!this.hasOutputs}
+          title=${this.hasOutputs ? "send MIDI clock to connected gear" : "no MIDI outputs"}
+          @click=${this.toggleClockOut}
+        >CLK</button>
         </div>
         <div class="side menu"><slot name="menu"></slot></div>
       </div>
@@ -306,6 +328,12 @@ export class TransportBar extends LitElement {
 
     .source-group.ghost lcd-element {
       opacity: var(--transport-ghost-opacity, 0.35);
+    }
+
+    .clk-btn.active {
+      background: var(--transport-active-color, #b4d455);
+      color: var(--darker, #15202b);
+      border-color: var(--transport-active-color, #b4d455);
     }
   `;
 }

@@ -24,7 +24,21 @@ start/stop/setBpm calls — tempo is window-elapsed over the tick stamps
 (newest − oldest, so interior jitter telescopes away; never a median or
 per-interval math) behind a ±0.75 BPM deadband, so jitter never
 re-anchors children; the transport strip's SOURCE stepper picks the port
-(BPM ghosts while following). **Scheduled
+(BPM ghosts while following). **MIDI out is the arrow reversed**
+(`midi/transport/midi-out.ts`): the sequencer drains already re-emit
+every scheduled event onto the bus frame-stamped, so `MidiOutSender` is
+a bus subscriber — per-slot HW PORT/CH steppers route a slot's OUT
+channel to hardware (channel rewritten, soft-thru free, own-source loop
+guard), frames map to FUTURE `MIDIOutput.send` stamps through ONE held
+`getOutputTimestamp` base (per-call reads wobble ±0.5 ms — `ContextClockMap`),
+and the flush rule is non-negotiable: clear() → tracked offs → CC 123,
+stamped +40 ms so in-flight ons never outlive their release, on stop,
+retarget, eject and pagehide. `ClockOutSender` broadcasts 0xF8 at
+24 ppqn from absolute anchor math (tick k = anchor + k·(60/bpm)/24,
+never an accumulator) to every output except the clock-IN source, pumped
+by MOTION's "automation" tick worklet; routes and the CLK toggle are
+routing, not chrome — they persist on slots / the session transport
+block and travel with presets, unlike `ui.clockSource`. **Scheduled
 MIDI events carry their audible AudioContext frame (mod 2^24) in ring slot
 +3** — the sequencer emits from a 24 ms-lookahead scheduling clock and
 instrument processors take only events due in the current block
