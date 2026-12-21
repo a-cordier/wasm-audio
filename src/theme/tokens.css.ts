@@ -107,9 +107,11 @@ const darkColors = `
     --control-cursor-color: #cdd6f4;
     --control-top-color: #11111b;
     --control-label-color: var(--moonbeam);
-    /* Tucked into the box, as deployed: the lavender silkscreen stays
-       legible over the dark gear teeth, so dark keeps the compact stack
-       (light needs real clearance — dark ink on a visible gear). */
+    /* The deepest allowed tuck: knob-element clamps the actual gap to
+       knob-size x -0.1 (a var() in a :root token would resolve against
+       the root, not the knob), so big knobs (48px+) keep this compact
+       -5px exactly while small knobs (tape's 34px, the strips' 22px)
+       relax toward 0 and the label never sits on the visible gear. */
     --knob-label-gap: -5px;
 
     --button-disposed-background-color: #313244;

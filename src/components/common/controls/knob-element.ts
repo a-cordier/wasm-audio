@@ -178,7 +178,17 @@ export class Knob extends LitElement {
         color: var(--control-label-color);
         display: flex;
         justify-content: center;
-        margin-top: var(--knob-label-gap, -5px);
+        /* The themed gap is the floor of a size-dependent tuck anchored
+         * on two judged points: 46px panel knobs stay tight (-4.7) while
+         * 34px (tape) knobs barely tuck (-1.6) and anything smaller
+         * clears the gear entirely — the eye set the line, not a ratio.
+         * A positive themed gap (light: +2px) wins outright — clamp's
+         * min beats its max when they cross. */
+        margin-top: clamp(
+          var(--knob-label-gap, -5px),
+          calc((var(--knob-size, 100px) * var(--density) - 28px) * -0.26),
+          0px
+        );
       }
 
       .label-left .label {

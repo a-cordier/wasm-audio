@@ -120,10 +120,16 @@ passes. An amber pass was tried and superseded by the TE direction in
 the same session. **What the light exposed** (fixes after the owner's
 eye pass, verified against a live build of the pre-theme commit —
 subtree geometry hashes identical): layout is sacred — the knob
-label's tuck became the per-skin token `--knob-label-gap` (+2px
-wherever the gear ring is visible, or a tucked label sits ON the
-teeth; a proportional tuck was tried first and rolled back — it moved
-every label off its deployed position). Knobs keep the dark style —
+label's tuck became the per-skin token `--knob-label-gap`, and then —
+once Mocha made dark's gear ring visible too and tape's 34px knobs
+collided — the FLOOR of a size-dependent clamp computed in
+knob-element (`clamp(gap, (size - 28px) x -0.26, 0)`; a var() inside
+a :root token resolves against the root, so the math must live where
+--knob-size is in scope). The line runs through two judged anchors,
+not a ratio: 46px panel knobs stay tight (-4.7), tape's 34px barely
+tuck (-1.6, the eye asked twice), 22px strips clear the gear at 0;
+light's +2px wins outright because clamp's min beats its max when
+they cross. Knobs keep the dark style —
 ring and cap both dark, but a clear value step apart, or the cap
 vanishes and the rotating gear silhouette reads as misalignment. And
 the menu dock's group gap (26px) must beat the steppers' internal
