@@ -84,7 +84,7 @@ export class ThemeBar extends LitElement {
       display: flex;
       align-items: center;
       gap: 14px;
-      height: var(--preset-bar-height, 24px);
+      height: var(--preset-bar-height, 22px);
       --lcd-font-size: 11px;
     }
 
@@ -106,8 +106,8 @@ export class ThemeBar extends LitElement {
       -webkit-user-select: none;
     }
 
-    .theme-lcd { --lcd-screen-width: 60px; }
-    .size-lcd { --lcd-screen-width: 38px; }
+    .theme-lcd { --lcd-screen-width: 52px; }
+    .size-lcd { --lcd-screen-width: 40px; }
 
     lcd-element {
       height: 100%;

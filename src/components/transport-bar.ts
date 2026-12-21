@@ -259,20 +259,22 @@ export class TransportBar extends LitElement {
       width: 100%;
       border-bottom: 1px solid var(--medium);
       background: var(--transport-bar-bg);
-      --lcd-screen-width: 52px;
+      --lcd-screen-width: 46px;
       --lcd-font-size: 11px;
     }
 
     /* Transport centred; the global menu (presets…) docks right. The two
      * sides share the free space equally while the menu fits its half; a
      * narrower bar collapses the left spacer first, then wraps the menu
-     * onto its own line — nothing ever leaves the viewport. */
+     * onto its own line — nothing ever leaves the viewport.
+     * Height budget (U3): one row ≈ 38px, wrapped ≈ 62px — the strip is
+     * chrome, the rack gets the rest. */
     .bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px 18px;
-      padding: 6px 1.5em;
+      gap: 4px 12px;
+      padding: 4px 1em;
     }
 
     .side {
@@ -283,7 +285,7 @@ export class TransportBar extends LitElement {
     .transport {
       display: flex;
       align-items: center;
-      gap: 18px;
+      gap: 10px;
     }
 
     /* The menu dock holds chrome groups (theme-bar, preset-bar): the gap
@@ -298,8 +300,8 @@ export class TransportBar extends LitElement {
     }
 
     .round-btn {
-      width: 30px;
-      height: 30px;
+      width: 26px;
+      height: 26px;
       border-radius: 4px;
       border: 1px solid var(--light-secondary);
       background: var(--dark-secondary);
@@ -323,8 +325,8 @@ export class TransportBar extends LitElement {
 
     .inc-btn,
     .tap-btn {
-      height: 24px;
-      padding: 0 8px;
+      height: 22px;
+      padding: 0 7px;
       font-size: 0.6em;
       font-weight: 700;
       background: var(--dark-secondary);
@@ -341,7 +343,7 @@ export class TransportBar extends LitElement {
     }
 
     .position {
-      --lcd-screen-width: 64px;
+      --lcd-screen-width: 56px;
     }
 
     .source-group {

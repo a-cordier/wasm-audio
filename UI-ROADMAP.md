@@ -155,10 +155,21 @@ skin.
 Each item is small and screenshot-driven; land them as separate passes so
 the eye can veto one without losing the others.
 
-### U3. [ ] Transport strip diet
+### U3. [x] Transport strip diet — done 2026-12-21
 Two sparse rows today. Tighten the clusters, let the preset bar share the
 row until width forces the wrap, and give the strip a height budget. The
 chrome-never-leaves-the-viewport rule stays.
+
+**As built:** every cluster one step tighter —
+transport gap 18→10px, bar padding 6→4px vertical, play 30→26px,
+stepper/tap buttons 24→22px (preset/theme bars follow via the shared
+`--preset-bar-height` fallback), BPM LCD 52→46, position 64→56, preset
+LCD 124→104, theme LCD 60→52, size LCD 40 (36 clipped "100"). Height
+budget in the strip's comment and in fact: ≥ ~1360px windows fit ONE
+row at **35px** (was 73) — transport, THEME/SIZE and the whole preset
+bar share the line; narrower windows wrap the menu to a second line at
+**61px**. Wrap mechanics untouched; zero LCD clipping measured either
+way.
 
 ### U4. [ ] Rack density
 The slot costs too much chrome for what it frames: header band, outline

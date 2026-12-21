@@ -344,7 +344,7 @@ export class PresetBar extends LitElement {
   static styles = css`
     :host {
       display: block;
-      --lcd-screen-width: var(--preset-lcd-width, 124px);
+      --lcd-screen-width: var(--preset-lcd-width, 104px);
       --lcd-font-size: var(--preset-lcd-font-size, 11px);
     }
 
@@ -352,7 +352,7 @@ export class PresetBar extends LitElement {
       display: flex;
       align-items: center;
       gap: var(--preset-bar-gap, 4px);
-      height: var(--preset-bar-height, 24px);
+      height: var(--preset-bar-height, 22px);
       white-space: nowrap;
     }
 
