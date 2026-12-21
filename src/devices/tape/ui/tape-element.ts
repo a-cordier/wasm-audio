@@ -115,7 +115,7 @@ export class TapeElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--tape-accent, #b08a5a);
+      --control-cursor-color: var(--tape-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -140,15 +140,15 @@ export class TapeElement extends LitElement {
     }
 
     .zone.motor {
-      background: var(--tape-motor-panel-color, #32312d);
+      background: var(--tape-motor-panel-color);
     }
 
     .zone.sampler {
-      background: var(--tape-sampler-panel-color, #2c3134);
+      background: var(--tape-sampler-panel-color);
     }
 
     .zone.head {
-      background: var(--tape-head-panel-color, #33302c);
+      background: var(--tape-head-panel-color);
     }
 
     .zone-label {

@@ -289,21 +289,21 @@ export class ChannelStrip extends LitElement {
       align-items: center;
       width: 100%;
       height: 100%;
-      background: var(--mixer-strip-bg, #192734);
-      border-right: var(--mixer-strip-border, 1px solid #2b3844);
+      background: var(--mixer-strip-bg);
+      border-right: var(--mixer-strip-border);
       padding: 4px 2px;
       gap: 4px;
       box-sizing: border-box;
     }
 
     .strip.master {
-      background: color-mix(in srgb, var(--mixer-strip-bg, #192734) 80%, var(--mixer-fader-thumb, #cbe2f3) 6%);
+      background: color-mix(in srgb, var(--mixer-strip-bg) 80%, var(--mixer-fader-thumb) 6%);
     }
 
     .label {
       font-family: "Space Mono", monospace;
       font-size: 8px;
-      color: var(--mixer-label-color, #cbe2f3);
+      color: var(--mixer-label-color);
       text-transform: uppercase;
       text-align: center;
       white-space: nowrap;
@@ -321,8 +321,8 @@ export class ChannelStrip extends LitElement {
     }
 
     .label.locatable:hover {
-      color: #fff;
-      background: color-mix(in srgb, var(--mixer-label-color, #cbe2f3) 12%, transparent);
+      color: var(--lighter);
+      background: color-mix(in srgb, var(--mixer-label-color) 12%, transparent);
     }
 
     /* EQ zone: the strip's insert section, tinted by function (camaïeu) —
@@ -334,12 +334,12 @@ export class ChannelStrip extends LitElement {
       gap: 2px;
       width: 100%;
       padding: 4px 0 2px;
-      background: var(--mixer-eq-zone-bg, #1c2a38);
+      background: var(--mixer-eq-zone-bg);
       border-radius: 2px;
       --knob-size: 22px;
       --control-label-font-size: 7px;
-      --control-label-color: var(--mixer-label-color, #cbe2f3);
-      --control-cursor-color: var(--mixer-fader-thumb, #cbe2f3);
+      --control-label-color: var(--mixer-label-color);
+      --control-cursor-color: var(--mixer-fader-thumb);
     }
 
     /* Send zone: one knob per effect loop, its own functional tint. */
@@ -350,12 +350,12 @@ export class ChannelStrip extends LitElement {
       gap: 2px;
       width: 100%;
       padding: 4px 0 2px;
-      background: var(--mixer-send-zone-bg, #22303c);
+      background: var(--mixer-send-zone-bg);
       border-radius: 2px;
       --knob-size: 22px;
       --control-label-font-size: 7px;
-      --control-label-color: var(--mixer-label-color, #cbe2f3);
-      --control-cursor-color: var(--mixer-fader-thumb, #cbe2f3);
+      --control-label-color: var(--mixer-label-color);
+      --control-cursor-color: var(--mixer-fader-thumb);
     }
 
     .send-zone .label,
@@ -368,7 +368,7 @@ export class ChannelStrip extends LitElement {
       font-size: 6px;
       font-weight: 700;
       letter-spacing: 0.2em;
-      color: var(--mixer-label-color, #cbe2f3);
+      color: var(--mixer-label-color);
       opacity: 0.55;
       line-height: 1;
     }
@@ -389,7 +389,7 @@ export class ChannelStrip extends LitElement {
       appearance: none;
       width: 40px;
       height: 10px;
-      background: var(--mixer-fader-track, #2b3844);
+      background: var(--mixer-fader-track);
       border-radius: 3px;
       outline: none;
     }
@@ -404,7 +404,7 @@ export class ChannelStrip extends LitElement {
       appearance: none;
       width: 8px;
       height: 12px;
-      background: var(--mixer-fader-thumb, #cbe2f3);
+      background: var(--mixer-fader-thumb);
       border-radius: 2px;
       cursor: pointer;
     }
@@ -412,7 +412,7 @@ export class ChannelStrip extends LitElement {
     .pan-slider::-moz-range-thumb {
       width: 8px;
       height: 12px;
-      background: var(--mixer-fader-thumb, #cbe2f3);
+      background: var(--mixer-fader-thumb);
       border: none;
       border-radius: 2px;
       cursor: pointer;
@@ -427,8 +427,8 @@ export class ChannelStrip extends LitElement {
 
     /* MIDI learn armed: the strip's controls are pick targets. */
     .ctrl-btn.learn.active {
-      background: var(--lcd-led-on-color, #b4d455);
-      color: var(--mixer-bg, #141414);
+      background: var(--lcd-led-on-color);
+      color: var(--mixer-bg);
     }
 
     .ctrl-btn {
@@ -440,8 +440,8 @@ export class ChannelStrip extends LitElement {
       border: none;
       border-radius: 2px;
       cursor: pointer;
-      background: var(--mixer-btn-bg, #2b3844);
-      color: var(--mixer-btn-color, #cbe2f3);
+      background: var(--mixer-btn-bg);
+      color: var(--mixer-btn-color);
       padding: 0;
       line-height: 18px;
       text-align: center;
@@ -453,13 +453,13 @@ export class ChannelStrip extends LitElement {
     }
 
     .ctrl-btn.mute.active {
-      background: var(--mixer-mute-active, #c44a3a);
-      color: #fff;
+      background: var(--mixer-mute-active);
+      color: var(--lighter);
     }
 
     .ctrl-btn.solo.active {
-      background: var(--mixer-solo-active, #b4d455);
-      color: #111;
+      background: var(--mixer-solo-active);
+      color: var(--led-label-color);
     }
 
     .gr-led {
@@ -467,21 +467,21 @@ export class ChannelStrip extends LitElement {
       height: 8px;
       border-radius: 50%;
       align-self: center;
-      background: var(--mixer-meter-bg, #0d1117);
-      border: 1px solid var(--mixer-btn-bg, #2b3844);
+      background: var(--mixer-meter-bg);
+      border: 1px solid var(--mixer-btn-bg);
       box-sizing: border-box;
     }
 
     .gr-led.lit {
-      background: var(--mixer-limiter-led, #d4913a);
-      border-color: var(--mixer-limiter-led, #d4913a);
-      box-shadow: 0 0 4px var(--mixer-limiter-led, #d4913a);
+      background: var(--mixer-limiter-led);
+      border-color: var(--mixer-limiter-led);
+      box-shadow: 0 0 4px var(--mixer-limiter-led);
     }
 
     .db-readout {
       font-family: "Space Mono", monospace;
       font-size: 8px;
-      color: var(--mixer-db-color, #cbe2f3);
+      color: var(--mixer-db-color);
       text-align: center;
       white-space: nowrap;
     }

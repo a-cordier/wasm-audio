@@ -479,7 +479,7 @@ export class MixerElement extends LitElement {
     }
 
     .resize-handle:hover {
-      background: color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 55%, transparent);
+      background: color-mix(in srgb, var(--lcd-led-on-color) 55%, transparent);
     }
 
     /* A dragged height: the body scrolls rather than clip strip controls —
@@ -513,7 +513,7 @@ export class MixerElement extends LitElement {
       align-items: center;
       gap: 10px;
       padding: 6px 1.5em;
-      background: var(--main-panel-color, #181818);
+      background: var(--main-panel-color);
     }
 
     .fold-btn {
@@ -521,7 +521,7 @@ export class MixerElement extends LitElement {
       height: 20px;
       padding: 0;
       background: transparent;
-      color: var(--main-panel-label-color, #fff);
+      color: var(--main-panel-label-color);
       border: none;
       cursor: pointer;
       opacity: 0.7;
@@ -534,7 +534,7 @@ export class MixerElement extends LitElement {
     .mixer-label {
       font-size: 1.1em;
       font-weight: 700;
-      color: var(--main-panel-label-color, #fff);
+      color: var(--main-panel-label-color);
       letter-spacing: 0.08em;
       margin-right: 1em;
     }
@@ -545,18 +545,18 @@ export class MixerElement extends LitElement {
       font-weight: 700;
       letter-spacing: 0.08em;
       padding: 2px 8px;
-      border: 1px solid var(--mixer-btn-bg, #2b3844);
+      border: 1px solid var(--mixer-btn-bg);
       border-radius: 2px;
       background: transparent;
-      color: var(--main-panel-label-color, #fff);
+      color: var(--main-panel-label-color);
       cursor: pointer;
       opacity: 0.45;
     }
 
     .section-btn.active {
       opacity: 1;
-      border-color: var(--lcd-led-on-color, #b4d455);
-      color: var(--lcd-led-on-color, #b4d455);
+      border-color: var(--lcd-led-on-color);
+      color: var(--lcd-led-on-color);
     }
 
     .section-btn:disabled,
@@ -572,7 +572,7 @@ export class MixerElement extends LitElement {
       padding: 0;
       border: none;
       background: transparent;
-      color: var(--main-panel-label-color, #fff);
+      color: var(--main-panel-label-color);
       cursor: pointer;
       opacity: 0.7;
     }
@@ -582,13 +582,13 @@ export class MixerElement extends LitElement {
     }
 
     .max-btn.active {
-      color: var(--lcd-led-on-color, #b4d455);
+      color: var(--lcd-led-on-color);
       opacity: 1;
     }
 
     .mixer-body {
       display: flex;
-      background: var(--mixer-bg, #141414);
+      background: var(--mixer-bg);
       overflow: hidden;
     }
 
@@ -613,9 +613,9 @@ export class MixerElement extends LitElement {
       min-width: 44px;
       max-width: var(--mixer-strip-max-width, 96px);
       border: none;
-      border-right: var(--mixer-strip-border, 1px solid #2b3844);
+      border-right: var(--mixer-strip-border);
       padding: 0;
-      background: color-mix(in srgb, var(--mixer-strip-bg, #192734) 45%, var(--mixer-bg, #141414));
+      background: color-mix(in srgb, var(--mixer-strip-bg) 45%, var(--mixer-bg));
       display: flex;
       align-items: center;
       justify-content: center;
@@ -628,13 +628,13 @@ export class MixerElement extends LitElement {
     .ghost-strip.over,
     .ghost-strip:hover {
       opacity: 1;
-      background: color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 8%, var(--mixer-bg, #141414));
+      background: color-mix(in srgb, var(--lcd-led-on-color) 8%, var(--mixer-bg));
     }
 
     .ghost-plus {
       font-size: 1.1em;
       line-height: 1;
-      color: var(--lcd-led-on-color, #b4d455);
+      color: var(--lcd-led-on-color);
       opacity: 0.6;
     }
 
@@ -649,7 +649,7 @@ export class MixerElement extends LitElement {
       overflow-y: hidden;
       flex: 1;
       scrollbar-width: thin;
-      scrollbar-color: var(--mixer-fader-track, #2b3844) transparent;
+      scrollbar-color: var(--mixer-fader-track) transparent;
     }
 
     .channels-scroll::-webkit-scrollbar {
@@ -657,13 +657,13 @@ export class MixerElement extends LitElement {
     }
 
     .channels-scroll::-webkit-scrollbar-thumb {
-      background: var(--mixer-fader-track, #2b3844);
+      background: var(--mixer-fader-track);
       border-radius: 2px;
     }
 
     .master-section {
       display: flex;
-      border-left: 2px solid var(--mixer-fader-track, #2b3844);
+      border-left: 2px solid var(--mixer-fader-track);
       flex-shrink: 0;
       margin-left: auto;
     }

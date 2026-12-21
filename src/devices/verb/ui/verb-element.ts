@@ -100,7 +100,7 @@ export class VerbElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--verb-accent, #93c5cf);
+      --control-cursor-color: var(--verb-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -121,7 +121,7 @@ export class VerbElement extends LitElement {
       gap: 0.6em;
       padding: 0.7em 1.2em;
       border-radius: 0.4rem;
-      background: var(--verb-tank-panel-color, #2c3134);
+      background: var(--verb-tank-panel-color);
     }
 
     .zone-label {

@@ -124,10 +124,10 @@ export class DevicePicker extends LitElement {
       scrollbar-width: thin;
       padding: 8px;
       box-sizing: border-box;
-      background: var(--browser-rail-bg, #181818);
-      border: 1px solid var(--browser-rail-border, #2b3844);
+      background: var(--browser-rail-bg);
+      border: 1px solid var(--browser-rail-border);
       border-radius: 6px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 8px 24px var(--shadow-color);
       z-index: 10;
     }
 
@@ -136,7 +136,7 @@ export class DevicePicker extends LitElement {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.1em;
-      color: var(--browser-rail-label-color, #e8eef2);
+      color: var(--browser-rail-label-color);
       padding: 0 4px 6px;
     }
   `;

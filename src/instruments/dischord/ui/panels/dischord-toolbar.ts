@@ -321,7 +321,7 @@ export class DischordToolbar extends LitElement {
     /* No red in the theme tokens — the record indicator brings its own. */
     .rec-btn {
       font-size: 0.7em;
-      --rec-color: var(--dischord-miss-color, #d64545);
+      --rec-color: var(--dischord-miss-color);
     }
 
     .rec-btn.active {

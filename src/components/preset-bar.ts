@@ -366,7 +366,7 @@ export class PresetBar extends LitElement {
     }
 
     lcd-element.warn {
-      --lcd-text-color: var(--preset-warn-color, #d4554e);
+      --lcd-text-color: var(--preset-warn-color);
     }
 
     .lcd-input {
@@ -374,10 +374,10 @@ export class PresetBar extends LitElement {
       height: 100%;
       box-sizing: border-box;
       padding: 4px 6px;
-      border: 1px solid var(--preset-edit-border-color, var(--lcd-text-color, #b4d455));
+      border: 1px solid var(--preset-edit-border-color, var(--lcd-text-color));
       border-radius: var(--lcd-screen-border-radius, 0);
       background: var(--lcd-screen-background, darkslategray);
-      color: var(--lcd-text-color, #b4d455);
+      color: var(--lcd-text-color);
       font-family: "Silkscreen", monospace;
       font-size: var(--lcd-font-size);
       letter-spacing: 0.5px;
@@ -394,9 +394,9 @@ export class PresetBar extends LitElement {
       padding: 0 8px;
       font-size: 0.6em;
       font-weight: 700;
-      background: var(--dark-secondary, #192734);
-      color: var(--lighter, #fff);
-      border: 1px solid var(--light-secondary, #cbe2f3);
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      border: 1px solid var(--light-secondary);
       border-radius: 3px;
       cursor: pointer;
       user-select: none;
@@ -415,8 +415,8 @@ export class PresetBar extends LitElement {
     }
 
     @keyframes preset-pulse {
-      from { border-color: var(--light-secondary, #cbe2f3); }
-      to { border-color: var(--preset-warn-color, #d4554e); color: var(--preset-warn-color, #d4554e); }
+      from { border-color: var(--light-secondary); }
+      to { border-color: var(--preset-warn-color); color: var(--preset-warn-color); }
     }
 
     /* Hold-to-delete fill: the rack's hold-to-eject sweep. */
@@ -424,7 +424,7 @@ export class PresetBar extends LitElement {
       content: "";
       position: absolute;
       inset: 0;
-      background: var(--eject-fill-color, #d4554e);
+      background: var(--eject-fill-color);
       transform: scaleX(0);
       transform-origin: left;
       opacity: 0.85;

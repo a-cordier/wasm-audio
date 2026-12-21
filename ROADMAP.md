@@ -4,7 +4,9 @@ This is the **metaplan**: the ordered list of projects we execute one at a time.
 Process: pick the top open item → produce a concrete implementation plan (plan
 mode) → approve → implement → verify per CLAUDE.md → mark done here. Items may
 be reordered between cycles; scope notes below are starting points, not specs —
-the real spec is the per-item plan, written just-in-time.
+the real spec is the per-item plan, written just-in-time. UI/UX work has
+its own track with its own (iterative, eye-QA'd) process:
+[UI-ROADMAP.md](UI-ROADMAP.md).
 
 Status: `[ ]` planned · `[~]` in progress · `[x]` done
 

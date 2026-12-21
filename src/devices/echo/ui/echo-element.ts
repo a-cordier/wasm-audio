@@ -138,7 +138,7 @@ export class EchoElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--echo-accent, #d97f43);
+      --control-cursor-color: var(--echo-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -159,7 +159,7 @@ export class EchoElement extends LitElement {
       gap: 0.6em;
       padding: 0.7em 1.2em;
       border-radius: 0.4rem;
-      background: var(--echo-delay-panel-color, #33302d);
+      background: var(--echo-delay-panel-color);
     }
 
     .zone-label {
@@ -190,8 +190,8 @@ export class EchoElement extends LitElement {
     }
     .sync-btn:hover { background: var(--medium); }
     .sync-btn.active {
-      background: var(--echo-accent, #d97f43);
-      border-color: var(--echo-accent, #d97f43);
+      background: var(--echo-accent);
+      border-color: var(--echo-accent);
       color: var(--darker);
     }
 

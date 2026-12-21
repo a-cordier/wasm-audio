@@ -357,7 +357,7 @@ export class AutomationElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--automation-accent, #f28c28);
+      --control-cursor-color: var(--automation-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -381,15 +381,15 @@ export class AutomationElement extends LitElement {
     }
 
     .target-zone {
-      background: var(--automation-target-panel-color, #33302a);
+      background: var(--automation-target-panel-color);
     }
 
     .signal-zone {
-      background: var(--automation-signal-panel-color, #322e28);
+      background: var(--automation-signal-panel-color);
     }
 
     .steps-zone {
-      background: var(--automation-steps-panel-color, #353028);
+      background: var(--automation-steps-panel-color);
     }
 
     /* SIGNAL/STEPS LCDs hold ≤4 chars (STEP, 1/32, 16) — the 92px width
@@ -430,7 +430,7 @@ export class AutomationElement extends LitElement {
     .bar .fill {
       width: 100%;
       min-height: 2px; /* a zeroed step still reads as a step */
-      background: var(--automation-accent, #f28c28);
+      background: var(--automation-accent);
     }
 
     .bar.playing {
@@ -447,7 +447,7 @@ export class AutomationElement extends LitElement {
     .out-fill {
       width: 0;
       height: 100%;
-      background: var(--automation-accent, #f28c28);
+      background: var(--automation-accent);
     }
 
     .zone-label {
@@ -531,8 +531,8 @@ export class AutomationElement extends LitElement {
     }
 
     .name-btn.active {
-      background: var(--automation-accent, #f28c28);
-      border-color: var(--automation-accent, #f28c28);
+      background: var(--automation-accent);
+      border-color: var(--automation-accent);
       color: var(--darker);
     }
   `;

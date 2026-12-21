@@ -468,7 +468,7 @@ export class SongElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--song-accent, #6fb3e0);
+      --control-cursor-color: var(--song-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -492,7 +492,7 @@ export class SongElement extends LitElement {
     }
 
     .scenes-zone {
-      background: var(--song-scenes-panel-color, #2a2f35);
+      background: var(--song-scenes-panel-color);
     }
 
     .zone-label {
@@ -548,12 +548,12 @@ export class SongElement extends LitElement {
     }
 
     .pad.selected {
-      border-color: var(--song-accent, #6fb3e0);
+      border-color: var(--song-accent);
     }
 
     .pad.playing {
-      background: var(--song-accent, #6fb3e0);
-      border-color: var(--song-accent, #6fb3e0);
+      background: var(--song-accent);
+      border-color: var(--song-accent);
       color: var(--darker);
     }
 
@@ -562,7 +562,7 @@ export class SongElement extends LitElement {
     }
 
     @keyframes queued-blink {
-      50% { outline: 1px solid var(--song-accent, #6fb3e0); outline-offset: 1px; }
+      50% { outline: 1px solid var(--song-accent); outline-offset: 1px; }
     }
 
     /* Cells: LCD tiles in the device's own pattern language. */
@@ -574,7 +574,7 @@ export class SongElement extends LitElement {
       min-height: 20px;
       border-radius: 3px;
       background: var(--lcd-screen-background, var(--darker));
-      color: var(--lcd-text-color, var(--song-accent, #6fb3e0));
+      color: var(--lcd-text-color, var(--song-accent));
       font-family: monospace;
       font-size: 0.62em;
       cursor: ns-resize;
@@ -585,7 +585,7 @@ export class SongElement extends LitElement {
     .cell.empty .cell-text { opacity: 0.35; }
 
     .cell.mute .cell-text {
-      color: var(--mixer-mute-active, #c44a3a);
+      color: var(--mixer-mute-active);
       font-weight: bold;
     }
 
@@ -601,7 +601,7 @@ export class SongElement extends LitElement {
     }
 
     .chain-zone {
-      background: var(--song-chain-panel-color, #292e33);
+      background: var(--song-chain-panel-color);
       min-width: 150px;
     }
 
@@ -630,14 +630,14 @@ export class SongElement extends LitElement {
       padding: 2px 5px 4px;
       border-radius: 3px;
       background: var(--lcd-screen-background, var(--darker));
-      color: var(--lcd-text-color, var(--song-accent, #6fb3e0));
+      color: var(--lcd-text-color, var(--song-accent));
       font-family: monospace;
       font-size: 0.62em;
       overflow: hidden;
     }
 
     .entry.active {
-      outline: 1px solid var(--song-accent, #6fb3e0);
+      outline: 1px solid var(--song-accent);
     }
 
     .e-field {
@@ -657,7 +657,7 @@ export class SongElement extends LitElement {
       bottom: 0;
       width: 0;
       height: 2px;
-      background: var(--song-accent, #6fb3e0);
+      background: var(--song-accent);
     }
 
     .chain-btns {
@@ -685,8 +685,8 @@ export class SongElement extends LitElement {
     }
 
     .name-btn.active {
-      background: var(--song-accent, #6fb3e0);
-      border-color: var(--song-accent, #6fb3e0);
+      background: var(--song-accent);
+      border-color: var(--song-accent);
       color: var(--darker);
     }
 
@@ -709,8 +709,8 @@ export class SongElement extends LitElement {
       padding: 6px;
       border-radius: 4px;
       border: 1px solid var(--medium);
-      background: var(--browser-menu-bg, #141414);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      background: var(--browser-menu-bg);
+      box-shadow: 0 4px 14px var(--shadow-color);
     }
 
     .picker-head {
@@ -737,7 +737,7 @@ export class SongElement extends LitElement {
       border: 1px solid var(--medium);
       border-radius: 3px;
       background: var(--lcd-screen-background, var(--darker));
-      color: var(--lcd-text-color, var(--song-accent, #6fb3e0));
+      color: var(--lcd-text-color, var(--song-accent));
       font-family: monospace;
       font-size: 9px;
       cursor: pointer;
@@ -748,12 +748,12 @@ export class SongElement extends LitElement {
 
     .tile.wide { width: 55px; }
 
-    .tile.mute { color: var(--mixer-mute-active, #c44a3a); }
+    .tile.mute { color: var(--mixer-mute-active); }
 
     .tile:hover { border-color: var(--light-secondary); opacity: 1; }
 
     .tile.active {
-      border-color: var(--song-accent, #6fb3e0);
+      border-color: var(--song-accent);
       opacity: 1;
     }
 

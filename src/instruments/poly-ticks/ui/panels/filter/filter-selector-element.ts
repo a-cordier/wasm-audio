@@ -108,7 +108,7 @@ export class FilterSelector extends LitElement {
         font-size: var(--button-font-size, 1.5em);
 
         background-color: var(--button-disposed-background-color);
-        border: 1px solid var(--light-color, #ccc);
+        border: 1px solid var(--light-color);
         border-radius: 50%;
         box-shadow: var(--box-shadow);
         transition: all 0.1s ease-in-out;
@@ -127,7 +127,7 @@ export class FilterSelector extends LitElement {
 
       button.active {
         background-color: var(--button-active-background-color);
-        color: white;
+        color: var(--lighter);
         border-color: var(--button-active-label-color);
         color: var(--button-active-label-color);
       }

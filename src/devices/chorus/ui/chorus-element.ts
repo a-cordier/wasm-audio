@@ -120,7 +120,7 @@ export class ChorusElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--chorus-accent, #c86fb4);
+      --control-cursor-color: var(--chorus-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -142,11 +142,11 @@ export class ChorusElement extends LitElement {
       gap: 0.6em;
       padding: 0.7em 1.2em;
       border-radius: 0.4rem;
-      background: var(--chorus-mod-panel-color, #342d32);
+      background: var(--chorus-mod-panel-color);
     }
 
     .zone.ensemble {
-      background: var(--chorus-ensemble-panel-color, #322d34);
+      background: var(--chorus-ensemble-panel-color);
     }
 
     .stepper {

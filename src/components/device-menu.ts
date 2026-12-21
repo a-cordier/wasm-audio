@@ -107,7 +107,7 @@ export class DeviceMenu extends LitElement {
       font-size: 0.55em;
       font-weight: 700;
       letter-spacing: 0.25em;
-      color: var(--browser-kind-color, #cbe2f3);
+      color: var(--browser-kind-color);
       opacity: 0.5;
       padding: 6px 4px 0;
     }
@@ -116,7 +116,7 @@ export class DeviceMenu extends LitElement {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      background: var(--browser-menu-bg, #141414);
+      background: var(--browser-menu-bg);
       padding: 6px;
       border-radius: 4px;
     }

@@ -47,7 +47,7 @@ export class SineWaveIcon extends LitElement {
       svg {
         width: var(--icon-size, 12px);
         height: var(--icon-size, 12px);
-        stroke: var(--stroke-color, #000);
+        stroke: var(--stroke-color);
       }
     `;
   }

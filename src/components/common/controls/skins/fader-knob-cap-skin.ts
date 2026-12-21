@@ -48,7 +48,7 @@ export class FaderKnobCapSkin implements FaderSkin {
           width=${GROOVE_W}
           height=${grooveH}
           rx="3"
-          style="fill: var(--control-handle-color, #192734); stroke: var(--control-top-color, #cbe2f3); stroke-width: 0.6; opacity: 0.5"
+          style="fill: var(--control-handle-color); stroke: var(--control-top-color); stroke-width: 0.6; opacity: 0.5"
         />
 
         <g clip-path="url(#groove-clip)">
@@ -57,7 +57,7 @@ export class FaderKnobCapSkin implements FaderSkin {
             y=${10 + thumbY}
             width=${GROOVE_W}
             height=${grooveH - (thumbY - THUMB_R) + THUMB_R}
-            style="fill: var(--control-cursor-color, #fff); opacity: 0.15"
+            style="fill: var(--control-cursor-color); opacity: 0.15"
           />
         </g>
 
@@ -65,13 +65,13 @@ export class FaderKnobCapSkin implements FaderSkin {
           cx=${cx}
           cy=${10 + thumbY}
           r=${THUMB_R}
-          style="fill: var(--control-top-color, #cbe2f3)"
+          style="fill: var(--control-top-color)"
         />
         <circle
           cx=${cx}
           cy=${10 + thumbY}
           r=${THUMB_R - 3}
-          style="fill: var(--control-handle-color, #192734)"
+          style="fill: var(--control-handle-color)"
         />
 
         <line
@@ -79,7 +79,7 @@ export class FaderKnobCapSkin implements FaderSkin {
           y1=${10 + thumbY - THUMB_R + 5}
           x2=${cx}
           y2=${10 + thumbY - 2}
-          style="stroke: var(--control-cursor-color, #fff); stroke-width: 2; stroke-linecap: round"
+          style="stroke: var(--control-cursor-color); stroke-width: 2; stroke-linecap: round"
         />
       </svg>
     `;

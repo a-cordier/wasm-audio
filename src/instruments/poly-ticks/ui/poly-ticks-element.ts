@@ -359,24 +359,24 @@ export class WasmPoly extends LitElement {
            carries the identity across labels, knob cursors, active toggles and
            the LCDs; everything else reads as muted charcoal. */
         --panel-wrapper-label-color: var(--poly-accent);
-        --control-label-color: #9aa0a6;
+        --control-label-color: var(--poly-hw-label);
         --control-cursor-color: var(--poly-accent);
 
         --lcd-text-color: var(--poly-accent);
         --lcd-led-on-color: var(--poly-accent);
         --lcd-led-off-color: color-mix(in srgb, var(--poly-accent) 10%, transparent);
-        --lcd-screen-border-color: #55575b;
+        --lcd-screen-border-color: var(--poly-hw-lcd-border);
         --lcd-screen-border-radius: 4px;
 
         --button-active-label-color: var(--poly-accent);
         --button-active-border-color: var(--poly-accent);
-        --button-active-background-color: #24272b;
-        --button-disposed-background-color: #3a3b3f;
-        --button-disposed-label-color: #9aa0a6;
-        --button-border-color: #4a4b50;
+        --button-active-background-color: var(--poly-hw-active-bg);
+        --button-disposed-background-color: var(--poly-hw-raised);
+        --button-disposed-label-color: var(--poly-hw-label);
+        --button-border-color: var(--poly-hw-border);
 
         /* Neutral gutter so the tinted charcoal panels read as raised cards. */
-        --row-toggle-bg: #1e2023;
+        --row-toggle-bg: var(--poly-hw-toggle-bg);
         --row-padding: 7px;
       }
 

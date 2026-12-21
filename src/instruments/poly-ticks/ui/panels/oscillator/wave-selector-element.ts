@@ -90,7 +90,7 @@ export class WaveSelector extends LitElement {
         font-size: var(--button-font-size, 1.5em);
 
         background-color: var(--button-disposed-background-color);
-        border: 1px solid var(--button-border-color, #ccc);
+        border: 1px solid var(--button-border-color);
         border-radius: var(--button-border-radius, 50%);
         box-shadow: var(--box-shadow);
         box-sizing: border-box;
@@ -117,7 +117,7 @@ export class WaveSelector extends LitElement {
       button.active {
         background-color: var(--button-active-background-color);
         --stroke-color: var(--button-active-label-color);
-        border-color: var(--button-active-border-color, white);
+        border-color: var(--button-active-border-color, var(--lighter));
       }
     `;
   }

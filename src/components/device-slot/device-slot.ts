@@ -1027,7 +1027,7 @@ export class DeviceSlot extends LitElement {
       min-height: 48px;
       align-self: stretch;
       border-radius: 2px;
-      background: var(--lcd-led-on-color, #b4d455);
+      background: var(--lcd-led-on-color);
     }
 
     .leaf.dragging {
@@ -1047,7 +1047,7 @@ export class DeviceSlot extends LitElement {
       justify-content: center;
       padding: 0;
       background: transparent;
-      border: 2px dashed var(--browser-rail-border, #2b3844);
+      border: 2px dashed var(--browser-rail-border);
       border-radius: 0.5rem;
       opacity: 0.45;
       cursor: pointer;
@@ -1057,14 +1057,14 @@ export class DeviceSlot extends LitElement {
     .prepared-slot.over,
     .prepared-slot:hover {
       opacity: 1;
-      border-color: var(--lcd-led-on-color, #b4d455);
-      background: color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 6%, transparent);
+      border-color: var(--lcd-led-on-color);
+      background: color-mix(in srgb, var(--lcd-led-on-color) 6%, transparent);
     }
 
     .prepared-plus {
       font-size: 2.4em;
       line-height: 1;
-      color: var(--lcd-led-on-color, #b4d455);
+      color: var(--lcd-led-on-color);
     }
 
     .new-row-zone {
@@ -1074,12 +1074,12 @@ export class DeviceSlot extends LitElement {
       display: flex;
       align-items: center;
       justify-content: center;
-      border: 1px dashed var(--browser-rail-border, #2b3844);
+      border: 1px dashed var(--browser-rail-border);
       border-radius: 0.5rem;
       font-size: 0.6em;
       text-transform: uppercase;
       letter-spacing: 0.15em;
-      color: var(--browser-kind-color, #cbe2f3);
+      color: var(--browser-kind-color);
       opacity: 0.35;
       transition: opacity 0.15s, border-color 0.15s;
     }
@@ -1087,7 +1087,7 @@ export class DeviceSlot extends LitElement {
     .new-row-zone.over,
     .new-row-zone:hover {
       opacity: 0.9;
-      border-color: var(--lcd-led-on-color, #b4d455);
+      border-color: var(--lcd-led-on-color);
     }
 
     .leaf {
@@ -1105,10 +1105,10 @@ export class DeviceSlot extends LitElement {
 
     @keyframes locate-pulse {
       0% {
-        box-shadow: 0 0 0 0 color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 90%, transparent);
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--lcd-led-on-color) 90%, transparent);
       }
       70% {
-        box-shadow: 0 0 0 6px color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 35%, transparent);
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--lcd-led-on-color) 35%, transparent);
       }
       100% {
         box-shadow: 0 0 0 0 transparent;
@@ -1120,7 +1120,7 @@ export class DeviceSlot extends LitElement {
       align-items: center;
       gap: 12px;
       padding: 8px 1.5em;
-      background: var(--main-panel-color, #181818);
+      background: var(--main-panel-color);
       border-radius: 0.5rem 0.5rem 0 0;
     }
 
@@ -1129,7 +1129,7 @@ export class DeviceSlot extends LitElement {
       font-family: var(--main-panel-label-font-family, "Bungee Outline", cursive);
       font-size: 1.1em;
       font-weight: 700;
-      color: var(--main-panel-label-color, #fff);
+      color: var(--main-panel-label-color);
       letter-spacing: 0.08em;
       margin-right: auto;
     }
@@ -1155,7 +1155,7 @@ export class DeviceSlot extends LitElement {
     .control-label {
       font-size: 0.55em;
       font-weight: 600;
-      color: var(--light-secondary, #cbe2f3);
+      color: var(--light-secondary);
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
@@ -1173,9 +1173,9 @@ export class DeviceSlot extends LitElement {
       font-size: 0.6em;
       font-weight: bold;
       width: 20px;
-      background: var(--button-disposed-background-color, #cbe2f3);
-      color: var(--button-disposed-label-color, #15202b);
-      border: var(--button-border, 1px solid #cbe2f3);
+      background: var(--button-disposed-background-color);
+      color: var(--button-disposed-label-color);
+      border: var(--button-border);
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -1183,8 +1183,8 @@ export class DeviceSlot extends LitElement {
     }
 
     .ch-btn:active {
-      background: var(--button-active-background-color, #192734);
-      color: var(--button-active-label-color, #b4d455);
+      background: var(--button-active-background-color);
+      color: var(--button-active-label-color);
     }
 
     .ch-btn:disabled {
@@ -1209,9 +1209,9 @@ export class DeviceSlot extends LitElement {
       font-size: 0.55em;
       padding: 2px 4px;
       height: 24px;
-      background: var(--dark-secondary, #192734);
-      color: var(--lighter, #fff);
-      border: 1px solid var(--light-secondary, #cbe2f3);
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      border: 1px solid var(--light-secondary);
       cursor: pointer;
       max-width: 120px;
     }
@@ -1223,9 +1223,9 @@ export class DeviceSlot extends LitElement {
       font-weight: 700;
       padding: 4px 10px;
       height: 24px;
-      background: var(--button-disposed-background-color, #cbe2f3);
-      color: var(--button-disposed-label-color, #15202b);
-      border: var(--button-border, 1px solid #cbe2f3);
+      background: var(--button-disposed-background-color);
+      color: var(--button-disposed-label-color);
+      border: var(--button-border);
       cursor: pointer;
       text-transform: uppercase;
       letter-spacing: 0.05em;
@@ -1235,8 +1235,8 @@ export class DeviceSlot extends LitElement {
     .learn-btn.active,
     .sync-btn.active,
     .kb-btn.active {
-      background: var(--button-active-background-color, #b4d455);
-      color: var(--button-active-label-color, #15202b);
+      background: var(--button-active-background-color);
+      color: var(--button-active-label-color);
     }
 
     .learn-btn.active {
@@ -1248,7 +1248,7 @@ export class DeviceSlot extends LitElement {
       height: 24px;
       padding: 0;
       background: transparent;
-      color: var(--main-panel-label-color, #fff);
+      color: var(--main-panel-label-color);
       border: none;
       cursor: pointer;
       font-size: 0.7em;
@@ -1276,9 +1276,9 @@ export class DeviceSlot extends LitElement {
       font-weight: 700;
       padding: 4px 10px;
       height: 24px;
-      background: var(--button-disposed-background-color, #cbe2f3);
-      color: var(--button-disposed-label-color, #15202b);
-      border: var(--button-border, 1px solid #cbe2f3);
+      background: var(--button-disposed-background-color);
+      color: var(--button-disposed-label-color);
+      border: var(--button-border);
       cursor: pointer;
       text-transform: uppercase;
       letter-spacing: 0.05em;
@@ -1292,7 +1292,7 @@ export class DeviceSlot extends LitElement {
       content: "";
       position: absolute;
       inset: 0;
-      background: var(--eject-fill-color, #d4554e);
+      background: var(--eject-fill-color);
       transform: scaleX(0);
       transform-origin: left;
       opacity: 0.85;
@@ -1328,8 +1328,8 @@ export class DeviceSlot extends LitElement {
     }
 
     .slot-body.learn-active {
-      outline: 2px solid rgba(180, 212, 85, 0.6);
-      box-shadow: inset 0 0 20px rgba(180, 212, 85, 0.08);
+      outline: 2px solid var(--led-veil-strong);
+      box-shadow: inset 0 0 20px var(--lcd-led-off-color);
     }
   `;
 }

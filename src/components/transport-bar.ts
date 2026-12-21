@@ -257,8 +257,8 @@ export class TransportBar extends LitElement {
     :host {
       display: block;
       width: 100%;
-      border-bottom: 1px solid var(--medium, #2b3844);
-      background: var(--transport-bar-bg, #181818);
+      border-bottom: 1px solid var(--medium);
+      background: var(--transport-bar-bg);
       --lcd-screen-width: 52px;
       --lcd-font-size: 11px;
     }
@@ -296,18 +296,18 @@ export class TransportBar extends LitElement {
       width: 30px;
       height: 30px;
       border-radius: 4px;
-      border: 1px solid var(--light-secondary, #cbe2f3);
-      background: var(--dark-secondary, #192734);
-      color: var(--lighter, #fff);
+      border: 1px solid var(--light-secondary);
+      background: var(--dark-secondary);
+      color: var(--lighter);
       font-size: 0.7em;
       cursor: pointer;
       transition: background 0.15s, color 0.15s;
     }
 
     .round-btn.active {
-      background: var(--transport-active-color, #b4d455);
-      color: var(--darker, #15202b);
-      border-color: var(--transport-active-color, #b4d455);
+      background: var(--transport-active-color);
+      color: var(--darker);
+      border-color: var(--transport-active-color);
     }
 
     .bpm-group {
@@ -322,9 +322,9 @@ export class TransportBar extends LitElement {
       padding: 0 8px;
       font-size: 0.6em;
       font-weight: 700;
-      background: var(--dark-secondary, #192734);
-      color: var(--lighter, #fff);
-      border: 1px solid var(--light-secondary, #cbe2f3);
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      border: 1px solid var(--light-secondary);
       border-radius: 3px;
       cursor: pointer;
     }
@@ -351,9 +351,9 @@ export class TransportBar extends LitElement {
     }
 
     .clk-btn.active {
-      background: var(--transport-active-color, #b4d455);
-      color: var(--darker, #15202b);
-      border-color: var(--transport-active-color, #b4d455);
+      background: var(--transport-active-color);
+      color: var(--darker);
+      border-color: var(--transport-active-color);
     }
   `;
 }

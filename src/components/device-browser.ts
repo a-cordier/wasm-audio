@@ -78,8 +78,8 @@ export class DeviceBrowser extends LitElement {
     :host {
       display: block;
       height: 100%;
-      background: var(--browser-rail-bg, #181818);
-      border-right: 1px solid var(--browser-rail-border, #2b3844);
+      background: var(--browser-rail-bg);
+      border-right: 1px solid var(--browser-rail-border);
       box-sizing: border-box;
     }
 
@@ -94,7 +94,7 @@ export class DeviceBrowser extends LitElement {
       text-transform: uppercase;
       letter-spacing: 0.2em;
       background: transparent;
-      color: var(--browser-rail-label-color, #e8eef2);
+      color: var(--browser-rail-label-color);
       border: none;
       cursor: pointer;
       opacity: 0.7;
@@ -103,7 +103,7 @@ export class DeviceBrowser extends LitElement {
 
     .tab:hover {
       opacity: 1;
-      color: var(--lcd-led-on-color, #b4d455);
+      color: var(--lcd-led-on-color);
     }
 
     .rail {
@@ -129,7 +129,7 @@ export class DeviceBrowser extends LitElement {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.1em;
-      color: var(--browser-rail-label-color, #e8eef2);
+      color: var(--browser-rail-label-color);
       padding-left: 4px;
     }
 
@@ -138,7 +138,7 @@ export class DeviceBrowser extends LitElement {
       height: 20px;
       padding: 0;
       background: transparent;
-      color: var(--browser-rail-label-color, #e8eef2);
+      color: var(--browser-rail-label-color);
       border: none;
       cursor: pointer;
       opacity: 0.7;
@@ -152,7 +152,7 @@ export class DeviceBrowser extends LitElement {
       text-align: center;
       font-size: 0.6em;
       letter-spacing: 0.05em;
-      color: var(--browser-kind-color, #cbe2f3);
+      color: var(--browser-kind-color);
       opacity: 0.6;
       padding-bottom: 4px;
     }

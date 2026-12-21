@@ -160,9 +160,9 @@ export class Lfo extends SynthPanel {
         font-size: 0.55em;
         font-weight: 700;
         padding: 0 4px;
-        background: var(--dark-secondary, #4a4a4a);
-        color: var(--light-secondary, #939597);
-        border: 1px solid var(--medium, #5a5a5a);
+        background: var(--dark-secondary);
+        color: var(--light-secondary);
+        border: 1px solid var(--medium);
         cursor: pointer;
         display: inline-flex;
         align-items: center;
@@ -177,7 +177,7 @@ export class Lfo extends SynthPanel {
       }
 
       .sync-btn.active {
-        background: var(--darker, #2a2a2a);
+        background: var(--darker);
         color: var(--control-cursor-color, var(--lighter));
         border-color: var(--control-cursor-color, var(--lighter));
       }

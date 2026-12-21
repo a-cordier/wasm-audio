@@ -39,7 +39,7 @@ export class FaderLedStripSkin implements FaderSkin {
         width=${TRACK_W - 4}
         height=${segH}
         rx="1"
-        style="fill: var(${isLit ? "--lcd-led-on-color, #b4d455" : "--lcd-led-off-color, rgba(180, 212, 85, 0.08)"})"
+        style="fill: var(${isLit ? "--lcd-led-on-color" : "--lcd-led-off-color"})"
       />`;
     });
 
@@ -55,7 +55,7 @@ export class FaderLedStripSkin implements FaderSkin {
           width=${TRACK_W + 4}
           height=${TRACK_H + 4}
           rx="4"
-          style="fill: var(--control-handle-color, #192734); stroke: var(--control-top-color, #cbe2f3); stroke-width: 0.6; opacity: 0.6"
+          style="fill: var(--control-handle-color); stroke: var(--control-top-color); stroke-width: 0.6; opacity: 0.6"
         />
 
         ${segments}
@@ -65,7 +65,7 @@ export class FaderLedStripSkin implements FaderSkin {
           y1=${posY}
           x2=${TRACK_W + 10}
           y2=${posY}
-          style="stroke: var(--control-cursor-color, #fff); stroke-width: 2; stroke-linecap: round"
+          style="stroke: var(--control-cursor-color); stroke-width: 2; stroke-linecap: round"
         />
       </svg>
     `;

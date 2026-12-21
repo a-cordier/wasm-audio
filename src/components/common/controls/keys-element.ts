@@ -246,13 +246,13 @@ export class Keys extends LitElement {
       }
 
       .key--sharp {
-        background-color: var(--key-sharp-color, #999);
+        background-color: var(--key-sharp-color);
         z-index: 1;
         height: 60%;
       }
 
       .key--whole {
-        background-color: var(--key-whole-color, #ccc);
+        background-color: var(--key-whole-color);
         height: 100%;
       }
 
@@ -321,12 +321,12 @@ export class Keys extends LitElement {
       }
 
       .key--white {
-        fill: var(--control-background-color, #ccc);
-        stroke: var(--primary-color, #ccc);
+        fill: var(--control-background-color);
+        stroke: var(--primary-color);
       }
 
       .key--black {
-        fill: var(--primary-color, #ccc);
+        fill: var(--primary-color);
       }
     `;
   }

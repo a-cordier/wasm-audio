@@ -13,8 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { initTheme } from "./theme/theme-controller";
+import { initTheme, setTheme } from "./theme/theme-controller";
 import "./components/registry";
 import "./components/daw-element";
 
 initTheme();
+
+// Dev-only console handle for skin iteration (the picker ships with U2):
+// `__setTheme("retro")`.
+if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+  (window as unknown as Record<string, unknown>).__setTheme = setTheme;
+}

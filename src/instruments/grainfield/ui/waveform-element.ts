@@ -17,6 +17,7 @@
 import { LitElement, html, css, PropertyValues } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import type { WaveformPeaks } from "../grainfield-controller";
+import { readToken } from "../../../theme/read-token";
 
 /**
  * The app's first <canvas>: min/max peak drawing plus the POSITION marker
@@ -109,9 +110,8 @@ export class GrainfieldWaveform extends LitElement {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const styles = getComputedStyle(this);
-    const accent = styles.getPropertyValue("--grainfield-accent").trim() || "#a8c686";
-    const bed = styles.getPropertyValue("--grainfield-wave-bed-color").trim() || "#232324";
+    const accent = readToken(this, "--grainfield-accent");
+    const bed = readToken(this, "--grainfield-wave-bed-color");
 
     ctx.fillStyle = bed;
     ctx.fillRect(0, 0, w, h);
@@ -138,7 +138,7 @@ export class GrainfieldWaveform extends LitElement {
       }
 
       // Position marker on top.
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = readToken(this, "--lighter");
       ctx.globalAlpha = 0.85;
       ctx.fillRect(posFrac * w - 0.5 * dpr, 0, 1 * dpr, h);
       ctx.globalAlpha = 1;

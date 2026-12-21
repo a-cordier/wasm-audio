@@ -119,6 +119,68 @@ if (!existsSync(registerTs) || !/id:\s*"template"/.test(readFileSync(registerTs,
   notes.push(`  template: registered (dev-gated in daw-element.ts)`);
 }
 
+// ---------------------------------------------------------------------------
+// The skin rules (UI-ROADMAP U1). A skin is one file: color literals live
+// only in src/theme/, and every theme sheet defines the same token names, so
+// a second skin can never silently fall through to the first one's values.
+
+// 1. No color literals outside src/theme/ (hex, rgb()/rgba(), hsl()/hsla()).
+//    Canvas code reads tokens through src/theme/read-token.ts.
+const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\([\d\s.,%]+\)|hsla?\([^)]*\)/;
+const SRC = join(ROOT, "src");
+let colorClean = 0;
+for (const file of walk(SRC)) {
+  if (!file.endsWith(".ts") || file.includes(join("src", "theme"))) continue;
+  const lines = readFileSync(file, "utf-8").split("\n");
+  lines.forEach((line, i) => {
+    const m = line.match(COLOR_LITERAL);
+    if (m) {
+      failures.push(`color literal outside src/theme/: ${file.slice(ROOT.length + 1)}:${i + 1} — "${m[0]}" (use a theme token)`);
+    }
+  });
+  colorClean++;
+}
+notes.push(`  skins: ${colorClean} source files hold no color literals (theme owns every color)`);
+
+// 2. Theme parity: every sheet in tokens.css.ts defines the same token names.
+const tokensSrc = readFileSync(join(SRC, "theme/tokens.css.ts"), "utf-8");
+const sheetNames = [...tokensSrc.matchAll(/const (\w+Colors) = `/g)].map((m) => m[1]);
+const tokenSets = new Map();
+for (const name of sheetNames) {
+  const body = tokensSrc.match(new RegExp(`const ${name} = \``))
+    ? tokensSrc.slice(tokensSrc.indexOf(`const ${name} = \``), tokensSrc.indexOf("`;", tokensSrc.indexOf(`const ${name} = \``)))
+    : "";
+  tokenSets.set(name, new Set([...body.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1])));
+}
+const [refName, refSet] = [...tokenSets.entries()][0] ?? [null, new Set()];
+for (const [name, set] of tokenSets) {
+  if (name === refName) continue;
+  for (const t of refSet) if (!set.has(t)) failures.push(`theme parity: ${name} is missing ${t} (defined in ${refName})`);
+  for (const t of set) if (!refSet.has(t)) failures.push(`theme parity: ${refName} is missing ${t} (defined in ${name})`);
+}
+if (tokenSets.size >= 2) notes.push(`  skins: ${tokenSets.size} theme sheets define the same ${refSet.size} color tokens (parity)`);
+
+// 3. Every var(--x) read WITHOUT a fallback resolves somewhere: a theme sheet,
+//    the structural block, or a component-level definition (catches the next
+//    dead var like the old --light-color).
+const definedTokens = new Set([...tokensSrc.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+for (const file of walk(SRC)) {
+  if (!file.endsWith(".ts") || file.includes(join("src", "theme"))) continue;
+  const src = readFileSync(file, "utf-8");
+  // CSS declarations (`--x: …;`) and styleMap/setProperty keys (`"--x": …`).
+  for (const m of src.matchAll(/(--[a-z0-9-]+)\s*:/g)) definedTokens.add(m[1]);
+  for (const m of src.matchAll(/["'](--[a-z0-9-]+)["']/g)) definedTokens.add(m[1]);
+}
+for (const file of walk(SRC)) {
+  if (!file.endsWith(".ts") || file.includes(join("src", "theme"))) continue;
+  const src = readFileSync(file, "utf-8");
+  for (const m of src.matchAll(/var\((--[a-z0-9-]+)\s*\)/g)) {
+    if (!definedTokens.has(m[1])) {
+      failures.push(`undefined token: ${file.slice(ROOT.length + 1)} reads var(${m[1]}) with no fallback and no definition anywhere`);
+    }
+  }
+}
+
 console.log("PARAM_COUNT alignment + template registration:");
 for (const n of notes) console.log(n);
 

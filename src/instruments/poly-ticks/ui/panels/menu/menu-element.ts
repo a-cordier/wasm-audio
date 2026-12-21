@@ -137,7 +137,7 @@ export class Menu extends LitElement {
 
       .menu .button-wrapper button:disabled {
         opacity: 0.5;
-        color: white;
+        color: var(--lighter);
       }
 
       .menu .button-wrapper button:focus { outline: none; }

@@ -22,10 +22,10 @@ export class FaderMixerMeterSkin implements FaderSkin {
       >
         <defs>
           <linearGradient id="meterGrad" x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0%" stop-color="var(--mixer-meter-green, #6abf4b)" />
-            <stop offset="60%" stop-color="var(--mixer-meter-green, #6abf4b)" />
-            <stop offset="80%" stop-color="var(--mixer-meter-yellow, #d4c13a)" />
-            <stop offset="100%" stop-color="var(--mixer-meter-red, #c44a3a)" />
+            <stop offset="0%" stop-color="var(--mixer-meter-green)" />
+            <stop offset="60%" stop-color="var(--mixer-meter-green)" />
+            <stop offset="80%" stop-color="var(--mixer-meter-yellow)" />
+            <stop offset="100%" stop-color="var(--mixer-meter-red)" />
           </linearGradient>
         </defs>
 
@@ -33,7 +33,7 @@ export class FaderMixerMeterSkin implements FaderSkin {
           x=${trackX} y=${PAD}
           width=${TRACK_W} height=${TRACK_H}
           rx="2"
-          style="fill: var(--mixer-meter-bg, #15202b)"
+          style="fill: var(--mixer-meter-bg)"
         />
 
         <rect
@@ -47,7 +47,7 @@ export class FaderMixerMeterSkin implements FaderSkin {
         <line
           x1=${cx - LINE_W / 2} y1=${gainY}
           x2=${cx + LINE_W / 2} y2=${gainY}
-          style="stroke: var(--mixer-fader-thumb, #cbe2f3); stroke-width: 2; stroke-linecap: round"
+          style="stroke: var(--mixer-fader-thumb); stroke-width: 2; stroke-linecap: round"
         />
       </svg>
     `;

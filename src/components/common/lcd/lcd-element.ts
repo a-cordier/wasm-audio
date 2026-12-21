@@ -64,7 +64,7 @@ export class LCD extends LitElement {
       .lcd-text {
         font-family: "Silkscreen", monospace;
         font-size: var(--lcd-font-size, 10px);
-        color: var(--lcd-text-color, #b4d455);
+        color: var(--lcd-text-color);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: clip;

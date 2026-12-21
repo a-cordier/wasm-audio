@@ -219,10 +219,10 @@ export class MidiPanel extends LitElement {
       scrollbar-width: thin;
       padding: 8px;
       box-sizing: border-box;
-      background: var(--browser-rail-bg, #181818);
-      border: 1px solid var(--browser-rail-border, #2b3844);
+      background: var(--browser-rail-bg);
+      border: 1px solid var(--browser-rail-border);
       border-radius: 6px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 8px 24px var(--shadow-color);
       z-index: 10;
       --lcd-font-size: 10px;
     }
@@ -232,7 +232,7 @@ export class MidiPanel extends LitElement {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.1em;
-      color: var(--browser-rail-label-color, #e8eef2);
+      color: var(--browser-rail-label-color);
       padding: 0 4px 6px;
     }
 
@@ -240,7 +240,7 @@ export class MidiPanel extends LitElement {
       font-size: 0.55em;
       font-weight: 600;
       letter-spacing: 0.08em;
-      color: var(--light-secondary, #cbe2f3);
+      color: var(--light-secondary);
       padding: 6px 4px 2px;
     }
 
@@ -261,15 +261,15 @@ export class MidiPanel extends LitElement {
       height: 8px;
       flex: none;
       border-radius: 50%;
-      background: var(--mixer-meter-bg, #0d1117);
-      border: 1px solid var(--medium, #2b3844);
+      background: var(--mixer-meter-bg);
+      border: 1px solid var(--medium);
       box-sizing: border-box;
     }
 
     .led.lit {
-      background: var(--lcd-led-on-color, #b4d455);
-      border-color: var(--lcd-led-on-color, #b4d455);
-      box-shadow: 0 0 4px var(--lcd-led-on-color, #b4d455);
+      background: var(--lcd-led-on-color);
+      border-color: var(--lcd-led-on-color);
+      box-shadow: 0 0 4px var(--lcd-led-on-color);
     }
 
     .name {
@@ -279,7 +279,7 @@ export class MidiPanel extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 0.65em;
-      color: var(--lighter, #fff);
+      color: var(--lighter);
     }
 
     .name.ghost {
@@ -292,9 +292,9 @@ export class MidiPanel extends LitElement {
       padding: 0 6px;
       font-size: 0.55em;
       font-weight: 700;
-      background: var(--dark-secondary, #192734);
-      color: var(--lighter, #fff);
-      border: 1px solid var(--light-secondary, #cbe2f3);
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      border: 1px solid var(--light-secondary);
       border-radius: 3px;
       cursor: pointer;
       opacity: var(--transport-ghost-opacity, 0.35);
@@ -302,9 +302,9 @@ export class MidiPanel extends LitElement {
 
     .toggle-btn.active {
       opacity: 1;
-      background: var(--transport-active-color, #b4d455);
-      color: var(--darker, #15202b);
-      border-color: var(--transport-active-color, #b4d455);
+      background: var(--transport-active-color);
+      color: var(--darker);
+      border-color: var(--transport-active-color);
     }
 
     .gate {
@@ -321,9 +321,9 @@ export class MidiPanel extends LitElement {
       padding: 0 10px;
       font-size: 0.6em;
       font-weight: 700;
-      background: var(--dark-secondary, #192734);
-      color: var(--lighter, #fff);
-      border: 1px solid var(--light-secondary, #cbe2f3);
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      border: 1px solid var(--light-secondary);
       border-radius: 3px;
       cursor: pointer;
     }

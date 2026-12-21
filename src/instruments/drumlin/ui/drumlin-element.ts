@@ -303,7 +303,7 @@ export class DrumlinElement extends LitElement {
   static styles = css`
     :host {
       display: block;
-      --control-cursor-color: var(--drumlin-accent, #e8833a);
+      --control-cursor-color: var(--drumlin-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -334,15 +334,15 @@ export class DrumlinElement extends LitElement {
       padding: 0.7em 0.5em;
       border-radius: 0.4rem;
     }
-    .zone.kick { background: var(--drumlin-kick-panel-color, #2f2f31); }
-    .zone.snare { background: var(--drumlin-snare-panel-color, #2f2f31); }
-    .zone.clap { background: var(--drumlin-clap-panel-color, #2f2f31); }
-    .zone.hats { background: var(--drumlin-hats-panel-color, #2f2f31); }
-    .zone.tom { background: var(--drumlin-tom-panel-color, #2f2f31); }
-    .zone.rim { background: var(--drumlin-rim-panel-color, #2f2f31); }
-    .zone.ride { background: var(--drumlin-ride-panel-color, #2f2f31); }
-    .zone.crash { background: var(--drumlin-crash-panel-color, #2f2f31); }
-    .zone.out { background: var(--drumlin-out-panel-color, #2f2f31); }
+    .zone.kick { background: var(--drumlin-kick-panel-color); }
+    .zone.snare { background: var(--drumlin-snare-panel-color); }
+    .zone.clap { background: var(--drumlin-clap-panel-color); }
+    .zone.hats { background: var(--drumlin-hats-panel-color); }
+    .zone.tom { background: var(--drumlin-tom-panel-color); }
+    .zone.rim { background: var(--drumlin-rim-panel-color); }
+    .zone.ride { background: var(--drumlin-ride-panel-color); }
+    .zone.crash { background: var(--drumlin-crash-panel-color); }
+    .zone.out { background: var(--drumlin-out-panel-color); }
 
     .zone-label {
       font-size: 0.7em;
@@ -369,8 +369,8 @@ export class DrumlinElement extends LitElement {
     }
     .pad:hover { background: var(--medium); }
     .pad.lit {
-      background: var(--drumlin-accent, #e8833a);
-      border-color: var(--drumlin-accent, #e8833a);
+      background: var(--drumlin-accent);
+      border-color: var(--drumlin-accent);
       color: var(--darker);
       transition: none;
     }
@@ -443,8 +443,8 @@ export class DrumlinElement extends LitElement {
     }
     .route-btn:hover { background: var(--dark-secondary); }
     .route-btn.on {
-      background: var(--drumlin-accent, #e8833a);
-      border-color: var(--drumlin-accent, #e8833a);
+      background: var(--drumlin-accent);
+      border-color: var(--drumlin-accent);
       color: var(--darker);
     }
   `;

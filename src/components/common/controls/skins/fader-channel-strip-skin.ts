@@ -41,7 +41,7 @@ export class FaderChannelStripSkin implements FaderSkin {
           width=${TRACK_W}
           height=${TRACK_H}
           rx="3"
-          style="fill: var(--control-handle-color, #192734); stroke: var(--control-top-color, #cbe2f3); stroke-width: 0.8; opacity: 0.6"
+          style="fill: var(--control-handle-color); stroke: var(--control-top-color); stroke-width: 0.8; opacity: 0.6"
         />
 
         <rect
@@ -50,7 +50,7 @@ export class FaderChannelStripSkin implements FaderSkin {
           width=${TRACK_W - 2}
           height=${Math.max(0, TRACK_H - thumbY - THUMB_H - 1)}
           rx="2"
-          style="fill: var(--control-cursor-color, #fff); opacity: 0.12"
+          style="fill: var(--control-cursor-color); opacity: 0.12"
         />
 
         <rect
@@ -59,7 +59,7 @@ export class FaderChannelStripSkin implements FaderSkin {
           width=${THUMB_W}
           height=${THUMB_H}
           rx="3"
-          style="fill: var(--control-top-color, #cbe2f3)"
+          style="fill: var(--control-top-color)"
         />
         <rect
           x=${cx - THUMB_W / 2 + 2}
@@ -67,7 +67,7 @@ export class FaderChannelStripSkin implements FaderSkin {
           width=${THUMB_W - 4}
           height=${THUMB_H - 4}
           rx="2"
-          style="fill: var(--control-handle-color, #192734)"
+          style="fill: var(--control-handle-color)"
         />
 
         <line
@@ -75,21 +75,21 @@ export class FaderChannelStripSkin implements FaderSkin {
           y1=${10 + thumbY + THUMB_H / 2}
           x2=${cx + 6}
           y2=${10 + thumbY + THUMB_H / 2}
-          style="stroke: var(--control-cursor-color, #fff); stroke-width: 1.5; stroke-linecap: round"
+          style="stroke: var(--control-cursor-color); stroke-width: 1.5; stroke-linecap: round"
         />
         <line
           x1=${cx - 5}
           y1=${10 + thumbY + THUMB_H / 2 - 3}
           x2=${cx + 5}
           y2=${10 + thumbY + THUMB_H / 2 - 3}
-          style="stroke: var(--control-top-color, #cbe2f3); stroke-width: 0.8; stroke-linecap: round; opacity: 0.5"
+          style="stroke: var(--control-top-color); stroke-width: 0.8; stroke-linecap: round; opacity: 0.5"
         />
         <line
           x1=${cx - 5}
           y1=${10 + thumbY + THUMB_H / 2 + 3}
           x2=${cx + 5}
           y2=${10 + thumbY + THUMB_H / 2 + 3}
-          style="stroke: var(--control-top-color, #cbe2f3); stroke-width: 0.8; stroke-linecap: round; opacity: 0.5"
+          style="stroke: var(--control-top-color); stroke-width: 0.8; stroke-linecap: round; opacity: 0.5"
         />
       </svg>
     `;

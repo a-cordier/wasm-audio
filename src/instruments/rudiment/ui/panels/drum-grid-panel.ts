@@ -439,9 +439,9 @@ export class DrumGridPanel extends LitElement {
 
     /* An unmapped note flashes the nearest lane's header — nothing recorded. */
     .lane-name.miss {
-      background: var(--rudiment-miss-color, #d64545);
+      background: var(--rudiment-miss-color);
       color: var(--lighter);
-      border-color: var(--rudiment-miss-color, #d64545);
+      border-color: var(--rudiment-miss-color);
     }
 
     .lane.muted .cell {

@@ -377,7 +377,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 
 - **Neutral charcoal panels + one Pantone accent per instrument** (monolog yellow, poly-ticks cyan, sequels green LCD, drumlin orange, dischord violet, rudiment magenta).
 - **Camaïeu**: a faint per-zone tint over the neutral base, distributed **by function** — same tonal weight, ~±5/channel.
-- **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits.
+- **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits. **Color values live ONLY in `src/theme/tokens.css.ts`**, in EVERY theme sheet (guarded: no color literals outside `src/theme/`, sheet parity, no fallback-less `var()` nothing defines); components reference color tokens without fallbacks, canvas code reads them via `src/theme/read-token.ts`, and structural defaults (`var(--knob-size, 40px)`) keep their fallbacks.
 - **Compact-first**: dense, tidy layouts; borrow whitespace toward content.
 
 ## Lifecycle — non-negotiables
@@ -443,5 +443,6 @@ in the same commit (and this file / the `add-synth` skill).
 ## Where the deeper rules live
 
 - `ROADMAP.md` — the ordered metaplan of upcoming projects (DAW direction); pick the top open item, plan it, execute, mark it done there.
+- `UI-ROADMAP.md` — the UI/UX track (skins, space, zones, fluency): iterative by design, screenshot-driven, **the eye is the QA** — visual changes stay uncommitted until the owner looks.
 - Skill `add-synth` — the full param-plumbing checklist + cross-concern scaffold for a new synth.
 - Memory: `design-language`, `lcd-and-controls-are-tokenized`, `sequels-step-data-layout`.

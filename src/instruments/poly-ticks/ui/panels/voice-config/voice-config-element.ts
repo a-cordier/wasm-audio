@@ -91,7 +91,7 @@ export class VoiceConfigElement extends SynthPanel {
         font-weight: bold;
         background-color: var(--button-disposed-background-color);
         color: var(--button-disposed-label-color);
-        border: 1px solid var(--button-border-color, #ccc);
+        border: 1px solid var(--button-border-color);
         border-radius: 4px;
         cursor: pointer;
         transition: all 0.1s ease-in-out;

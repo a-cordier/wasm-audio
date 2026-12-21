@@ -356,8 +356,8 @@ export class ChordGridPanel extends SynthPanel {
       /* An approximated take (outside the scale/vocabulary) flashes its
          landing step — no red in the theme tokens, capture brings its own. */
       .step.miss {
-        border-color: var(--dischord-miss-color, #d64545);
-        box-shadow: 0 0 6px 2px var(--dischord-miss-color, #d64545);
+        border-color: var(--dischord-miss-color);
+        box-shadow: 0 0 6px 2px var(--dischord-miss-color);
       }
 
       .step-degree {

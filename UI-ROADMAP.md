@@ -1,0 +1,170 @@
+# UI Roadmap — look, space, fluency
+
+The core [ROADMAP.md](ROADMAP.md) grows the machine; this one grows the face.
+It runs on a different process, because the goal is different: **there is no
+spec to converge on — the owner iterates until it feels right.** Items here
+are starting points, freely reordered, and an item can land in several small
+passes. The loop per pass: propose → change the live app → screenshot →
+the owner's eye. **The eye is the QA**: visual and interaction changes stay
+uncommitted until the owner has looked (the ear-QA rule, ported). Throwaway
+CSS during exploration is fine; what ships gets tokenized.
+
+Three goals, stated by the owner:
+
+1. **Stop losing space.** The rack, board and transport waste it today.
+2. **Make the zones read right.** Rail / rack / board / transport as a
+   workspace is unconvincing as presented; iterate on the arrangement itself.
+3. **Fluency.** A user editing a control or a piece of pattern should get
+   *fast* — and be amazed at how fast they got. Every gesture the hand
+   reaches for should already work.
+
+Plus one architectural thread — **skins**: the code should let us swap the
+whole look at some point. And one bonus, not mandatory: play acceptably on
+a mobile screen.
+
+Status: `[ ]` planned · `[~]` in progress · `[x]` done
+
+---
+
+## State of the ground (audited 2026-12-21)
+
+- **A theme layer already exists and nobody uses it**:
+  `src/theme/tokens.css.ts` holds TWO full `:root` token sheets (dark +
+  retro) and `theme-controller.ts` swaps them at runtime through one
+  adopted stylesheet — but only `initTheme("dark")` is ever called, there
+  is no picker, and the retro sheet has never been seen.
+- **Tokenization is real but leaky**: ~160 distinct custom properties,
+  ~200 `var()` reads — yet **497 hardcoded hex values** live in component
+  shadow styles, only 168 of them in the theme file. A skin swap today
+  would restyle roughly half the app. Top offenders: channel-strip,
+  device-slot, monolog, mixer-element, midi-panel, song, transport-bar.
+- **Desktop space (1211×908, one device mounted)**: the mixer board takes
+  ~half the viewport, most of it twelve EMPTY prepared strips; the
+  transport strip wraps to two half-empty rows; the device slot floats in
+  a mostly void rack; the rail is a fixed ~225px.
+- **Mobile (375×812)**: a desktop grid scaled down — transport controls
+  clip off-screen, rail + one slot exceed the width, nothing reflows.
+  Unusable, as expected: zero breakpoints in the codebase.
+
+## Phase A — the skin foundation
+
+Code first, looks second: once every styled surface reads tokens, every
+later iteration (and every future skin) is a one-file edit. This is the
+cheapest it will ever be to do.
+
+### U1. [x] Tokens all the way down — a skin is one file — done 2026-12-21
+The census read: 497 color literals, of which 287 were
+`var(--token, #hex)` fallbacks — dead weight, since the sheet is adopted
+before any element mounts — and ~55 real leaks. All gone: fallbacks
+stripped by codemod across 41 files, leaks hand-mapped to tokens
+(monolog/poly-ticks hardware-grey families became `--monolog-hw-*` /
+`--poly-hw-*`; popover shadows → `--shadow-color`; learn states →
+`--learn-pending(-dim)` + LED tokens; selection washes → `--led-veil(-strong)`;
+`--rec-color`/miss colors/`--danger` hoisted; grainfield's canvas reads
+through the new `src/theme/read-token.ts`). `tokens.css.ts` restructured:
+one shared `structuralTokens` block + `darkColors`/`retroColors` sheets
+(166 color tokens each, parity by construction); the dead `--light-color`
+var in `--button-border` fixed to the value its consumers' fallbacks were
+actually rendering. `check:conventions` now enforces three skin rules: no
+color literals outside `src/theme/` (242 files clean), theme-sheet parity,
+and no fallback-less `var(--x)` that nothing defines (it caught two
+pre-existing cases on its first run). Dev console handle `__setTheme("retro")`
+until U2 ships the picker. **Verified**: computed-style walk over all 6061
+rendered elements (16 devices mounted), before vs after — byte-identical
+except the saw icon's invisible vestigial fill (opacity 0, made explicit
+`none`); retro swap live → zero dark-signature colors anywhere, full board
++ rack + canvas repaint; swap back → the same 6-element diff only. One
+trap for later skins: `--ui-transition-time` means a theme swap settles
+over ~0.4 s — measure after it.
+
+### U2. [ ] The theme becomes visible — picker + density scale
+A THEME stepper in the global menu (ui chrome: persists on the session,
+never travels with presets); `setTheme` already does the swap live.
+Alongside it, a spacing/size token scale (`--space-*`, control sizes,
+font steps) that panels adopt instead of raw px — density becomes a
+token axis, which both the space phase and any mobile pass will pull on.
+
+## Phase B — reclaim the space
+
+Each item is small and screenshot-driven; land them as separate passes so
+the eye can veto one without losing the others.
+
+### U3. [ ] Transport strip diet
+Two sparse rows today. Tighten the clusters, let the preset bar share the
+row until width forces the wrap, and give the strip a height budget. The
+chrome-never-leaves-the-viewport rule stays.
+
+### U4. [ ] Rack density
+The slot costs too much chrome for what it frames: header band, outline
+font title, inner padding, panel margins. Shrink the frame, not the
+controls. Revisit `--rack-slot-width` (can it breathe with the viewport?),
+and give an emptier rack a reason to look intentional (the prepared "+"
+slots read as holes today).
+
+### U5. [ ] Mixer board density
+Prepared strips stop costing width: twelve empty columns become one "+"
+affordance (mount affordances stay — picker, drop). The board's height
+budget shrinks (EQ/SENDS density toggles already exist — make the compact
+state the default state worth living in). CLICK/MASTER stay anchored.
+
+## Phase C — the zones
+
+### U6. [ ] The workspace question — how the zones present
+Explicitly exploratory, mock-first: the rail/rack/board/transport
+arrangement itself. Candidates to mock and judge by eye, not decide in
+advance: board as overlay vs docked; rail as drawer vs column; a focus
+mode per device (one device large, the rack as a filmstrip); resizable
+splits with persisted geometry; where the patchbay/menu chrome belongs.
+Keep the access-safe rule from the first board pass: chrome may hide a
+device, never trap one. Several mock rounds are expected before any
+commit; the kept mock becomes the spec for a real build pass.
+
+## Phase D — fluency (the hands)
+
+The goal stated by the owner: a user should be amazed how fluent they get
+at editing a control or a piece of pattern. Fluency = the gesture you
+guess is the gesture that works, plus the feedback that tells you it did.
+
+### U7. [ ] Control fluency pack
+One gesture grammar for every continuous control, everywhere: drag
+(already), wheel (already), **fine-drag modifier** (Shift = 10× finer),
+**double-click = default**, **click the value to type it**, a live value
+readout while touching (real units, not raw 0–127 — the Range lives in
+the engine, so this needs a per-param display map or a readout of the
+mapped value posted back). Steppers get press-and-hold repeat. The learn
+affordance (L / learn wrappers) reads the same on knobs, faders and
+strips. Keyboard focus + arrows on the focused control.
+
+### U8. [ ] Pattern fluency pack
+The three sequencer grids + MOTION's step lane converge on one editing
+grammar: drag-paint (already), brush cycling (already) — add **selection**
+(drag a range), **copy/paste** (steps, lanes, whole patterns, across
+pattern slots), **nudge/rotate** (shift a pattern left/right — polymeter
+lanes rotate per lane), **vertical drag on a pad = velocity**, and the
+keyboard-first path generalized from sequels (cursor + digits/arrows work
+on every grid, gated by KB arming as always). Feel data (CHANCE/RATCHET)
+travels with copied steps.
+
+### U9. [ ] Feedback pass — every element answers the hand
+Hover states, active/pressed states, drag cursors, value flashes on
+external writes (MIDI-learn, automation park/release), and the
+record/burst LEDs audit: nothing you can touch should look inert, nothing
+inert should look touchable (ghosting already carries the second half —
+finish the first). Cheap, wide, last — it polishes whatever B/C/D built.
+
+## Phase E — small screens (bonus, not mandatory)
+
+### U10. [ ] Playable on a phone
+Not a redesign: breakpoints over the same zones. Rail becomes a drawer,
+board an overlay, slots go fluid-width single-column, touch targets grow
+past 44px under `pointer: coarse`, the transport strip prioritizes
+PLAY/BPM. "Playable" is the bar — tweak a pattern, ride a fader, jam on
+the KB — not "designed for".
+
+---
+
+Exit criterion for the whole roadmap, in the owner's terms: switching the
+skin restyles everything from one file; nothing on screen reads as wasted
+space at a glance; a first-time user edits a pattern and sweeps a filter
+without being told how — and gets visibly fast at it within minutes; and
+the owner stops calling the UI clumsy.

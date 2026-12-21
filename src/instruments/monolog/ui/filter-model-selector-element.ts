@@ -60,7 +60,7 @@ export class FilterModelSelector extends LitElement {
 
         background-color: var(--button-disposed-background-color);
         color: var(--button-disposed-label-color);
-        border: 1px solid var(--button-border-color, #ccc);
+        border: 1px solid var(--button-border-color);
         border-radius: 3px;
         box-shadow: var(--box-shadow);
         box-sizing: border-box;

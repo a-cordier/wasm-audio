@@ -100,7 +100,7 @@ export class DriveElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--drive-accent, #d4553a);
+      --control-cursor-color: var(--drive-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -121,7 +121,7 @@ export class DriveElement extends LitElement {
       gap: 0.6em;
       padding: 0.7em 1.2em;
       border-radius: 0.4rem;
-      background: var(--drive-sat-panel-color, #352e2c);
+      background: var(--drive-sat-panel-color);
     }
 
     .zone-label {

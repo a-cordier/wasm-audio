@@ -105,28 +105,28 @@ export class ControlLearnWrapper extends LitElement {
 
       .wrapper.learnable {
         cursor: pointer;
-        --learn-outline-color: rgba(255, 200, 0, 0.3);
+        --learn-outline-color: var(--learn-pending-dim);
       }
 
       .wrapper.learnable:hover {
-        --learn-outline-color: rgba(255, 200, 0, 0.7);
+        --learn-outline-color: var(--learn-pending);
       }
 
       .wrapper.focus {
-        --learn-outline-color: rgba(180, 212, 85, 1);
+        --learn-outline-color: var(--lcd-led-on-color);
         animation: control-focus 1s ease-in-out infinite;
       }
 
       @keyframes control-focus {
         0% {
-          --learn-outline-color: rgba(180, 212, 85, 1);
+          --learn-outline-color: var(--lcd-led-on-color);
           --control-handle-color: var(--control-hander-color-focused);
         }
         50% {
-          --learn-outline-color: rgba(180, 212, 85, 0.3);
+          --learn-outline-color: var(--led-veil);
         }
         100% {
-          --learn-outline-color: rgba(180, 212, 85, 1);
+          --learn-outline-color: var(--lcd-led-on-color);
           --control-handle-color: var(--control-hander-color-focused);
         }
       }

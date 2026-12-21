@@ -159,7 +159,7 @@ export class AudioInElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--audio-in-accent, #c75e6a);
+      --control-cursor-color: var(--audio-in-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -180,7 +180,7 @@ export class AudioInElement extends LitElement {
       gap: 0.6em;
       padding: 0.7em 1.2em;
       border-radius: 0.4rem;
-      background: var(--audio-in-input-panel-color, #322c2d);
+      background: var(--audio-in-input-panel-color);
     }
 
     .zone-label {
@@ -202,16 +202,16 @@ export class AudioInElement extends LitElement {
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: var(--mixer-meter-bg, #0d1117);
-      border: 1px solid var(--medium, #2b3844);
+      background: var(--mixer-meter-bg);
+      border: 1px solid var(--medium);
       box-sizing: border-box;
       transition: box-shadow 0.08s;
     }
 
     .in-led.lit {
-      background: var(--audio-in-accent, #c75e6a);
-      border-color: var(--audio-in-accent, #c75e6a);
-      box-shadow: 0 0 calc(2px + 6px * var(--in-level, 0)) var(--audio-in-accent, #c75e6a);
+      background: var(--audio-in-accent);
+      border-color: var(--audio-in-accent);
+      box-shadow: 0 0 calc(2px + 6px * var(--in-level, 0)) var(--audio-in-accent);
     }
 
     .stepper {
@@ -268,8 +268,8 @@ export class AudioInElement extends LitElement {
     }
 
     .name-btn.active {
-      background: var(--audio-in-accent, #c75e6a);
-      border-color: var(--audio-in-accent, #c75e6a);
+      background: var(--audio-in-accent);
+      border-color: var(--audio-in-accent);
       color: var(--darker);
     }
   `;

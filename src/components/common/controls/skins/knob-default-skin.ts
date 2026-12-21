@@ -60,17 +60,17 @@ export class KnobDefaultSkin implements KnobSkin {
         <g transform="rotate(${angle}, 250, 250)">
           <path
             d="${HANDLE_PATH}"
-            style="fill: var(--control-handle-color, #ccc)"
+            style="fill: var(--control-handle-color)"
           />
 
           <path
             d="${CURSOR_PATH}"
-            style="fill: var(--control-cursor-color, #ccc)"
+            style="fill: var(--control-cursor-color)"
           />
 
           <circle
             r="150" cy="250" cx="250"
-            style="fill: var(--control-top-color, #ccc)"
+            style="fill: var(--control-top-color)"
           />
         </g>
       </svg>

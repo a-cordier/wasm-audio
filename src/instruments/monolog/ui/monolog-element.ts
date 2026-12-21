@@ -411,10 +411,10 @@ export class MonologElement extends LitElement {
         padding: 1.5em;
         box-sizing: border-box;
         --knob-size: 26px;
-        --control-label-color: #939597;
+        --control-label-color: var(--monolog-hw-label);
         --control-label-font-size: 0.7em;
-        --panel-wrapper-label-color: var(--monolog-accent, #F5DF4D);
-        --control-cursor-color: var(--monolog-accent, #F5DF4D);
+        --panel-wrapper-label-color: var(--monolog-accent);
+        --control-cursor-color: var(--monolog-accent);
       }
 
       .panels-row {
@@ -530,7 +530,7 @@ export class MonologElement extends LitElement {
 
       .toggle-label {
         font-size: var(--control-label-font-size, 0.8em);
-        color: #939597;
+        color: var(--monolog-hw-label);
       }
 
       wave-selector-element,
@@ -541,12 +541,12 @@ export class MonologElement extends LitElement {
         --button-font-size: 0.55em;
         --button-padding: 0 8px;
         --icon-size: 10px;
-        --button-disposed-background-color: #4a4a4a;
-        --button-disposed-label-color: #939597;
-        --button-border-color: #5a5a5a;
-        --button-active-background-color: #2a2a2a;
-        --button-active-label-color: var(--monolog-accent, #F5DF4D);
-        --button-active-border-color: var(--monolog-accent, #F5DF4D);
+        --button-disposed-background-color: var(--monolog-hw-raised);
+        --button-disposed-label-color: var(--monolog-hw-label);
+        --button-border-color: var(--monolog-hw-border);
+        --button-active-background-color: var(--monolog-hw-bg);
+        --button-active-label-color: var(--monolog-accent);
+        --button-active-border-color: var(--monolog-accent);
         width: auto;
       }
 
@@ -560,9 +560,9 @@ export class MonologElement extends LitElement {
         font-size: 0.55em;
         font-weight: 700;
         padding: 0 8px;
-        background: #4a4a4a;
-        color: #939597;
-        border: 1px solid #5a5a5a;
+        background: var(--monolog-hw-raised);
+        color: var(--monolog-hw-label);
+        border: 1px solid var(--monolog-hw-border);
         cursor: pointer;
         text-transform: uppercase;
         letter-spacing: 0.05em;
@@ -573,9 +573,9 @@ export class MonologElement extends LitElement {
       }
 
       .dest-btn.active {
-        background: #2a2a2a;
-        color: var(--monolog-accent, #F5DF4D);
-        border-color: var(--monolog-accent, #F5DF4D);
+        background: var(--monolog-hw-bg);
+        color: var(--monolog-accent);
+        border-color: var(--monolog-accent);
       }
 
       .toggle-btn {
@@ -583,9 +583,9 @@ export class MonologElement extends LitElement {
         font-size: 0.55em;
         font-weight: 700;
         padding: 0 8px;
-        background: #4a4a4a;
-        color: #939597;
-        border: 1px solid #5a5a5a;
+        background: var(--monolog-hw-raised);
+        color: var(--monolog-hw-label);
+        border: 1px solid var(--monolog-hw-border);
         cursor: pointer;
         text-transform: uppercase;
         letter-spacing: 0.05em;
@@ -596,9 +596,9 @@ export class MonologElement extends LitElement {
       }
 
       .toggle-btn.active {
-        background: #2a2a2a;
-        color: var(--monolog-accent, #F5DF4D);
-        border-color: var(--monolog-accent, #F5DF4D);
+        background: var(--monolog-hw-bg);
+        color: var(--monolog-accent);
+        border-color: var(--monolog-accent);
       }
 
       /* LFO: label-less buttons, sized up a touch, with roomier knobs using the
@@ -633,7 +633,7 @@ export class MonologElement extends LitElement {
         font-size: 0.55em;
         font-weight: 700;
         letter-spacing: 0.05em;
-        color: #939597;
+        color: var(--monolog-hw-label);
         margin-right: 0.3em;
       }
 
@@ -642,9 +642,9 @@ export class MonologElement extends LitElement {
         width: 22px;
         font-size: 0.7em;
         font-weight: 700;
-        background: #4a4a4a;
-        color: #939597;
-        border: 1px solid #5a5a5a;
+        background: var(--monolog-hw-raised);
+        color: var(--monolog-hw-label);
+        border: 1px solid var(--monolog-hw-border);
         cursor: pointer;
         display: inline-flex;
         align-items: center;
@@ -654,8 +654,8 @@ export class MonologElement extends LitElement {
       }
 
       .inc-btn:hover:not(:disabled) {
-        background: #2a2a2a;
-        color: var(--monolog-accent, #F5DF4D);
+        background: var(--monolog-hw-bg);
+        color: var(--monolog-accent);
       }
 
       /* Conditional relevance: ghost in place, never drop from the layout. */
@@ -667,7 +667,7 @@ export class MonologElement extends LitElement {
 
       .keyboard {
         --key-height: 80px;
-        --panel-wrapper-background-color: #2e2e2e;
+        --panel-wrapper-background-color: var(--monolog-osc-panel-color);
       }
 
       row-element + row-element {

@@ -195,7 +195,7 @@ export class TemplateElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per instrument; tints the controls. */
-      --control-cursor-color: var(--template-accent, #b57edc);
+      --control-cursor-color: var(--template-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -218,10 +218,10 @@ export class TemplateElement extends LitElement {
       padding: 0.7em 0.8em;
       border-radius: 0.4rem;
     }
-    .zone.osc { background: var(--template-osc-panel-color, #2f2f31); }
-    .zone.amp { background: var(--template-amp-panel-color, #2f2f31); }
+    .zone.osc { background: var(--template-osc-panel-color); }
+    .zone.amp { background: var(--template-amp-panel-color); }
     .zone.lfo {
-      background: var(--template-lfo-panel-color, #2f2f31);
+      background: var(--template-lfo-panel-color);
       grid-column: 1 / -1; /* full-width second row — compact-first */
       flex-direction: row;
       justify-content: space-between;
@@ -266,8 +266,8 @@ export class TemplateElement extends LitElement {
     }
     .name-btn:hover { background: var(--medium); }
     .name-btn.active {
-      background: var(--template-accent, #b57edc);
-      border-color: var(--template-accent, #b57edc);
+      background: var(--template-accent);
+      border-color: var(--template-accent);
       color: var(--darker);
     }
 

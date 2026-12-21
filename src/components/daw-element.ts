@@ -1695,7 +1695,7 @@ export class Daw extends LitElement {
       }
 
       mixer-element {
-        border-top: 1px solid var(--medium, #2b3844);
+        border-top: 1px solid var(--medium);
       }
 
       /* Middle row: browser rail + rack viewport. */
@@ -1720,7 +1720,7 @@ export class Daw extends LitElement {
        * drop zone — the prepared "+" slots are an invitation, not a target
        * you have to hit. */
       .rack-viewport.drag-over {
-        box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--lcd-led-on-color, #b4d455) 45%, transparent);
+        box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--lcd-led-on-color) 45%, transparent);
       }
 
       .power-overlay {
@@ -1730,7 +1730,7 @@ export class Daw extends LitElement {
         display: flex;
         align-items: center;
         justify-content: center;
-        background: color-mix(in srgb, var(--body-background, #121212) 96%, transparent);
+        background: color-mix(in srgb, var(--body-background) 96%, transparent);
         cursor: pointer;
       }
 
@@ -1740,14 +1740,14 @@ export class Daw extends LitElement {
         align-items: center;
         gap: 12px;
         padding: 32px 48px;
-        background: var(--main-panel-color, #181818);
-        border: 1px solid var(--medium, #2b3844);
+        background: var(--main-panel-color);
+        border: 1px solid var(--medium);
         border-radius: 0.5rem;
       }
 
       .power-title {
         font-size: 1.6em;
-        color: var(--main-panel-label-color, #fff);
+        color: var(--main-panel-label-color);
         letter-spacing: 0.1em;
       }
 
@@ -1755,7 +1755,7 @@ export class Daw extends LitElement {
         font-size: 0.7em;
         text-transform: uppercase;
         letter-spacing: 0.15em;
-        color: var(--lcd-led-on-color, #b4d455);
+        color: var(--lcd-led-on-color);
         animation: power-pulse 1.6s ease-in-out infinite alternate;
       }
 

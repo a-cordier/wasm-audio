@@ -346,7 +346,7 @@ export class StepGridPanel extends SynthPanel {
       }
 
       .step.playhead:not(.active) {
-        background: rgba(180, 212, 85, 0.3);
+        background: var(--led-veil);
       }
 
       /* Step-record write position — deliberately distinct from the playhead. */

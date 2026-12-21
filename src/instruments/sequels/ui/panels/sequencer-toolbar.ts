@@ -350,10 +350,8 @@ export class SequencerToolbar extends LitElement {
       font-size: 0.7em;
     }
 
-    /* No red in the theme tokens — the record indicator brings its own. */
     .rec-btn {
       font-size: 0.7em;
-      --rec-color: #d64545;
     }
 
     .rec-btn.active {

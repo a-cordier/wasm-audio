@@ -1,12 +1,12 @@
 /*
  * Copyright (C) 2020 Antoine CORDIER
- * 
+ *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
- * 
+ *
  *         http://www.apache.org/licenses/LICENSE-2.0
- * 
+ *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -14,8 +14,42 @@
  * limitations under the License.
  */
 
-export const darkTheme = `
-  :root {
+/*
+ * The skin layer (UI-ROADMAP U1). Three token classes, three rules:
+ *
+ *   1. COLOR tokens live here and ONLY here, defined in every sheet —
+ *      components reference them with no fallback (the sheet is adopted in
+ *      main.ts before any element mounts, so fallbacks are dead code that
+ *      lies the moment a theme changes). check:conventions enforces both
+ *      directions: no color literals outside src/theme/, and every sheet
+ *      defines the same token names (parity — a new token lands everywhere
+ *      or nowhere).
+ *   2. STRUCTURAL tokens (sizes, widths, timing) are shared across themes
+ *      via `structuralTokens` below. Primitive-level defaults
+ *      (`var(--knob-size, 40px)`) stay in the components — the per-device
+ *      configurability pattern — because they carry no color.
+ *   3. RUNTIME channels (--in-level, --meter-level, --cols…) are data, not
+ *      theme business; they never appear here.
+ */
+
+/* Shared by every theme: layout geometry is not a skin decision (yet —
+   density becomes a token axis in U2). */
+const structuralTokens = `
+    --control-label-font-size: 0.8em;
+    --lcd-font-size: 10px;
+    --lcd-width-default: min(120px, 100%);
+    --control-size-lg: 50px;
+    --control-size-md: 40px;
+    --control-size-sm: 30px;
+    --rack-slot-width: calc(650px + 3em);
+    --mixer-strip-max-width: 96px;
+    --ui-transition-time: 0.4s;
+    /* Legacy optional hook on selector buttons: nothing sets it today, so it
+       must resolve to none (an unset var() would kill the declaration). */
+    --box-shadow: none;
+`;
+
+const darkColors = `
     --darker: #15202b;
     --dark-secondary: #192734;
     --medium: #2b3844;
@@ -24,19 +58,34 @@ export const darkTheme = `
     /* Off-white for labels: luminous but never a hard white, with a faint cool
        cast picked up from --light-secondary. */
     --moonbeam: #e8eef2;
+    /* Muted hardware-silkscreen grey: secondary labels on neutral panels. */
+    --text-dim: #939597;
+    /* One red family for destructive/hot states: eject, mute, meter clip. */
+    --danger: #c44a3a;
+    --rec-color: #d64545;
+    --preset-warn-color: #d4554e;
+    --shadow-color: rgba(0, 0, 0, 0.5);
+
+    /* Legacy primitive defaults (keys, selector buttons, icons): the values
+       the primitives carried as fallbacks before the theme owned them. */
+    --light-color: #ccc;
+    --button-border-color: #ccc;
+    --led-label-color: #111;
+    --primary-color: #ccc;
+    --control-background-color: #ccc;
+    --stroke-color: #000;
 
     --control-hander-color-focused: var(--medium);
     --control-handle-color: var(--dark-secondary);
     --control-cursor-color: var(--lighter);
     --control-top-color: var(--light-secondary);
     --control-label-color: var(--moonbeam);
-    --control-label-font-size: 0.8em;
 
     --button-disposed-background-color: var(--light-secondary);
     --button-disposed-label-color: var(--darker);
     --button-active-background-color: var(--dark-secondary);
     --button-active-label-color: #b4d455;
-    --button-border: 1px solid var(--light-color);
+    --button-border: 1px solid var(--light-secondary);
 
     --key-sharp-color: var(--dark-secondary);
     --key-whole-color: var(--light-secondary);
@@ -48,8 +97,14 @@ export const darkTheme = `
     --lcd-screen-border-color: var(--lighter);
     --lcd-screen-border-radius: 0;
     --lcd-screen-background: var(--dark-secondary);
-    --lcd-font-size: 10px;
     --lcd-text-color: #b4d455;
+
+    /* Translucent LED-green washes: selection overlays, drop outlines. */
+    --led-veil: rgba(180, 212, 85, 0.3);
+    --led-veil-strong: rgba(180, 212, 85, 0.6);
+    /* MIDI-learn states: amber while listening, LED green once bound. */
+    --learn-pending: rgba(255, 200, 0, 0.7);
+    --learn-pending-dim: rgba(255, 200, 0, 0.3);
 
     --main-panel-color: #181818;
     --main-panel-label-font-family: "Bungee Outline", cursive;
@@ -67,6 +122,13 @@ export const darkTheme = `
     --lfo-panel-color: #342b2f;
     --voice-config-panel-color: #2f2c37;
     --space-panel-color: #2e3133;
+    /* Poly-ticks' modern-hardware greys (buttons, LCD bezels, toggles). */
+    --poly-hw-label: #9aa0a6;
+    --poly-hw-lcd-border: #55575b;
+    --poly-hw-active-bg: #24272b;
+    --poly-hw-raised: #3a3b3f;
+    --poly-hw-border: #4a4b50;
+    --poly-hw-toggle-bg: #1e2023;
     /* Neutral charcoal base, matching monolog/poly-ticks panels rather than the
        blue-cast base neutrals; the green LCD stays as sequels' accent. The
        per-zone tokens below are a faint camaïeu over this base — same tonal
@@ -91,6 +153,7 @@ export const darkTheme = `
     --grainfield-amp-panel-color: #302e32;    /* violet — output */
     --grainfield-wave-bed-color: #232324;
 
+    /* MONOLOG: grey Moog-style hardware — deliberately untinted by theme. */
     --monolog-panel-color: #1a1a1a;
     --monolog-osc-panel-color: #2e2e2e;
     --monolog-filter-panel-color: #383830;
@@ -98,6 +161,10 @@ export const darkTheme = `
     --monolog-lfo-panel-color: #2c2c28;
     --monolog-perf-panel-color: #333333;
     --monolog-accent: #F5DF4D;
+    --monolog-hw-bg: #2a2a2a;
+    --monolog-hw-raised: #4a4a4a;
+    --monolog-hw-border: #5a5a5a;
+    --monolog-hw-label: var(--text-dim);
 
     /* DRUMLIN (drum synth): 808-orange accent + per-voice camaïeu. */
     --drumlin-accent: #e8833a;
@@ -118,6 +185,7 @@ export const darkTheme = `
     --dischord-harmony-panel-color: #312e37;   /* violet — key, scale, voicing */
     --dischord-pattern-panel-color: #2b2f34;   /* steel  — pattern banks & slots */
     --dischord-steps-panel-color: #2f2f35;     /* cool   — step canvas */
+    --dischord-miss-color: #d64545;
 
     /* RUDIMENT (drum sequencer): magenta accent + per-zone camaïeu. */
     --rudiment-accent: #e0559a;
@@ -126,19 +194,12 @@ export const darkTheme = `
     --rudiment-pattern-panel-color: #2b2f34;   /* steel   — pattern banks & slots */
     --rudiment-lane-panel-color: #332e32;      /* rose    — lane setup */
     --rudiment-grid-panel-color: #302e33;      /* plum    — the hit canvas */
+    --rudiment-miss-color: #d64545;
 
     --panel-wrapper-label-color: var(--moonbeam);
 
-    --control-size-lg: 50px;
-    --control-size-md: 40px;
-    --control-size-sm: 30px;
-    --lcd-width-default: min(120px, 100%);
-    --rack-slot-width: calc(650px + 3em);
-
     --row-toggle-bg: var(--medium);
     --row-toggle-icon-color: var(--light-secondary);
-
-    --ui-transition-time: 0.4s;
 
     --body-background: #121212;
 
@@ -151,23 +212,36 @@ export const darkTheme = `
     --mixer-meter-bg: var(--darker);
     --mixer-meter-green: #6abf4b;
     --mixer-meter-yellow: #d4c13a;
-    --mixer-meter-red: #c44a3a;
-    --mixer-mute-active: #c44a3a;
+    --mixer-meter-red: var(--danger);
+    --mixer-mute-active: var(--danger);
     --mixer-solo-active: var(--lcd-led-on-color);
     --mixer-btn-bg: var(--medium);
     --mixer-btn-color: var(--light-secondary);
     --mixer-db-color: var(--light-secondary);
-    --mixer-strip-max-width: 96px;
     --mixer-limiter-led: #d4913a;
     --mixer-eq-zone-bg: color-mix(in srgb, var(--dark-secondary) 94%, var(--light-secondary) 6%);
     --mixer-send-zone-bg: color-mix(in srgb, var(--dark-secondary) 94%, var(--echo-accent, #d97f43) 6%);
+
+    /* Effect/input devices: accent + panel tint per zone. */
     --echo-accent: #d97f43;
+    --echo-delay-panel-color: #33302d;
     --audio-in-accent: #c75e6a;
+    --audio-in-input-panel-color: #322c2d;
     --drive-accent: #d4553a;
+    --drive-sat-panel-color: #352e2c;
     --chorus-accent: #c86fb4;
+    --chorus-ensemble-panel-color: #322d34;
+    --chorus-mod-panel-color: #342d32;
     --verb-accent: #93c5cf;
+    --verb-tank-panel-color: #2c3134;
     --tape-accent: #b08a5a;
+    --tape-motor-panel-color: #32312d;
+    --tape-sampler-panel-color: #2c3134;
+    --tape-head-panel-color: #33302c;
     --stutter-accent: #5a8dee;
+    --stutter-clock-panel-color: #2c3036;
+    --stutter-burst-panel-color: #2e2f35;
+    --stutter-perform-panel-color: #2c3234;
 
     /* MOTION (automation module): amber accent + three-zone camaïeu. */
     --automation-accent: #f2a33c;
@@ -191,12 +265,10 @@ export const darkTheme = `
     --browser-rail-label-color: var(--moonbeam);
     --browser-menu-bg: #141414;
     --browser-kind-color: var(--light-secondary);
-    --eject-fill-color: #c44a3a;
-  }
+    --eject-fill-color: var(--danger);
 `;
 
-export const retroTheme = `
-  :root {
+const retroColors = `
     --darker: #1a0a00;
     --dark-secondary: #3c2415;
     --medium: #5a3a28;
@@ -204,19 +276,30 @@ export const retroTheme = `
     --lighter: #fffaf5;
     /* Warm counterpart: the same softness, tinted to the retro palette. */
     --moonbeam: #f4ece1;
+    --text-dim: #9a9183;
+    --danger: #c44a3a;
+    --rec-color: #d64545;
+    --preset-warn-color: #d4554e;
+    --shadow-color: rgba(0, 0, 0, 0.5);
+
+    --light-color: #ccc;
+    --button-border-color: #ccc;
+    --led-label-color: #111;
+    --primary-color: #ccc;
+    --control-background-color: #ccc;
+    --stroke-color: #000;
 
     --control-hander-color-focused: var(--medium);
     --control-handle-color: var(--dark-secondary);
     --control-cursor-color: var(--lighter);
     --control-top-color: var(--light-secondary);
     --control-label-color: var(--moonbeam);
-    --control-label-font-size: 0.8em;
 
     --button-disposed-background-color: var(--light-secondary);
     --button-disposed-label-color: var(--darker);
     --button-active-background-color: var(--dark-secondary);
     --button-active-label-color: #ff6347;
-    --button-border: 1px solid var(--light-color);
+    --button-border: 1px solid var(--light-secondary);
 
     --key-sharp-color: var(--dark-secondary);
     --key-whole-color: var(--light-secondary);
@@ -228,8 +311,12 @@ export const retroTheme = `
     --lcd-screen-border-color: var(--lighter);
     --lcd-screen-border-radius: 0;
     --lcd-screen-background: var(--dark-secondary);
-    --lcd-font-size: 10px;
     --lcd-text-color: #ff6347;
+
+    --led-veil: rgba(255, 99, 71, 0.3);
+    --led-veil-strong: rgba(255, 99, 71, 0.6);
+    --learn-pending: rgba(255, 200, 0, 0.7);
+    --learn-pending-dim: rgba(255, 200, 0, 0.3);
 
     --main-panel-color: #2a1a0e;
     --main-panel-label-font-family: "Bungee Outline", cursive;
@@ -246,6 +333,13 @@ export const retroTheme = `
     --lfo-panel-color: #30231f;
     --voice-config-panel-color: #2c2427;
     --space-panel-color: #2d2823;
+    /* Warmed modern-hardware greys. */
+    --poly-hw-label: #a69d90;
+    --poly-hw-lcd-border: #5b5347;
+    --poly-hw-active-bg: #2b2419;
+    --poly-hw-raised: #3f382e;
+    --poly-hw-border: #50473c;
+    --poly-hw-toggle-bg: #231d15;
     /* Warm neutral charcoal base + a warm camaïeu across the sequencer zones. */
     --sequencer-panel-color: #342e27;
     --seq-transport-panel-color: #3a2f28; /* warm red  — transport / clock */
@@ -267,6 +361,7 @@ export const retroTheme = `
     --grainfield-amp-panel-color: #322d2c;    /* violet — output */
     --grainfield-wave-bed-color: #262420;
 
+    /* MONOLOG: grey Moog-style hardware — deliberately untinted by theme. */
     --monolog-panel-color: #1a1a1a;
     --monolog-osc-panel-color: #2e2e2e;
     --monolog-filter-panel-color: #383830;
@@ -274,6 +369,10 @@ export const retroTheme = `
     --monolog-lfo-panel-color: #2c2c28;
     --monolog-perf-panel-color: #333333;
     --monolog-accent: #F5DF4D;
+    --monolog-hw-bg: #2a2a2a;
+    --monolog-hw-raised: #4a4a4a;
+    --monolog-hw-border: #5a5a5a;
+    --monolog-hw-label: #939597;
 
     /* DRUMLIN (drum synth): warmed 808-orange accent + per-voice camaïeu. */
     --drumlin-accent: #dd7c33;
@@ -294,6 +393,7 @@ export const retroTheme = `
     --dischord-harmony-panel-color: #332d33;   /* mauve      — key, scale, voicing */
     --dischord-pattern-panel-color: #302d2c;   /* cool mauve — pattern banks & slots */
     --dischord-steps-panel-color: #352f2d;     /* warm       — step canvas */
+    --dischord-miss-color: #d64545;
 
     /* RUDIMENT (drum sequencer): warmed magenta accent + per-zone camaïeu. */
     --rudiment-accent: #d8679a;
@@ -302,19 +402,12 @@ export const retroTheme = `
     --rudiment-pattern-panel-color: #302d2c;   /* cool      — pattern banks & slots */
     --rudiment-lane-panel-color: #362d2e;      /* rose      — lane setup */
     --rudiment-grid-panel-color: #342d2f;      /* plum      — the hit canvas */
+    --rudiment-miss-color: #d64545;
 
     --panel-wrapper-label-color: var(--moonbeam);
 
-    --control-size-lg: 50px;
-    --control-size-md: 40px;
-    --control-size-sm: 30px;
-    --lcd-width-default: min(120px, 100%);
-    --rack-slot-width: calc(650px + 3em);
-
     --row-toggle-bg: var(--medium);
     --row-toggle-icon-color: var(--light-secondary);
-
-    --ui-transition-time: 0.4s;
 
     --body-background: #0d0500;
 
@@ -327,23 +420,36 @@ export const retroTheme = `
     --mixer-meter-bg: var(--darker);
     --mixer-meter-green: #6abf4b;
     --mixer-meter-yellow: #d4c13a;
-    --mixer-meter-red: #c44a3a;
-    --mixer-mute-active: #c44a3a;
+    --mixer-meter-red: var(--danger);
+    --mixer-mute-active: var(--danger);
     --mixer-solo-active: var(--lcd-led-on-color);
     --mixer-btn-bg: var(--medium);
     --mixer-btn-color: var(--light-secondary);
     --mixer-db-color: var(--light-secondary);
-    --mixer-strip-max-width: 96px;
     --mixer-limiter-led: #d4913a;
     --mixer-eq-zone-bg: color-mix(in srgb, var(--dark-secondary) 94%, var(--light-secondary) 6%);
     --mixer-send-zone-bg: color-mix(in srgb, var(--dark-secondary) 94%, var(--echo-accent, #d97f43) 6%);
+
+    /* Effect/input devices: accent + warmed panel tints. */
     --echo-accent: #d97f43;
+    --echo-delay-panel-color: #362f26;
     --audio-in-accent: #c75e6a;
+    --audio-in-input-panel-color: #352d26;
     --drive-accent: #d4553a;
+    --drive-sat-panel-color: #372e25;
     --chorus-accent: #c86fb4;
+    --chorus-ensemble-panel-color: #342d30;
+    --chorus-mod-panel-color: #352e2b;
     --verb-accent: #93c5cf;
+    --verb-tank-panel-color: #303028;
     --tape-accent: #b08a5a;
+    --tape-motor-panel-color: #353026;
+    --tape-sampler-panel-color: #302e29;
+    --tape-head-panel-color: #362f27;
     --stutter-accent: #5a8dee;
+    --stutter-clock-panel-color: #312e2b;
+    --stutter-burst-panel-color: #332e2c;
+    --stutter-perform-panel-color: #322f28;
 
     /* MOTION (automation module): warm amber accent + three-zone camaïeu. */
     --automation-accent: #e8963c;
@@ -367,13 +473,25 @@ export const retroTheme = `
     --browser-rail-label-color: var(--moonbeam);
     --browser-menu-bg: #1a0a00;
     --browser-kind-color: var(--light-secondary);
-    --eject-fill-color: #c44a3a;
-  }
+    --eject-fill-color: var(--danger);
 `;
+
+const sheet = (colors: string) => `  :root {${structuralTokens}${colors}  }`;
+
+export const darkTheme = sheet(darkColors);
+export const retroTheme = sheet(retroColors);
 
 export type ThemeId = "dark" | "retro";
 
 export const themes: Record<ThemeId, string> = {
   dark: darkTheme,
   retro: retroTheme,
+};
+
+/* Exported for the conventions guard: every sheet must define the same
+   token names (parity — a skin that misses a token silently falls through
+   to the previous skin's value via the single adopted stylesheet swap). */
+export const themeColorSheets: Record<string, string> = {
+  dark: darkColors,
+  retro: retroColors,
 };

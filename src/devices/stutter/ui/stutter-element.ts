@@ -156,7 +156,7 @@ export class StutterElement extends LitElement {
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
-      --control-cursor-color: var(--stutter-accent, #5a8dee);
+      --control-cursor-color: var(--stutter-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -181,15 +181,15 @@ export class StutterElement extends LitElement {
     }
 
     .zone.clock {
-      background: var(--stutter-clock-panel-color, #2c3036);
+      background: var(--stutter-clock-panel-color);
     }
 
     .zone.burst {
-      background: var(--stutter-burst-panel-color, #2e2f35);
+      background: var(--stutter-burst-panel-color);
     }
 
     .zone.perform {
-      background: var(--stutter-perform-panel-color, #2c3234);
+      background: var(--stutter-perform-panel-color);
       justify-content: flex-start;
     }
 
@@ -213,16 +213,16 @@ export class StutterElement extends LitElement {
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: var(--mixer-meter-bg, #0d1117);
-      border: 1px solid var(--medium, #2b3844);
+      background: var(--mixer-meter-bg);
+      border: 1px solid var(--medium);
       box-sizing: border-box;
       transition: box-shadow 0.08s;
     }
 
     .burst-led.lit {
-      background: var(--stutter-accent, #5a8dee);
-      border-color: var(--stutter-accent, #5a8dee);
-      box-shadow: 0 0 8px var(--stutter-accent, #5a8dee);
+      background: var(--stutter-accent);
+      border-color: var(--stutter-accent);
+      box-shadow: 0 0 8px var(--stutter-accent);
     }
 
     .stepper {
@@ -266,10 +266,10 @@ export class StutterElement extends LitElement {
       flex: 1;
       min-height: 52px;
       min-width: 64px;
-      border: 1px solid var(--stutter-accent, #5a8dee);
+      border: 1px solid var(--stutter-accent);
       border-radius: 4px;
       background: var(--dark-secondary);
-      color: var(--stutter-accent, #5a8dee);
+      color: var(--stutter-accent);
       font-size: 0.72em;
       font-weight: bold;
       letter-spacing: 0.1em;
@@ -282,7 +282,7 @@ export class StutterElement extends LitElement {
     }
 
     .trig-btn:active {
-      background: var(--stutter-accent, #5a8dee);
+      background: var(--stutter-accent);
       color: var(--darker);
     }
   `;

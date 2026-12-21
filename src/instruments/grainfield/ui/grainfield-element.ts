@@ -347,7 +347,7 @@ export class GrainfieldElement extends LitElement {
   static styles = css`
     :host {
       display: block;
-      --control-cursor-color: var(--grainfield-accent, #a8c686);
+      --control-cursor-color: var(--grainfield-accent);
       --control-label-color: var(--light-secondary);
     }
 
@@ -370,14 +370,14 @@ export class GrainfieldElement extends LitElement {
       border-radius: 0.4rem;
     }
     .zone.sample {
-      background: var(--grainfield-sample-panel-color, #2d312e);
+      background: var(--grainfield-sample-panel-color);
       grid-column: 1 / -1;
       align-items: stretch;
     }
-    .zone.grain { background: var(--grainfield-grain-panel-color, #2f2f33); }
-    .zone.field { background: var(--grainfield-field-panel-color, #32302e); }
+    .zone.grain { background: var(--grainfield-grain-panel-color); }
+    .zone.field { background: var(--grainfield-field-panel-color); }
     .zone.amp {
-      background: var(--grainfield-amp-panel-color, #302e32);
+      background: var(--grainfield-amp-panel-color);
       grid-column: 1 / -1;
       flex-direction: row;
       justify-content: space-between;
@@ -427,13 +427,13 @@ export class GrainfieldElement extends LitElement {
     }
 
     .rec-btn.armed {
-      border-color: var(--grainfield-accent, #a8c686);
-      color: var(--grainfield-accent, #a8c686);
+      border-color: var(--grainfield-accent);
+      color: var(--grainfield-accent);
     }
 
     .rec-btn.live {
-      background: var(--grainfield-accent, #a8c686);
-      border-color: var(--grainfield-accent, #a8c686);
+      background: var(--grainfield-accent);
+      border-color: var(--grainfield-accent);
       color: var(--darker);
     }
 

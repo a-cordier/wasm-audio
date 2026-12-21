@@ -37,7 +37,7 @@ export class SawWaveIcon extends LitElement {
                     7.499999999999998"
             stroke-width="2"
             stroke-linecap="flat"
-            fill="#000000"
+            fill="none"
             fill-opacity="0"
           ></path>
         </svg>
@@ -50,7 +50,7 @@ export class SawWaveIcon extends LitElement {
       svg {
         width: var(--icon-size, 12px);
         height: var(--icon-size, 12px);
-        stroke: var(--stroke-color, #000);
+        stroke: var(--stroke-color);
       }
     `;
   }
