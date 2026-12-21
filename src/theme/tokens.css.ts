@@ -67,242 +67,238 @@ const structuralTokens = `
     --box-shadow: none;
 `;
 
-/* DARK: the same TE hardware language as LIGHT, on the night chassis —
-   warm near-black surfaces, off-white silkscreen, dark knob bodies with a
-   light indicator, white legends on black displays, and the one lit
-   color: the signature orange (steps, solo, play). De-blued from the
-   original dark skin. The per-device camaïeu tints carry over — they were
-   already neutral charcoal — and instrument accents keep their vivid
-   cross-theme hues: on a dark ground they need the luminance. MIDI-learn
-   is TE blue, lifted to read against the night chassis. */
+/* DARK: Catppuccin Mocha on the TE hardware grammar. The structure of
+   the light skin — flat panels, one lit color, white-legend displays,
+   dark gear knobs — dressed in Mocha's palette: crust/mantle/base
+   surfaces, lavender-white text, and MAUVE as the lit state (steps,
+   solo, play, active legends). MIDI-learn keeps Catppuccin blue. Every
+   device accent is drawn from the Mocha accent row, so the rack reads
+   as one palette; the camaïeu tints nudge the base toward each zone's
+   hue at the same tonal weight. (Dracula was considered; Mocha won.) */
 const darkColors = `
-    --darker: #141518;
-    --dark-secondary: #1c1e21;
-    --medium: #2e3136;
-    --light-secondary: #d6d5d1;
-    --lighter: #f2f1ec;
-    /* Off-white for labels: luminous but never a hard white, warmed to
-       match the chassis rather than the old blue cast. */
-    --moonbeam: #e9e8e3;
-    /* Muted hardware-silkscreen grey: secondary labels on neutral panels. */
-    --text-dim: #85878a;
+    --darker: #11111b;
+    --dark-secondary: #1e1e2e;
+    --medium: #313244;
+    --light-secondary: #a6adc8;
+    --lighter: #cdd6f4;
+    /* Lavender-white for labels: Mocha's text, never a hard white. */
+    --moonbeam: #cdd6f4;
+    /* Muted silkscreen: Mocha overlay1. */
+    --text-dim: #7f849c;
     /* One red family for destructive/hot states: eject, mute, meter clip. */
-    --danger: #e0402e;
-    --rec-color: #e03418;
-    --preset-warn-color: #e05a4e;
+    --danger: #f38ba8;
+    --rec-color: #f38ba8;
+    --preset-warn-color: #eba0ac;
     --shadow-color: rgba(0, 0, 0, 0.5);
 
     /* Legacy primitive defaults (keys, selector buttons, icons): the values
        the primitives carried as fallbacks before the theme owned them. */
-    --light-color: #9b9da0;
-    --button-border-color: #4a4c50;
+    --light-color: #9399b2;
+    --button-border-color: #45475a;
     --led-label-color: #111;
-    --primary-color: #9b9da0;
-    --control-background-color: #3a3c40;
+    --primary-color: #9399b2;
+    --control-background-color: #313244;
     --stroke-color: #000;
 
-    /* Dark TE knobs, night chassis: the gear ring sits a step above the
-       panel, the cap a step below — the light notch does the reading. */
-    --control-hander-color-focused: #4d5157;
-    --control-handle-color: #3f4247;
-    --control-cursor-color: #f2f1ec;
-    --control-top-color: #101113;
+    /* Dark gear knobs, Mocha: surface-grey ring, crust cap, text notch —
+       ring and cap a clear value step apart, or the cap vanishes. */
+    --control-hander-color-focused: #585b70;
+    --control-handle-color: #45475a;
+    --control-cursor-color: #cdd6f4;
+    --control-top-color: #11111b;
     --control-label-color: var(--moonbeam);
-    /* Tucked into the box, as deployed: the off-white silkscreen stays
+    /* Tucked into the box, as deployed: the lavender silkscreen stays
        legible over the dark gear teeth, so dark keeps the compact stack
        (light needs real clearance — dark ink on a visible gear). */
     --knob-label-gap: -5px;
 
-    --button-disposed-background-color: #33363b;
-    --button-disposed-label-color: #f2f1ec;
-    --button-active-background-color: #0c0d0e;
-    --button-active-label-color: #ff4d00;
-    --button-border: 1px solid #44464b;
+    --button-disposed-background-color: #313244;
+    --button-disposed-label-color: #cdd6f4;
+    --button-active-background-color: #11111b;
+    --button-active-label-color: #cba6f7;
+    --button-border: 1px solid #45475a;
 
-    --key-sharp-color: #111214;
-    --key-whole-color: #e9e8e3;
-    --keyboard-panel-color: #1c1e21;
+    --key-sharp-color: #11111b;
+    --key-whole-color: #f5e0dc;
+    --keyboard-panel-color: #181825;
 
-    /* TE displays, night: the same white legends on near-black, the same
-       signature-orange lit state — steps, solo, the play button. */
-    --lcd-led-on-color: #ff4d00;
-    --lcd-led-off-color: rgba(255, 77, 0, 0.12);
+    /* Displays: lavender-white legends on crust; the lit state is mauve —
+       steps, solo, the play button. */
+    --lcd-led-on-color: #cba6f7;
+    --lcd-led-off-color: rgba(203, 166, 247, 0.1);
     --lcd-led-border-radius: 20%;
-    --lcd-screen-border-color: #3a3c3e;
+    --lcd-screen-border-color: #45475a;
     --lcd-screen-border-radius: 0;
-    --lcd-screen-background: #0e0f11;
-    --lcd-text-color: #f2f1ec;
+    --lcd-screen-background: #11111b;
+    --lcd-text-color: #cdd6f4;
 
-    /* Translucent orange washes: selection overlays, drop outlines. */
-    --led-veil: rgba(255, 77, 0, 0.3);
-    --led-veil-strong: rgba(255, 77, 0, 0.55);
-    /* Learn stays TE blue, lifted to read on the dark ground. */
-    --learn-pending: rgba(70, 135, 255, 0.7);
-    --learn-pending-dim: rgba(70, 135, 255, 0.3);
+    /* Translucent mauve washes: selection overlays, drop outlines. */
+    --led-veil: rgba(203, 166, 247, 0.3);
+    --led-veil-strong: rgba(203, 166, 247, 0.55);
+    /* Learn is Catppuccin blue: mauve is the lit state. */
+    --learn-pending: rgba(137, 180, 250, 0.7);
+    --learn-pending-dim: rgba(137, 180, 250, 0.3);
 
-    --main-panel-color: #161719;
+    --main-panel-color: #181825;
     --main-panel-label-font-family: "Bungee Outline", cursive;
     --main-panel-label-color: var(--lighter);
 
-    /* Poly-ticks: neutral charcoal panels with a faint per-section tint,
-       unified by --poly-accent (cyan). Kept subtle so sections stay
-       color-coded without the old vivid saturation. */
-    --poly-accent: #2cc5c0;
-    --oscillator-panel-color: #2b322f;
+    /* Poly-ticks: Mocha-base panels with a faint per-section tint,
+       unified by --poly-accent (sky). */
+    --poly-accent: #89dceb;
+    --oscillator-panel-color: #2d3140;
     --oscillator-mix-panel-color: var(--oscillator-panel-color);
     --envelope-panel-color: var(--oscillator-panel-color);
-    --filter-panel-color: #33322a;
+    --filter-panel-color: #33313c;
     --filter-mod-panel-color: var(--filter-panel-color);
-    --lfo-panel-color: #342b2f;
-    --voice-config-panel-color: #2f2c37;
-    --space-panel-color: #2e3133;
-    /* Poly-ticks' modern-hardware greys (buttons, LCD bezels, toggles). */
-    --poly-hw-label: #9aa0a6;
-    --poly-hw-lcd-border: #55575b;
-    --poly-hw-active-bg: #24272b;
-    --poly-hw-raised: #3a3b3f;
-    --poly-hw-border: #4a4b50;
-    --poly-hw-toggle-bg: #1e2023;
-    /* Neutral charcoal base, matching monolog/poly-ticks panels rather than the
-       blue-cast base neutrals; the green LCD stays as sequels' accent. The
-       per-zone tokens below are a faint camaïeu over this base — same tonal
-       weight, each nudged toward the hue that fits its function. */
-    --sequencer-panel-color: #2f2f31;
-    --seq-transport-panel-color: #33302a; /* warm  — transport / clock */
-    --seq-pattern-panel-color: #2b2f34;   /* steel — pattern banks & slots */
-    --seq-generate-panel-color: #2b322e;  /* teal  — Euclid generator */
-    --seq-steps-panel-color: #2f332c;     /* green — step canvas / pads */
+    --lfo-panel-color: #322d40;
+    --voice-config-panel-color: #2f2d42;
+    --space-panel-color: #2c313f;
+    /* Poly-ticks' hardware greys (buttons, LCD bezels, toggles). */
+    --poly-hw-label: #9399b2;
+    --poly-hw-lcd-border: #585b70;
+    --poly-hw-active-bg: #262637;
+    --poly-hw-raised: #393a4f;
+    --poly-hw-border: #4e5068;
+    --poly-hw-toggle-bg: #1e1e2e;
+    /* Sequels: Mocha-base camaïeu, each zone nudged toward its hue at
+       the same tonal weight; the mauve LCD is its lit color. */
+    --sequencer-panel-color: #2e2e40;
+    --seq-transport-panel-color: #33303e; /* warm  — transport / clock */
+    --seq-pattern-panel-color: #2b2f42;   /* steel — pattern banks & slots */
+    --seq-generate-panel-color: #2b3340;  /* teal  — Euclid generator */
+    --seq-steps-panel-color: #2d3340;     /* green — step canvas / pads */
 
-    /* Template (reference instrument): violet accent + three-zone camaïeu. */
-    --template-accent: #b57edc;
-    --template-osc-panel-color: #302e33;
-    --template-amp-panel-color: #2d2f30;
-    --template-lfo-panel-color: #2e2d32; /* dusk — modulation */
+    /* Template (reference instrument): lavender accent + three-zone camaïeu. */
+    --template-accent: #b4befe;
+    --template-osc-panel-color: #302e44;
+    --template-amp-panel-color: #2d2f40;
+    --template-lfo-panel-color: #2e2d42; /* dusk — modulation */
 
-    /* GRAINFIELD (granular sampler): sage accent + four-zone camaïeu. */
-    --grainfield-accent: #a8c686;
-    --grainfield-sample-panel-color: #2d312e; /* moss — the source */
-    --grainfield-grain-panel-color: #2f2f33;  /* dusk — the cloud */
-    --grainfield-field-panel-color: #32302e;  /* earth — placement */
-    --grainfield-amp-panel-color: #302e32;    /* violet — output */
-    --grainfield-wave-bed-color: #232324;
+    /* GRAINFIELD (granular sampler): green accent + four-zone camaïeu. */
+    --grainfield-accent: #a6e3a1;
+    --grainfield-sample-panel-color: #2d333e; /* moss — the source */
+    --grainfield-grain-panel-color: #2f2f42;  /* dusk — the cloud */
+    --grainfield-field-panel-color: #32303c;  /* earth — placement */
+    --grainfield-amp-panel-color: #302e42;    /* violet — output */
+    --grainfield-wave-bed-color: #181825;
 
-    /* MONOLOG: grey Moog-style hardware — deliberately untinted by theme. */
-    --monolog-panel-color: #1a1a1a;
-    --monolog-osc-panel-color: #2e2e2e;
-    --monolog-filter-panel-color: #383830;
-    --monolog-env-panel-color: #30302c;
-    --monolog-lfo-panel-color: #2c2c28;
-    --monolog-perf-panel-color: #333333;
-    --monolog-accent: #F5DF4D;
-    --monolog-hw-bg: #2a2a2a;
-    --monolog-hw-raised: #4a4a4a;
-    --monolog-hw-border: #5a5a5a;
+    /* MONOLOG: grey Moog-style hardware — the least tinted of the rack,
+       but on Mocha neutrals; Catppuccin yellow for the Moog accent. */
+    --monolog-panel-color: #181825;
+    --monolog-osc-panel-color: #30303a;
+    --monolog-filter-panel-color: #34343a;
+    --monolog-env-panel-color: #32323a;
+    --monolog-lfo-panel-color: #2e2e36;
+    --monolog-perf-panel-color: #32323c;
+    --monolog-accent: #f9e2af;
+    --monolog-hw-bg: #2a2a34;
+    --monolog-hw-raised: #45475a;
+    --monolog-hw-border: #585b70;
     --monolog-hw-label: var(--text-dim);
 
-    /* DRUMLIN (drum synth): 808-orange accent + per-voice camaïeu. */
-    --drumlin-accent: #e8833a;
-    --drumlin-kick-panel-color: #332c2a;  /* warm red-brown — the boom */
-    --drumlin-snare-panel-color: #2e3033; /* steel          — the crack */
-    --drumlin-clap-panel-color: #33312a;  /* sand           — hand noise */
-    --drumlin-hats-panel-color: #2c3133;  /* cold metal     — the bank */
-    --drumlin-tom-panel-color: #312e2a;   /* earth          — skins */
-    --drumlin-rim-panel-color: #33302e;   /* wood on metal  — the stick */
-    --drumlin-ride-panel-color: #2e3231;  /* cool bronze    — the ping */
-    --drumlin-crash-panel-color: #343129; /* bright brass   — the wash */
-    --drumlin-out-panel-color: #2f2f31;   /* neutral        — output */
+    /* DRUMLIN (drum synth): peach accent + per-voice camaïeu. */
+    --drumlin-accent: #fab387;
+    --drumlin-kick-panel-color: #332d3a;  /* warm red-brown — the boom */
+    --drumlin-snare-panel-color: #2b2f42; /* steel          — the crack */
+    --drumlin-clap-panel-color: #333040;  /* sand           — hand noise */
+    --drumlin-hats-panel-color: #2b3142;  /* cold metal     — the bank */
+    --drumlin-tom-panel-color: #322f3c;   /* earth          — skins */
+    --drumlin-rim-panel-color: #33303e;   /* wood on metal  — the stick */
+    --drumlin-ride-panel-color: #2d323e;  /* cool bronze    — the ping */
+    --drumlin-crash-panel-color: #343240; /* bright brass   — the wash */
+    --drumlin-out-panel-color: #2e2e40;   /* neutral        — output */
 
-    /* DISCHORD (chord sequencer): indigo-violet accent + per-zone camaïeu. */
-    --dischord-accent: #8e7cf0;
-    --dischord-panel-color: #2f2f31;
-    --dischord-transport-panel-color: #33302a; /* warm   — transport / clock */
-    --dischord-harmony-panel-color: #312e37;   /* violet — key, scale, voicing */
-    --dischord-pattern-panel-color: #2b2f34;   /* steel  — pattern banks & slots */
-    --dischord-steps-panel-color: #2f2f35;     /* cool   — step canvas */
-    --dischord-miss-color: #d64545;
+    /* DISCHORD (chord sequencer): mauve accent + per-zone camaïeu. */
+    --dischord-accent: #cba6f7;
+    --dischord-panel-color: #2e2e40;
+    --dischord-transport-panel-color: #33303e; /* warm   — transport / clock */
+    --dischord-harmony-panel-color: #302d44;   /* violet — key, scale, voicing */
+    --dischord-pattern-panel-color: #2b2f42;   /* steel  — pattern banks & slots */
+    --dischord-steps-panel-color: #2e2e44;     /* cool   — step canvas */
+    --dischord-miss-color: #f38ba8;
 
-    /* RUDIMENT (drum sequencer): magenta accent + per-zone camaïeu. */
-    --rudiment-accent: #e0559a;
-    --rudiment-panel-color: #2f2f31;
-    --rudiment-transport-panel-color: #33302a; /* warm    — transport / clock */
-    --rudiment-pattern-panel-color: #2b2f34;   /* steel   — pattern banks & slots */
-    --rudiment-lane-panel-color: #332e32;      /* rose    — lane setup */
-    --rudiment-grid-panel-color: #302e33;      /* plum    — the hit canvas */
-    /* Grid cells, themed outright: the role fallbacks collide here (alt
-       fell on --medium, which is the panel's own weight) — the 4-step
-       alternation must read at a glance. */
-    --rudiment-cell-color: #1a1b1e;
-    --rudiment-cell-alt-color: #45484f;
-    --rudiment-miss-color: #d64545;
+    /* RUDIMENT (drum sequencer): pink accent + per-zone camaïeu. */
+    --rudiment-accent: #f5c2e7;
+    --rudiment-panel-color: #2e2e40;
+    --rudiment-transport-panel-color: #33303e; /* warm    — transport / clock */
+    --rudiment-pattern-panel-color: #2b2f42;   /* steel   — pattern banks & slots */
+    --rudiment-lane-panel-color: #322d40;      /* rose    — lane setup */
+    --rudiment-grid-panel-color: #302d42;      /* plum    — the hit canvas */
+    /* Grid cells, themed outright: the 4-step alternation sits on both
+       sides of the panel value — sunken wells vs raised wells. */
+    --rudiment-cell-color: #14141c;
+    --rudiment-cell-alt-color: #484a60;
+    --rudiment-miss-color: #f38ba8;
 
     --panel-wrapper-label-color: var(--moonbeam);
 
     --row-toggle-bg: var(--medium);
     --row-toggle-icon-color: var(--light-secondary);
 
-    --body-background: #0f1013;
+    --body-background: #11111b;
 
-    --mixer-bg: #121316;
-    --mixer-strip-bg: #1d1f22;
-    --mixer-strip-border: 1px solid #2e3136;
+    --mixer-bg: #11111b;
+    --mixer-strip-bg: #1e1e2e;
+    --mixer-strip-border: 1px solid #313244;
     --mixer-label-color: var(--light-secondary);
-    --mixer-fader-track: #2e3136;
-    --mixer-fader-thumb: #e9e8e3;
-    --mixer-meter-bg: #0e0f11;
-    --mixer-meter-green: #6abf4b;
-    --mixer-meter-yellow: #e0a500;
+    --mixer-fader-track: #313244;
+    --mixer-fader-thumb: #cdd6f4;
+    --mixer-meter-bg: #11111b;
+    --mixer-meter-green: #a6e3a1;
+    --mixer-meter-yellow: #f9e2af;
     --mixer-meter-red: var(--danger);
     --mixer-mute-active: var(--danger);
-    --mixer-solo-active: #ff4d00;
-    --mixer-btn-bg: #2e3136;
+    --mixer-solo-active: #cba6f7;
+    --mixer-btn-bg: #313244;
     --mixer-btn-color: var(--light-secondary);
     --mixer-db-color: var(--light-secondary);
-    --mixer-limiter-led: #e0a500;
-    --mixer-eq-zone-bg: color-mix(in srgb, #1d1f22 92%, #d6d5d1 8%);
-    --mixer-send-zone-bg: color-mix(in srgb, #1d1f22 92%, var(--echo-accent, #d97f43) 8%);
+    --mixer-limiter-led: #fab387;
+    --mixer-eq-zone-bg: color-mix(in srgb, #1e1e2e 92%, #cdd6f4 8%);
+    --mixer-send-zone-bg: color-mix(in srgb, #1e1e2e 92%, var(--echo-accent, #fab387) 8%);
 
     /* Effect/input devices: accent + panel tint per zone. */
-    --echo-accent: #d97f43;
-    --echo-delay-panel-color: #33302d;
-    --audio-in-accent: #c75e6a;
-    --audio-in-input-panel-color: #322c2d;
-    --drive-accent: #d4553a;
-    --drive-sat-panel-color: #352e2c;
-    --chorus-accent: #c86fb4;
-    --chorus-ensemble-panel-color: #322d34;
-    --chorus-mod-panel-color: #342d32;
-    --verb-accent: #93c5cf;
-    --verb-tank-panel-color: #2c3134;
-    --tape-accent: #b08a5a;
-    --tape-motor-panel-color: #32312d;
-    --tape-sampler-panel-color: #2c3134;
-    --tape-head-panel-color: #33302c;
-    --stutter-accent: #5a8dee;
-    --stutter-clock-panel-color: #2c3036;
-    --stutter-burst-panel-color: #2e2f35;
-    --stutter-perform-panel-color: #2c3234;
+    --echo-accent: #fab387;
+    --echo-delay-panel-color: #33303d;
+    --audio-in-accent: #eba0ac;
+    --audio-in-input-panel-color: #322d38;
+    --drive-accent: #f38ba8;
+    --drive-sat-panel-color: #342d3a;
+    --chorus-accent: #f5c2e7;
+    --chorus-ensemble-panel-color: #322d42;
+    --chorus-mod-panel-color: #342d40;
+    --verb-accent: #74c7ec;
+    --verb-tank-panel-color: #2b3144;
+    --tape-accent: #f2cdcd;
+    --tape-motor-panel-color: #33313c;
+    --tape-sampler-panel-color: #2b3144;
+    --tape-head-panel-color: #332f3a;
+    --stutter-accent: #89b4fa;
+    --stutter-clock-panel-color: #2b2f46;
+    --stutter-burst-panel-color: #2e2e46;
+    --stutter-perform-panel-color: #2b3242;
 
-    /* MOTION (automation module): amber accent + three-zone camaïeu. */
-    --automation-accent: #f2a33c;
-    --automation-target-panel-color: #33302a;
-    --automation-signal-panel-color: #322e28;
-    --automation-steps-panel-color: #353028;
+    /* MOTION (automation module): yellow accent + three-zone camaïeu. */
+    --automation-accent: #f9e2af;
+    --automation-target-panel-color: #33303e;
+    --automation-signal-panel-color: #322f3a;
+    --automation-steps-panel-color: #343140;
 
-    /* SONG (song-mode module): steel-blue accent + two-zone camaïeu. */
-    --song-accent: #6fb3e0;
-    --song-scenes-panel-color: #2a2f35;
-    --song-chain-panel-color: #292e33;
+    /* SONG (song-mode module): teal accent + two-zone camaïeu. */
+    --song-accent: #94e2d5;
+    --song-scenes-panel-color: #2a3044;
+    --song-chain-panel-color: #293042;
 
     /* Master transport bar */
     --transport-bar-bg: var(--main-panel-color);
     --transport-label-color: var(--moonbeam);
-    --transport-active-color: #ff4d00;
+    --transport-active-color: #cba6f7;
 
     /* DAW shell chrome: device browser rail + hold-to-eject */
     --browser-rail-bg: var(--main-panel-color);
     --browser-rail-border: var(--medium);
     --browser-rail-label-color: var(--moonbeam);
-    --browser-menu-bg: #121316;
+    --browser-menu-bg: #161622;
     --browser-kind-color: var(--text-dim);
     --eject-fill-color: var(--danger);
 `;

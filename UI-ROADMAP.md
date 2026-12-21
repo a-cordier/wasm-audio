@@ -128,19 +128,22 @@ ring and cap both dark, but a clear value step apart, or the cap
 vanishes and the rotating gear silhouette reads as misalignment. And
 the menu dock's group gap (26px) must beat the steppers' internal
 gaps, or THEME/SIZE/preset ghost buttons read as one run-on strip.
-**RETRO was ditched and DARK rebuilt** on the owner's direction as the
-TE language's night chassis (2 sheets × 167 tokens): de-blued
-near-black surfaces, off-white silkscreen, white legends on black
-displays, the same signature-orange lit state, dark gear knobs with a
-light notch (`--knob-label-gap: 2px` here too — the ring reads against
-the charcoal), MIDI-learn blue lifted for the dark ground. The
-per-device camaïeu tints and vivid instrument accents carried over
-unchanged — on a dark ground the accents need their luminance (the
-light sheet is where they flatten). Chrome buttons pick up white rims
-from `--light-secondary` (the ink role) — black keys, white rims,
-white legends; contrast scan: 326 text elements, zero failures. A
-stored `ui.theme: "retro"` sanitizes to dark by the existing
-key-membership check. Rudiment's grid cells got real theme tokens
+**RETRO was ditched and DARK rebuilt** on the owner's direction — first
+as the TE language's night chassis, then (same session, owner's call:
+"Dracula or, even better, Catppuccin Mocha") as **Catppuccin Mocha on
+the TE hardware grammar**: crust/mantle/base surfaces, lavender-white
+text (`#cdd6f4`), MAUVE (`#cba6f7`) as the one lit state, Catppuccin
+blue for MIDI-learn, and every device accent drawn from the Mocha
+accent row (poly sky, monolog yellow, drumlin peach, dischord mauve,
+rudiment pink, grainfield green, verb sapphire, stutter blue, MOTION
+yellow, SONG teal…), so the whole rack reads as one palette. The
+camaïeu survives as Mocha-base tints nudged toward each zone's hue at
+equal weight. Dark keeps the compact `--knob-label-gap: -5px` — its
+lavender silkscreen floats legibly over the dark gear teeth. Chrome
+buttons rim in `--light-secondary` (subtext ink). Contrast scan: 326
+text elements, zero failures in each skin. A stored
+`ui.theme: "retro"` sanitizes to dark by the existing key-membership
+check. Rudiment's grid cells got real theme tokens
 (`--rudiment-cell-color` / `--rudiment-cell-alt-color`): the role
 fallbacks collided after the rebuild (alt fell on `--medium` ≈ the
 grid panel's own weight), so the 4-step alternation now sits on BOTH
