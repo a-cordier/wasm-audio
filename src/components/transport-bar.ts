@@ -288,7 +288,9 @@ export class TransportBar extends LitElement {
 
     .side.menu {
       display: flex;
+      align-items: center;
       justify-content: flex-end;
+      gap: 14px;
       min-width: max-content;
     }
 

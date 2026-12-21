@@ -77,12 +77,48 @@ except the saw icon's invisible vestigial fill (opacity 0, made explicit
 trap for later skins: `--ui-transition-time` means a theme swap settles
 over ~0.4 s — measure after it.
 
-### U2. [ ] The theme becomes visible — picker + density scale
-A THEME stepper in the global menu (ui chrome: persists on the session,
-never travels with presets); `setTheme` already does the swap live.
-Alongside it, a spacing/size token scale (`--space-*`, control sizes,
-font steps) that panels adopt instead of raw px — density becomes a
-token axis, which both the space phase and any mobile pass will pull on.
+### U2. [x] The theme becomes visible — picker + density scale — done 2026-12-21
+THEME and SIZE steppers
+(`src/components/theme-bar.ts`) dock in the transport strip's menu slot
+left of the presets; both persist as `ui` chrome (`ui.theme`,
+`ui.density` — sanitized in rack-storage against the theme sheets and
+the stepper stops, never travel with presets, never dirty — proven live
+on a clean preset through flips and a reopen). **Density is a multiplier
+axis, not a 359-site rewrite**: `--density` (1 / 0.9 / 0.8, the SIZE
+stepper writes it on the document root via `setDensity`) reaches
+everything through two riders — daw-element's host
+`font-size: calc(1rem * var(--density))` scales every em-based font and
+spacing (rem stops compounding), and the shared primitives (knob, fader,
+LCD, icons, selector buttons, row padding, strip/slot widths) multiply
+their px size tokens by `--density` at CONSUMPTION, so declarations stay
+plain px and nothing can double-scale. `--space-2xs…xl` are defined for
+U3–U5 to adopt. Boot ordering trap found: daw-element's
+connectedCallback runs SYNCHRONOUSLY during its upgrade, before
+main.ts's body — `initTheme()` now only applies the default when no
+theme has been applied, so a stored skin paints from the first frame
+(no dark flash). The LCD primitive's fixed padding/letter-spacing ate
+the scaled width at 80 — both now ride `--density` too. **Verified**:
+at 100, geometry byte-identical across all 2113 elements (the only
+additions are theme-bar's own 15 nodes); at 90, 1295 elements measure
+×0.9 and the rest are pinned chrome/hairlines; theme and size survive
+reload; `npm run check` green. The eye should check: slot-header title
+wrap at 90/80 (U4's business), and the LCD micro-text floor at 80.
+A third sheet, **LIGHT**, proved the one-file claim — and then got its
+own design language on the owner's direction: **Teenage-Engineering
+hardware**. Warm light-grey aluminum chassis, near-black inks at high
+contrast, flat panels (camaïeu kept but barely-there), dark knob bodies
+with a light indicator, white legends on near-black displays, and ONE
+lit color — the signature orange (`#ff4d00`: steps, solo, play, active
+button legends). MIDI-learn shifts to TE blue in this sheet because
+orange is the lit state; device accents keep their cross-theme hues,
+deepened and flattened (monolog's Moog yellow → mustard, it doubles as
+silkscreen). The step colors ARE skinnable, per theme: LED green in
+dark, tomato in retro, TE orange in light (sequels rides
+`--lcd-led-on-color`, rudiment/dischord their accents, cells ride role
+tokens). Parity by guard (3 × 166); the automated contrast scan over
+every rendered text element passes except the prepared slot's "+", a
+ghost by design. An amber pass was tried and superseded by the TE
+direction in the same session.
 
 ## Phase B — reclaim the space
 

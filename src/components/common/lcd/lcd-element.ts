@@ -40,7 +40,7 @@ export class LCD extends LitElement {
       }
 
       .lcd {
-        width: var(--lcd-screen-width, 120px);
+        width: calc(var(--lcd-screen-width, 120px) * var(--density));
         max-width: 100%;
         height: 100%;
         box-sizing: border-box;
@@ -58,17 +58,19 @@ export class LCD extends LitElement {
            the device-slot chrome and other instruments stay square. */
         border-radius: var(--lcd-screen-border-radius, 0);
 
-        padding: 4px 6px;
+        /* Scales with the screen: fixed padding would eat the shrunken
+           width from inside and clip the text at low density. */
+        padding: calc(4px * var(--density)) calc(6px * var(--density));
       }
 
       .lcd-text {
         font-family: "Silkscreen", monospace;
-        font-size: var(--lcd-font-size, 10px);
+        font-size: calc(var(--lcd-font-size, 10px) * var(--density));
         color: var(--lcd-text-color);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: clip;
-        letter-spacing: 0.5px;
+        letter-spacing: calc(0.5px * var(--density));
       }
     `;
   }

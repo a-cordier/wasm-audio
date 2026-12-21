@@ -370,7 +370,7 @@ export class PresetBar extends LitElement {
     }
 
     .lcd-input {
-      width: var(--lcd-screen-width);
+      width: calc(var(--lcd-screen-width) * var(--density));
       height: 100%;
       box-sizing: border-box;
       padding: 4px 6px;
@@ -379,7 +379,7 @@ export class PresetBar extends LitElement {
       background: var(--lcd-screen-background, darkslategray);
       color: var(--lcd-text-color);
       font-family: "Silkscreen", monospace;
-      font-size: var(--lcd-font-size);
+      font-size: calc(var(--lcd-font-size) * var(--density));
       letter-spacing: 0.5px;
       text-align: center;
       text-transform: uppercase;

@@ -52,7 +52,7 @@ export class FilterModelSelector extends LitElement {
       button {
         flex: 1 1 0;
         min-width: 0;
-        height: var(--button-height, 20px);
+        height: calc(var(--button-height, 20px) * var(--density));
         font-size: var(--button-font-size, 0.55em);
         font-weight: 700;
         text-transform: uppercase;

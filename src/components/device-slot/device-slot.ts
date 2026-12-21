@@ -1017,7 +1017,7 @@ export class DeviceSlot extends LitElement {
     }
 
     :host(:not([root])) .branch > device-slot {
-      width: var(--rack-slot-width, calc(650px + 3em));
+      width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
       max-width: 100%;
       flex: none;
     }
@@ -1038,7 +1038,7 @@ export class DeviceSlot extends LitElement {
      * the menu, or click to pop the device picker. Stretches to its line
      * height. */
     .prepared-slot {
-      width: var(--rack-slot-width, calc(650px + 3em));
+      width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
       max-width: 100%;
       min-height: 120px;
       align-self: stretch;
@@ -1068,7 +1068,7 @@ export class DeviceSlot extends LitElement {
     }
 
     .new-row-zone {
-      width: var(--rack-slot-width, calc(650px + 3em));
+      width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
       max-width: 100%;
       height: 32px;
       display: flex;
@@ -1093,7 +1093,7 @@ export class DeviceSlot extends LitElement {
     .leaf {
       display: flex;
       flex-direction: column;
-      width: var(--rack-slot-width, calc(650px + 3em));
+      width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
       max-width: 100%;
       margin: 0 auto;
       border-radius: 0.5rem;

@@ -47,8 +47,8 @@ export class SquareWaveIcon extends LitElement {
   static get styles() {
     return css`
       svg {
-        width: var(--icon-size, 12px);
-        height: var(--icon-size, 12px);
+        width: calc(var(--icon-size, 12px) * var(--density));
+        height: calc(var(--icon-size, 12px) * var(--density));
         stroke: var(--stroke-color);
       }
     `;

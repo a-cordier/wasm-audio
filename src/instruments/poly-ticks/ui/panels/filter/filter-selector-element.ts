@@ -102,8 +102,8 @@ export class FilterSelector extends LitElement {
       }
 
       button {
-        width: var(--button-width, 25px);
-        height: var(--button-height, 25px);
+        width: calc(var(--button-width, 25px) * var(--density));
+        height: calc(var(--button-height, 25px) * var(--density));
 
         font-size: var(--button-font-size, 1.5em);
 

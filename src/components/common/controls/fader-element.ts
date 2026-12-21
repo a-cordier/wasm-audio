@@ -90,8 +90,8 @@ export class Fader extends LitElement {
       }
 
       .fader-svg {
-        width: var(--fader-width, 50px);
-        height: var(--fader-height, 140px);
+        width: calc(var(--fader-width, 50px) * var(--density));
+        height: calc(var(--fader-height, 140px) * var(--density));
         cursor: ns-resize;
         outline: 1px solid var(--learn-outline-color, transparent);
         outline-offset: 2px;

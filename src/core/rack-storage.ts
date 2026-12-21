@@ -26,6 +26,7 @@
  */
 
 import { ChannelStripState, sanitizeStripState, sanitizeBusGain } from "../mixer/types";
+import { sanitizeThemeId, sanitizeDensity } from "../theme/theme-controller";
 
 export interface RackSlotEntry {
   id: string;
@@ -84,6 +85,11 @@ export interface RackSession {
      * silently while the browser still remembers the grant. Machine
      * environment, like clockSource. */
     midiEnabled?: boolean;
+    /** Workspace look (U2): the active skin and the density multiplier the
+     * SIZE stepper picked. Chrome, like the docks — never part of a preset,
+     * never dirties. */
+    theme?: string;
+    density?: number;
   };
   /** Working copy only: the preset this session descends from (absent =
    * INIT / pre-preset session) and whether it has unsaved changes. */
@@ -189,6 +195,8 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
     mixerHeight?: unknown;
     clockSource?: unknown;
     midiEnabled?: unknown;
+    theme?: unknown;
+    density?: unknown;
   } | undefined;
   const rawPreset = parsed.preset as { id?: unknown; dirty?: unknown } | undefined;
   return {
@@ -226,6 +234,8 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
         ? rawUi.clockSource
         : null,
       midiEnabled: rawUi?.midiEnabled === true,
+      theme: sanitizeThemeId(rawUi?.theme),
+      density: sanitizeDensity(rawUi?.density),
     },
     preset: typeof rawPreset?.id === "string"
       ? { id: rawPreset.id, dirty: rawPreset.dirty === true }

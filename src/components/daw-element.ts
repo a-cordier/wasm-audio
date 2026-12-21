@@ -65,6 +65,9 @@ import type { DeviceSlot } from "./device-slot/device-slot";
 import "./device-browser";
 import "./transport-bar";
 import "./preset-bar";
+import "./theme-bar";
+import { setTheme, setDensity, sanitizeThemeId, sanitizeDensity } from "../theme/theme-controller";
+import type { ThemeId } from "../theme/tokens.css";
 import type { PresetBar } from "./preset-bar";
 import "./mixer/mixer-element";
 import "../instruments/poly-ticks/register";
@@ -204,6 +207,13 @@ export class Daw extends LitElement {
 
   @state()
   private mixerBodyHeight: number | null = null;
+
+  // Workspace look (U2): active skin + density step. Chrome, like the docks.
+  @state()
+  private uiTheme: ThemeId = "dark";
+
+  @state()
+  private uiDensity = 1;
 
   // External clock source: a stored input port NAME (null = INT). Chrome,
   // like the docks — persists on the session's ui field, never in presets.
@@ -379,6 +389,12 @@ export class Daw extends LitElement {
       this.mixerShowEq = stored.ui?.mixerEq !== false;
       this.mixerShowSends = stored.ui?.mixerSends !== false;
       this.mixerBodyHeight = stored.ui?.mixerHeight ?? null;
+      // Workspace look: applied before the workspace renders (the power
+      // overlay is up), so a stored skin never flashes dark first.
+      this.uiTheme = sanitizeThemeId(stored.ui?.theme);
+      this.uiDensity = sanitizeDensity(stored.ui?.density);
+      setTheme(this.uiTheme);
+      setDensity(this.uiDensity);
       this.clockSource = stored.ui?.clockSource ?? null;
       this.resolveClockSource();
       this.clockOutSender?.setExcludedPort(this.clockSource);
@@ -1120,6 +1136,8 @@ export class Daw extends LitElement {
         mixerHeight: this.mixerBodyHeight,
         clockSource: this.clockSource,
         midiEnabled: this.midiAccessState === "ready" || this.storedMidiOptIn,
+        theme: this.uiTheme,
+        density: this.uiDensity,
       },
       preset: { id: this.currentPresetId, dirty: this.presetDirty },
     });
@@ -1412,6 +1430,13 @@ export class Daw extends LitElement {
         @clock-source=${this.onClockSource}
         @clock-out=${this.onClockOut}
       >
+        <theme-bar
+          slot="menu"
+          .theme=${this.uiTheme}
+          .density=${this.uiDensity}
+          @theme-change=${this.onThemeChange}
+          @density-change=${this.onDensityChange}
+        ></theme-bar>
         <preset-bar
           slot="menu"
           .factory=${factoryPresets().map((p) => ({ id: p.id, name: p.name }))}
@@ -1589,6 +1614,18 @@ export class Daw extends LitElement {
     this.scheduleSessionSave();
   }
 
+  private onThemeChange(e: CustomEvent<{ theme: string }>) {
+    this.uiTheme = sanitizeThemeId(e.detail.theme);
+    setTheme(this.uiTheme);
+    this.scheduleSessionSave();
+  }
+
+  private onDensityChange(e: CustomEvent<{ density: number }>) {
+    this.uiDensity = sanitizeDensity(e.detail.density);
+    setDensity(this.uiDensity);
+    this.scheduleSessionSave();
+  }
+
   private onMixerCollapseChanged(e: CustomEvent<{ collapsed: boolean }>) {
     this.mixerCollapsed = e.detail.collapsed;
     // Folding leaves board focus — a folded, maximized board would be an
@@ -1676,6 +1713,11 @@ export class Daw extends LitElement {
         grid-template-columns: minmax(0, 1fr);
         height: 100%;
         width: 100%;
+        /* The density axis (U2): every em-based font and spacing in the
+         * workspace rides this one declaration; rem keeps it from
+         * compounding down the tree. px size tokens ride --density where
+         * the shared primitives consume them. */
+        font-size: calc(1rem * var(--density));
       }
 
       /* Board focus: the mixer takes the middle; the rack row collapses but

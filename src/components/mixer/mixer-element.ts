@@ -598,7 +598,7 @@ export class MixerElement extends LitElement {
     .channels-scroll > channel-strip {
       flex: 1 1 0;
       min-width: 44px;
-      max-width: var(--mixer-strip-max-width, 96px);
+      max-width: calc(var(--mixer-strip-max-width, 96px) * var(--density));
     }
 
     .master-section > channel-strip {
@@ -611,7 +611,7 @@ export class MixerElement extends LitElement {
     .ghost-strip {
       flex: 1 1 0;
       min-width: 44px;
-      max-width: var(--mixer-strip-max-width, 96px);
+      max-width: calc(var(--mixer-strip-max-width, 96px) * var(--density));
       border: none;
       border-right: var(--mixer-strip-border);
       padding: 0;

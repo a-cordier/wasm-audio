@@ -73,7 +73,7 @@ export class RowElement extends LitElement {
         width: 100%;
         background: var(--row-bg, var(--row-toggle-bg, var(--medium)));
         border-radius: 0.5rem;
-        padding: var(--row-padding, 10px);
+        padding: calc(var(--row-padding, 10px) * var(--density));
         box-sizing: border-box;
       }
 

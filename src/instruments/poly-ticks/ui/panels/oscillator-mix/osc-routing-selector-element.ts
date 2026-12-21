@@ -66,7 +66,7 @@ export class OscRoutingSelector extends LitElement {
       }
 
       button {
-        height: var(--button-height, 20px);
+        height: calc(var(--button-height, 20px) * var(--density));
         font-size: var(--button-font-size, 0.55em);
         font-weight: 700;
         letter-spacing: 0.05em;
