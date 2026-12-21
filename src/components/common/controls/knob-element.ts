@@ -178,7 +178,7 @@ export class Knob extends LitElement {
         color: var(--control-label-color);
         display: flex;
         justify-content: center;
-        margin-top: -5px;
+        margin-top: var(--knob-label-gap, -5px);
       }
 
       .label-left .label {

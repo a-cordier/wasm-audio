@@ -112,13 +112,40 @@ lit color — the signature orange (`#ff4d00`: steps, solo, play, active
 button legends). MIDI-learn shifts to TE blue in this sheet because
 orange is the lit state; device accents keep their cross-theme hues,
 deepened and flattened (monolog's Moog yellow → mustard, it doubles as
-silkscreen). The step colors ARE skinnable, per theme: LED green in
-dark, tomato in retro, TE orange in light (sequels rides
+silkscreen). The step colors ARE skinnable, per theme (sequels rides
 `--lcd-led-on-color`, rudiment/dischord their accents, cells ride role
-tokens). Parity by guard (3 × 166); the automated contrast scan over
-every rendered text element passes except the prepared slot's "+", a
-ghost by design. An amber pass was tried and superseded by the TE
-direction in the same session.
+tokens) — at the time: LED green in dark, tomato in retro, TE orange
+in light; today both surviving skins light orange. The automated contrast scan over every rendered text element
+passes. An amber pass was tried and superseded by the TE direction in
+the same session. **What the light exposed** (fixes after the owner's
+eye pass, verified against a live build of the pre-theme commit —
+subtree geometry hashes identical): layout is sacred — the knob
+label's tuck became the per-skin token `--knob-label-gap` (+2px
+wherever the gear ring is visible, or a tucked label sits ON the
+teeth; a proportional tuck was tried first and rolled back — it moved
+every label off its deployed position). Knobs keep the dark style —
+ring and cap both dark, but a clear value step apart, or the cap
+vanishes and the rotating gear silhouette reads as misalignment. And
+the menu dock's group gap (26px) must beat the steppers' internal
+gaps, or THEME/SIZE/preset ghost buttons read as one run-on strip.
+**RETRO was ditched and DARK rebuilt** on the owner's direction as the
+TE language's night chassis (2 sheets × 167 tokens): de-blued
+near-black surfaces, off-white silkscreen, white legends on black
+displays, the same signature-orange lit state, dark gear knobs with a
+light notch (`--knob-label-gap: 2px` here too — the ring reads against
+the charcoal), MIDI-learn blue lifted for the dark ground. The
+per-device camaïeu tints and vivid instrument accents carried over
+unchanged — on a dark ground the accents need their luminance (the
+light sheet is where they flatten). Chrome buttons pick up white rims
+from `--light-secondary` (the ink role) — black keys, white rims,
+white legends; contrast scan: 326 text elements, zero failures. A
+stored `ui.theme: "retro"` sanitizes to dark by the existing
+key-membership check. Rudiment's grid cells got real theme tokens
+(`--rudiment-cell-color` / `--rudiment-cell-alt-color`): the role
+fallbacks collided after the rebuild (alt fell on `--medium` ≈ the
+grid panel's own weight), so the 4-step alternation now sits on BOTH
+sides of the panel value — sunken wells vs raised wells — in each
+skin.
 
 ## Phase B — reclaim the space
 

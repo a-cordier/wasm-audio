@@ -83,7 +83,7 @@ export class ThemeBar extends LitElement {
     :host {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 14px;
       height: var(--preset-bar-height, 24px);
       --lcd-font-size: 11px;
     }
@@ -97,6 +97,7 @@ export class ThemeBar extends LitElement {
     }
 
     .label {
+      margin-right: 3px;
       font-size: 0.55em;
       font-weight: 700;
       letter-spacing: 0.08em;

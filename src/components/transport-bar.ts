@@ -286,11 +286,14 @@ export class TransportBar extends LitElement {
       gap: 18px;
     }
 
+    /* The menu dock holds chrome groups (theme-bar, preset-bar): the gap
+     * between groups must beat their internal stepper gaps, or adjacent
+     * ghosted +/- buttons read as one run-on group. */
     .side.menu {
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 14px;
+      gap: 26px;
       min-width: max-content;
     }
 

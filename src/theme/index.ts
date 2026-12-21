@@ -14,6 +14,6 @@
  * limitations under the License.
  */
 
-export { themes, darkTheme, retroTheme } from "./tokens.css";
+export { themes, darkTheme, lightTheme } from "./tokens.css";
 export type { ThemeId } from "./tokens.css";
 export { setTheme, initTheme } from "./theme-controller";
