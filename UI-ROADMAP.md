@@ -213,11 +213,27 @@ density 100/90/80, eject/fold re-settle, marker geometry probed.
 Slot-frame slimming and the `--rack-slot-width` value itself stay open
 for the next U4 pass.
 
-### U5. [ ] Mixer board density
+### U5. [~] Mixer board density — the console spans what it spans (awaiting the eye)
 Prepared strips stop costing width: twelve empty columns become one "+"
 affordance (mount affordances stay — picker, drop). The board's height
 budget shrinks (EQ/SENDS density toggles already exist — make the compact
 state the default state worth living in). CLICK/MASTER stay anchored.
+
+**As built (footprint pass, the owner's phrase: "spans what it spans"):**
+the mixer stays dock furniture (the console is the desk's fixed
+centerpiece — faders must never scroll away with the rack), but it stops
+padding the window: strips + ONE prepared "+" bay + CLICK/MASTER wrap in
+a `.console` that takes content width (fit by max-width: 100%), strips
+at a fixed desk-cell width instead of flex-growing, master section
+closing the console instead of floating at the far edge. Mount/eject
+grow and shrink the console honestly (418px empty rack → 514px with one
+effect at density 100); a squeezed window scrolls the channels, never
+shrinks a control (access-safe rule kept). Verified dark+light,
+densities 100/80. **Superseded in direction**: the owner's challenge
+landed — the dock itself is slated to dissolve when the mixer becomes a
+desk device (core ROADMAP item 29, the routing split); the height
+budget question dies with the dock. This footprint pass is the bridge
+state until then.
 
 ## Phase C — the zones
 

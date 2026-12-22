@@ -215,8 +215,10 @@ default rack is first-launch only.
 
 **The mixer is dynamic** (`src/mixer/`): one channel per mounted
 non-sequencer device, keyed by slot id — created on mount, ramped silent and
-removed on eject; the board renders exactly the engine's channel list and
-pads the unused capacity with prepared strips (16 cap). Per-channel chain:
+removed on eject; the board renders exactly the engine's channel list plus ONE
+prepared "+" bay closing the console (16 cap) — the console is a
+content-width object (strips, bay, CLICK/MASTER), never padded to the
+window. Per-channel chain:
 `input → inserts [3-band EQ: low shelf 120 Hz, sweepable mid, high shelf
 8 kHz] → fader → pan → meter (+ post-fader send taps) → master → limiter
 (hard-knee ceiling, GR LED)`. The fader maps throw → gain through a desk law

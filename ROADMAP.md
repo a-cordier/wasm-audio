@@ -900,3 +900,51 @@ routes, empties clock targets and flushes through the old port; LEDs
 flash and the rAF loop provably stops on close; capture takes frame-0
 and refuses frame-stamped on the armed channel; sets round-trip reload
 and the snapshot carries `midi` with no `ui`.
+
+## Phase 8 — audio routing (the console becomes gear)
+
+### 29. [ ] The mixer becomes a device — routing grows a fabric
+The owner's read, arrived at from the desk work: the board sits weird in
+its dock because the mixer is two different things welded together, and
+only one of them is truly "close to the web audio output".
+**Split them.** The OUTPUT stage stays permanent chrome — master fader,
+limiter (ceiling + GR LED), blackout, the destination node, the CLICK
+bus, the master capture tap: eject-proof, always reachable, the one
+piece that may never scroll away. Everything else — per-device strips,
+EQ, pan, mute/solo, the send section — becomes a MIXER device
+(`kind: "mixer"`), gear on the desk that spans what it spans, placed
+where the user mixes. The dock, the board, board-focus ⤢ and the
+resize handle retire with it (U5/U6's board questions dissolve rather
+than get answered).
+
+The invariants the design must keep:
+- **Mount-and-it-sounds.** Routing stays implicit by default: one mixer
+  ships mounted, new devices auto-route to it, and ejecting the last
+  mixer falls devices through to OUTPUT — never silence, never an
+  unrouted device. The spike decides refuse-vs-fallthrough.
+- **Mixers route into mixers** (the payoff: a drums submix feeding the
+  main console). Mixer→mixer edges join the send graph under the same
+  DAG rule — `canSend`'s DFS generalizes, refused edges ghost with the
+  same "would close a feedback loop" title, persisted cyclic routes
+  zero on restore.
+- **Strips become device state.** The `mix:` ParamDirectory adapters,
+  strip persistence and preset travel stop being a bolt-on keyed to
+  routing and become an ordinary Learnable device's state —
+  rest-value holds, MIDI-learn scoping and "never dirties on sweep"
+  carry over unchanged. Legacy sessions migrate by synthesizing one
+  mixer device from the stored strip settings.
+- **The capture bus keeps its discipline**: each mixer advertises its
+  strips' post-pan taps (publish in channel add, unpublish BEFORE
+  removal's disconnects); OUTPUT advertises the master tap.
+- **Aux outs follow their feeder**: a drumlin voice strip lives on
+  whatever mixer drumlin feeds.
+- **Assignment needs an affordance, not a patchbay**: which mixer a
+  device feeds is decided per strip (drag a nameplate between mixers,
+  or an input picker on the mixer) — a design round of its own, judged
+  by eye like the desk was. Sequencers still take no strip anywhere;
+  their metronomes stay on OUTPUT's click bus.
+
+Staged: a routing spike first (the fabric: who owns nodes, how edges
+persist, the migration), then the engine split, then the mixer device
+UI on the desk. UI-ROADMAP U6's workspace mocks should assume this
+end-state.

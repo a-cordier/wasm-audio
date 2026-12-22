@@ -254,14 +254,14 @@ export class MixerElement extends LitElement {
     }));
   }
 
-  // --- Prepared channels: the unused desk capacity stays visible ---
-  // Empty strips pad the board to MAX_CHANNELS, mirroring the rack's
-  // prepared "+" slots: each is a drop target for a device dragged off the
-  // rail, and a BUTTON — clicking pops the shared device-picker over the
-  // cell and picking mounts there (the strip takes the first prepared cell).
+  // --- The prepared bay: ONE empty cell closes the console, exactly where
+  // the next mounted device's strip will land — the board spans what it
+  // spans instead of padding the dock with empty capacity. It mirrors the
+  // rack's single prepared "+" bay: a drop target for a device dragged off
+  // the rail, and a BUTTON — clicking pops the shared device-picker.
 
   @state()
-  private ghostOverIndex = -1;
+  private ghostOver = false;
 
   @state()
   private pickerAnchor: PickerAnchor | null = null;
@@ -270,17 +270,17 @@ export class MixerElement extends LitElement {
     return e.dataTransfer?.types.includes("text/x-plugin-id") ?? false;
   }
 
-  private onGhostDragOver(e: DragEvent, index: number) {
+  private onGhostDragOver = (e: DragEvent) => {
     if (!MixerElement.isPluginDrag(e)) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    if (this.ghostOverIndex !== index) this.ghostOverIndex = index;
-  }
+    if (!this.ghostOver) this.ghostOver = true;
+  };
 
   private onGhostDrop = (e: DragEvent) => {
     if (!MixerElement.isPluginDrag(e)) return;
     e.preventDefault();
-    this.ghostOverIndex = -1;
+    this.ghostOver = false;
     const pluginId = e.dataTransfer?.getData("text/x-plugin-id");
     if (!pluginId) return;
     this.mountPicked(pluginId);
@@ -308,20 +308,20 @@ export class MixerElement extends LitElement {
     this.mountPicked(e.detail.pluginId);
   };
 
-  private renderGhostStrips(used: number) {
-    const count = Math.max(0, MAX_CHANNELS - used);
-    return Array.from({ length: count }, (_, i) => html`
+  private renderPreparedBay(used: number) {
+    if (used >= MAX_CHANNELS) return nothing;
+    return html`
       <button
-        class=${classMap({ "ghost-strip": true, over: this.ghostOverIndex === i })}
+        class=${classMap({ "ghost-strip": true, over: this.ghostOver })}
         title="add a device — click, or drop one from the rail"
         @click=${this.onGhostClick}
-        @dragover=${(e: DragEvent) => this.onGhostDragOver(e, i)}
-        @dragleave=${() => { if (this.ghostOverIndex === i) this.ghostOverIndex = -1; }}
+        @dragover=${this.onGhostDragOver}
+        @dragleave=${() => { this.ghostOver = false; }}
         @drop=${this.onGhostDrop}
       >
         <span class="ghost-plus">+</span>
       </button>
-    `);
+    `;
   }
 
   render() {
@@ -371,6 +371,7 @@ export class MixerElement extends LitElement {
           class=${classMap({ "mixer-body": true, sized })}
           style=${sized ? `height: ${this.bodyHeight}px` : nothing}
         >
+          <div class="console">
           <div class="channels-scroll">
             ${repeat(engine.channels, (ch) => ch.slotId, (ch) => html`
               <channel-strip
@@ -398,7 +399,7 @@ export class MixerElement extends LitElement {
                 @send-change=${this.onSendChange}
               ></channel-strip>
             `)}
-            ${this.renderGhostStrips(engine.channels.length)}
+            ${this.renderPreparedBay(engine.channels.length)}
           </div>
           <div class="master-section">
             <channel-strip
@@ -430,6 +431,7 @@ export class MixerElement extends LitElement {
               .meterLevel=${this.meterLevels.get(MASTER_ID) ?? 0}
               @gain-change=${this.onGainChange}
             ></channel-strip>
+          </div>
           </div>
         </div>`}
         <device-picker
@@ -489,8 +491,10 @@ export class MixerElement extends LitElement {
       max-height: var(--mixer-body-max-height, calc(100vh - 280px));
     }
 
+    .mixer-body.sized .console,
     .mixer-body.sized .channels-scroll,
     .mixer-body.sized .master-section,
+    .mixer-panel.maximized .console,
     .mixer-panel.maximized .channels-scroll,
     .mixer-panel.maximized .master-section {
       height: max-content;
@@ -588,17 +592,26 @@ export class MixerElement extends LitElement {
 
     .mixer-body {
       display: flex;
-      background: var(--mixer-bg);
+      /* The console sits centered in the dock, echoing the desk's
+       * centered pack — a left-anchored object reads lopsided wide. */
+      justify-content: center;
       overflow: hidden;
     }
 
-    /* Strips share the dock width — contiguous desk cells, no gaps, growing
-     * only to the desk-cell cap (a two-device board is not two huge strips)
-     * and falling back to horizontal scrolling when squeezed. */
+    /* The console spans what it spans: one content-width object — channel
+     * strips, the prepared bay, then CLICK/MASTER closing it — sitting in
+     * the dock like gear on the desk, never padded to the window. */
+    .console {
+      display: flex;
+      background: var(--mixer-bg);
+      max-width: 100%;
+    }
+
+    /* Contiguous desk cells at a fixed width (the desk-cell cap); a
+     * squeezed window scrolls the channels, never shrinks a control. */
     .channels-scroll > channel-strip {
-      flex: 1 1 0;
-      min-width: 44px;
-      max-width: calc(var(--mixer-strip-max-width, 96px) * var(--density));
+      flex: 0 0 auto;
+      width: calc(var(--mixer-strip-max-width, 96px) * var(--density));
     }
 
     .master-section > channel-strip {
@@ -609,9 +622,8 @@ export class MixerElement extends LitElement {
      * affordance as the rack's prepared "+" slots, but also a real button:
      * clicking pops the device menu over the cell. */
     .ghost-strip {
-      flex: 1 1 0;
-      min-width: 44px;
-      max-width: calc(var(--mixer-strip-max-width, 96px) * var(--density));
+      flex: 0 0 auto;
+      width: calc(var(--mixer-strip-max-width, 96px) * var(--density));
       border: none;
       border-right: var(--mixer-strip-border);
       padding: 0;
@@ -647,7 +659,7 @@ export class MixerElement extends LitElement {
       display: flex;
       overflow-x: auto;
       overflow-y: hidden;
-      flex: 1;
+      flex: 0 1 auto;
       scrollbar-width: thin;
       scrollbar-color: var(--mixer-fader-track) transparent;
     }
@@ -665,7 +677,6 @@ export class MixerElement extends LitElement {
       display: flex;
       border-left: 2px solid var(--mixer-fader-track);
       flex-shrink: 0;
-      margin-left: auto;
     }
   `;
 }
