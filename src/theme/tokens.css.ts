@@ -107,12 +107,11 @@ const darkColors = `
     --control-cursor-color: #cdd6f4;
     --control-top-color: #11111b;
     --control-label-color: var(--moonbeam);
-    /* The deepest allowed tuck: knob-element clamps the actual gap to
-       knob-size x -0.1 (a var() in a :root token would resolve against
-       the root, not the knob), so big knobs (48px+) keep this compact
-       -5px exactly while small knobs (tape's 34px, the strips' 22px)
-       relax toward 0 and the label never sits on the visible gear. */
     --knob-label-gap: -5px;
+    /* For panels that opt out of the tuck (tape): the gear fills the
+       knob box at any size, so a -5px tuck grazes the teeth on small
+       knobs — the device chooses air, the theme supplies the value. */
+    --knob-label-gap-loose: -1px;
 
     --button-disposed-background-color: #313244;
     --button-disposed-label-color: #cdd6f4;
@@ -347,6 +346,7 @@ const lightColors = `
     /* The gear ring is visible on light panels (dark knob on light
        ground), so labels need real clearance. */
     --knob-label-gap: 2px;
+    --knob-label-gap-loose: 2px;
 
     --button-disposed-background-color: #2e3034;
     --button-disposed-label-color: #f2f1ec;

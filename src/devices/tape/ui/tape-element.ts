@@ -162,8 +162,9 @@ export class TapeElement extends LitElement {
     .knobs {
       display: flex;
       gap: 0.8em;
-      --knob-size: 34px;
+      --knob-size: 30px;
       --control-label-font-size: 0.62em;
+      --knob-label-gap: var(--knob-label-gap-loose);
     }
   `;
 }
