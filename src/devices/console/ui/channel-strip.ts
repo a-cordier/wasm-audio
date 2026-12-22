@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing, TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
-import { faderMixerMeterSkin } from "../common/controls/skins/fader-mixer-meter-skin";
+import { faderMixerMeterSkin } from "../../../components/common/controls/skins/fader-mixer-meter-skin";
 import {
   faderToGain,
   gainToFader,
@@ -12,12 +12,12 @@ import {
   normToEqMidFreq,
   stripTargetId,
   sendControlId,
-} from "../../mixer";
-import { ControlID } from "../../control/types";
-import { LearnController, getBindingManager } from "../../control/binding-manager";
-import "../common/controls/fader-element";
-import "../common/controls/knob-element";
-import "../common/controls/control-learn-wrapper";
+} from "../../../mixer";
+import { ControlID } from "../../../control/types";
+import { LearnController, getBindingManager } from "../../../control/binding-manager";
+import "../../../components/common/controls/fader-element";
+import "../../../components/common/controls/knob-element";
+import "../../../components/common/controls/control-learn-wrapper";
 
 const FADER_MAX = 127;
 /** GR LED threshold: light once the limiter actually bites. */

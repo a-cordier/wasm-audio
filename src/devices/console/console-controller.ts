@@ -17,6 +17,14 @@
 import { Plugin, PluginDescriptor, MixerDevice } from "../../core/types";
 import { MixerCore, ChannelStripState } from "../../mixer";
 
+/** The console's own chrome (fork C): the strip-section density toggles —
+ * the Ableton mixer-controls idiom, now PER CONSOLE and part of the device's
+ * state (it travels with presets, unlike the retired board's `ui` fields). */
+export interface ConsoleChrome {
+  showEq: boolean;
+  showSends: boolean;
+}
+
 /**
  * CONSOLE — the default mixer device (item 29, fork B2). The old engine's
  * channel fabric as gear: each instance owns one MixerCore (strips, EQ,
@@ -25,9 +33,10 @@ import { MixerCore, ChannelStripState } from "../../mixer";
  * `getOutputNode()` is the plain sum of its strips, and the SHELL routes it
  * like any device (a strip on another mixer, or straight to the output
  * stage). Strip SETTINGS stay on the feeders' slot entries (fork C) — the
- * device's own state is empty: ejecting a console swallows nobody's mix.
+ * device's own state is only its chrome: ejecting a console swallows
+ * nobody's mix.
  */
-export class ConsoleController implements Plugin, MixerDevice {
+export class ConsoleController extends EventTarget implements Plugin, MixerDevice {
   readonly descriptor: PluginDescriptor = {
     id: "console",
     name: "CONSOLE",
@@ -38,19 +47,46 @@ export class ConsoleController implements Plugin, MixerDevice {
 
   readonly core: MixerCore;
 
+  private chrome: ConsoleChrome = { showEq: true, showSends: true };
+
   constructor(audioContext: AudioContext) {
+    super();
     // No destination: the shell routes `core.output` (= getOutputNode()).
     this.core = new MixerCore(audioContext);
   }
 
   init(): void {}
 
-  /** Strip settings live on the FEEDERS' slot entries, never here. */
-  getState(): unknown {
-    return {};
+  get showEq(): boolean {
+    return this.chrome.showEq;
   }
 
-  loadState(): void {}
+  get showSends(): boolean {
+    return this.chrome.showSends;
+  }
+
+  /** The panel's EQ / SENDS density toggles write here (a USER edit — the
+   * panel also bubbles "change" so the session snapshots). */
+  setSections(showEq: boolean, showSends: boolean): void {
+    this.chrome = { showEq, showSends };
+    this.dispatchEvent(new Event("chrome-changed"));
+  }
+
+  /** Strip settings live on the FEEDERS' slot entries, never here — the
+   * device's own state is just its chrome. */
+  getState(): unknown {
+    return { ...this.chrome };
+  }
+
+  loadState(state: unknown): void {
+    // Back-compat: stage-2 consoles persisted `{}` — absent fields default.
+    const s = (state ?? {}) as Partial<ConsoleChrome>;
+    this.chrome = {
+      showEq: s.showEq !== false,
+      showSends: s.showSends !== false,
+    };
+    this.dispatchEvent(new Event("chrome-changed"));
+  }
 
   dispose(): void {
     this.core.dispose();

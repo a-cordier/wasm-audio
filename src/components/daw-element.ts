@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LitElement, html, css, nothing, PropertyValues } from "lit";
+import { LitElement, html, css, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 
@@ -68,7 +68,7 @@ import "./theme-bar";
 import { setTheme, setDensity, sanitizeThemeId, sanitizeDensity } from "../theme/theme-controller";
 import type { ThemeId } from "../theme/tokens.css";
 import type { PresetBar } from "./preset-bar";
-import "./mixer/mixer-element";
+import "./output-strip";
 import "../instruments/poly-ticks/register";
 import "../instruments/monolog/register";
 import "../instruments/sequels/register";
@@ -88,16 +88,6 @@ import "../devices/song/register";
 import "../devices/console/register";
 
 const SESSION_SAVE_DEBOUNCE_MS = 500;
-
-/** The rack viewport never shrinks below this — the board resize clamps
- * against it, so the mixer can never silently take the whole window. */
-const RACK_MIN_HEIGHT = 240;
-
-/** First launch under this window height starts the board folded. */
-const SHORT_WINDOW_HEIGHT = 720;
-
-/** The dragged board height keeps at least the nameplate + fader visible. */
-const MIXER_BODY_MIN_HEIGHT = 120;
 
 /** Every sample-store id the sessions reference (via each plugin's
  * registration hook), read from IndexedDB and base64-packed for the export
@@ -209,20 +199,7 @@ export class Daw extends LitElement {
 
   // Workspace chrome state (persisted with the session).
   @state()
-  private mixerCollapsed = false;
-
-  @state()
   private browserOpen = true;
-
-  // Board density + dragged height (persisted ui chrome, like the fold).
-  @state()
-  private mixerShowEq = true;
-
-  @state()
-  private mixerShowSends = true;
-
-  @state()
-  private mixerBodyHeight: number | null = null;
 
   // Workspace look (U2): active skin + density step. Chrome, like the docks.
   @state()
@@ -271,11 +248,6 @@ export class Daw extends LitElement {
   /** The stored opt-in, kept so a save never wipes it on a launch where the
    * silent re-enable did not run (permission gone back to "prompt"). */
   private storedMidiOptIn = false;
-
-  // Board focus is a gesture, not a setting (like capture arming): it hides
-  // the rack, so a reload never restores into it.
-  @state()
-  private mixerMaximized = false;
 
   private kbSlotConfigs = new Map<string, KbTarget>();
 
@@ -401,11 +373,9 @@ export class Daw extends LitElement {
         this.outputStage.setMasterGain(stored.mixer.master);
         this.outputStage.setClickGain(stored.mixer.click);
       }
-      this.mixerCollapsed = stored.ui?.mixerCollapsed === true;
+      // (The retired board's ui fields — mixerCollapsed, mixerEq/Sends,
+      // mixerHeight — are ignored legacy: the dock died in item 29 stage 3.)
       this.browserOpen = stored.ui?.browserOpen !== false;
-      this.mixerShowEq = stored.ui?.mixerEq !== false;
-      this.mixerShowSends = stored.ui?.mixerSends !== false;
-      this.mixerBodyHeight = stored.ui?.mixerHeight ?? null;
       // Workspace look: applied before the workspace renders (the power
       // overlay is up), so a stored skin never flashes dark first.
       this.uiTheme = sanitizeThemeId(stored.ui?.theme);
@@ -425,10 +395,6 @@ export class Daw extends LitElement {
       if (this.storedMidiOptIn) void this.maybeSilentEnable();
       await this.restoreSession(stored);
     } else {
-      // First launch on a short window: the board starts folded so the rack
-      // is never born as a sliver (the vertical cousin of the transport
-      // strip's narrow-window wrapping).
-      this.mixerCollapsed = window.innerHeight < SHORT_WINDOW_HEIGHT;
       await this.buildDefaultRack(showTemplate);
     }
 
@@ -1375,11 +1341,7 @@ export class Daw extends LitElement {
         return plugin && isSlotAware(plugin) ? { ...entry, state: undefined } : entry;
       }),
       ui: {
-        mixerCollapsed: this.mixerCollapsed,
         browserOpen: this.browserOpen,
-        mixerEq: this.mixerShowEq,
-        mixerSends: this.mixerShowSends,
-        mixerHeight: this.mixerBodyHeight,
         clockSource: this.clockSource,
         midiEnabled: this.midiAccessState === "ready" || this.storedMidiOptIn,
         theme: this.uiTheme,
@@ -1738,6 +1700,10 @@ export class Daw extends LitElement {
           @preset-export=${this.onPresetExport}
           @preset-import=${this.onPresetImport}
         ></preset-bar>
+        <output-strip
+          slot="menu"
+          .output=${this.outputStage}
+        ></output-strip>
       </transport-bar>
       <midi-panel
         .midi=${this.midi}
@@ -1791,38 +1757,11 @@ export class Daw extends LitElement {
             @slot-feeds-changed=${this.onSlotFeedsChanged}
             @slot-eject=${this.onSlotEject}
             @slot-sync-changed=${this.onSlotSyncChanged}
+            @strip-locate=${this.onStripLocate}
           ></device-slot>
         </div>
       </div>
-      <mixer-element
-        .cores=${this.mixerSlots().map((s) => ({
-          slotId: s.id,
-          label: s.name,
-          core: this.mixerDeviceOf(s.id)!.core,
-        }))}
-        .output=${this.outputStage}
-        .collapsed=${this.mixerCollapsed}
-        .showEq=${this.mixerShowEq}
-        .showSends=${this.mixerShowSends}
-        .bodyHeight=${this.mixerBodyHeight}
-        .maximized=${this.mixerMaximized}
-        @mixer-collapse-changed=${this.onMixerCollapseChanged}
-        @mixer-sections-changed=${this.onMixerSectionsChanged}
-        @mixer-resize=${this.onMixerResize}
-        @mixer-resize-end=${this.onMixerResizeEnd}
-        @mixer-maximize-changed=${this.onMixerMaximizeChanged}
-        @strip-locate=${this.onStripLocate}
-        @device-mount=${this.onDeviceMount}
-      ></mixer-element>
     `;
-  }
-
-  // Board focus flips the workspace grid (rack row collapses) — a host
-  // class, since the grid lives on :host.
-  protected updated(changed: PropertyValues): void {
-    if (changed.has("mixerMaximized")) {
-      this.classList.toggle("mixer-max", this.mixerMaximized);
-    }
   }
 
   // --- Preset bar ---
@@ -1921,58 +1860,11 @@ export class Daw extends LitElement {
     this.scheduleSessionSave();
   }
 
-  private onMixerCollapseChanged(e: CustomEvent<{ collapsed: boolean }>) {
-    this.mixerCollapsed = e.detail.collapsed;
-    // Folding leaves board focus — a folded, maximized board would be an
-    // empty workspace.
-    if (e.detail.collapsed) this.mixerMaximized = false;
-    this.scheduleSessionSave();
-  }
-
-  private onMixerSectionsChanged(e: CustomEvent<{ eq: boolean; sends: boolean }>) {
-    this.mixerShowEq = e.detail.eq;
-    this.mixerShowSends = e.detail.sends;
-    this.scheduleSessionSave();
-  }
-
-  /** The rack keeps RACK_MIN_HEIGHT whatever the drag asks for. */
-  private clampMixerHeight(height: number): number {
-    const transport = this.shadowRoot?.querySelector("transport-bar") as HTMLElement | null;
-    const header = this.shadowRoot
-      ?.querySelector("mixer-element")
-      ?.shadowRoot?.querySelector(".mixer-header") as HTMLElement | null;
-    const max = this.clientHeight
-      - (transport?.offsetHeight ?? 40)
-      - (header?.offsetHeight ?? 32)
-      - RACK_MIN_HEIGHT;
-    return Math.round(Math.max(MIXER_BODY_MIN_HEIGHT, Math.min(max, height)));
-  }
-
-  private onMixerResize(e: CustomEvent<{ height: number | null }>) {
-    const { height } = e.detail;
-    this.mixerBodyHeight = height === null ? null : this.clampMixerHeight(height);
-  }
-
-  // The drag streams mixer-resize per pointer move; the session saves once,
-  // on release.
-  private onMixerResizeEnd() {
-    this.scheduleSessionSave();
-  }
-
-  private onMixerMaximizeChanged(e: CustomEvent<{ maximized: boolean }>) {
-    this.mixerMaximized = e.detail.maximized;
-  }
-
   /** A strip nameplate was clicked: scroll its device into view. The strip
-   * is the way back to a device the board hides. */
-  private async onStripLocate(e: CustomEvent<{ slotId: string }>) {
+   * is the way back to a feeder parked on a distant console. */
+  private onStripLocate(e: CustomEvent<{ slotId: string }>) {
     // Aux strips are keyed `slot:voice` — locate the parent device.
     const slotId = e.detail.slotId.split(":")[0];
-    if (this.mixerMaximized) {
-      // Board focus hides the rack; locating must reveal it first.
-      this.mixerMaximized = false;
-      await this.updateComplete;
-    }
     this.findSlotElement(slotId)?.locate();
   }
 
@@ -1997,12 +1889,13 @@ export class Daw extends LitElement {
 
   static get styles() {
     return css`
-      /* The workspace grid: browser rail + scrolling rack over the DAW
-       * core dock (MASTER transport + mixer, composable — future core
-       * modules join it). Item 7's timeline claims a chrome row later. */
+      /* The workspace grid: browser rail + scrolling rack under the one
+       * chrome band (the transport strip, which carries OUTPUT on its menu
+       * side — chrome never scrolls away). Item 7's timeline claims a
+       * chrome row later. */
       :host {
         display: grid;
-        grid-template-rows: auto minmax(0, 1fr) auto;
+        grid-template-rows: auto minmax(0, 1fr);
         /* One column pinned to the viewport: an implicit auto column grows
          * to its widest child and pushes the chrome's right edge off-screen. */
         grid-template-columns: minmax(0, 1fr);
@@ -2015,30 +1908,13 @@ export class Daw extends LitElement {
         font-size: calc(1rem * var(--density));
       }
 
-      /* Board focus: the mixer takes the middle; the rack row collapses but
-       * stays mounted — devices keep running, nothing unmounts. */
-      :host(.mixer-max) {
-        grid-template-rows: auto 0 minmax(0, 1fr);
-      }
-
-      :host(.mixer-max) .main-zone {
-        visibility: hidden;
-      }
-
-      :host(.mixer-max) mixer-element {
-        height: 100%;
-        min-height: 0;
-        overflow: hidden;
-      }
-
-      mixer-element {
-        border-top: 1px solid var(--medium);
-      }
-
-      /* Middle row: browser rail + rack viewport. */
+      /* Middle row: browser rail + rack viewport. The explicit 1fr row
+       * pins the children to the viewport band, so the browser rail
+       * scrolls inside it instead of growing the row past the window. */
       .main-zone {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
         min-height: 0;
         overflow: hidden;
       }

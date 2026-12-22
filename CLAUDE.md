@@ -119,25 +119,27 @@ stored), stepped musically via `stepDivision()`, mirrored by hand in
 the JS reference, `LFOKernel::nextSampleAt` the C++ one.
 
 **The workspace is a fixed-chrome grid**: daw-element is a 100vh grid —
-device-browser rail docked left (collapsible tab), an independently
-scrolling rack viewport (the PAGE never scrolls), a thin full-width
-transport strip pinned to the TOP edge (transport centred, the global
-menu docked right; narrow windows collapse the spacer, then wrap the menu
-onto a second line — chrome never leaves the viewport), and the mixer board docked at the bottom: hardware-desk strips
-(contiguous, full width, hairline dividers; CLICK + MASTER close the
-board; foldable, meter rAF stops while folded). **The board is
-access-safe chrome — it may hide a device, never trap one**: EQ/SENDS
-density toggles (the Ableton mixer-controls idiom) and a top-edge drag
-handle persist as `ui` chrome (the shell clamps — the rack keeps ≥240px,
-a squeezed board scrolls internally, never clips a control); board focus
-(⤢) maximizes the board but is volatile like capture arming (a reload
-never restores into a hidden rack) and keeps the rack mounted; every
-strip nameplate locates its device — scroll + pulse via the slot's
-`locate()` (aux `slot:voice` strips locate their parent; locating drops
-board focus first); first launch on a short window (<720px) starts the
-board folded. Sequencers never take a
-mixer channel: their metronomes sum into the shared CLICK bus
-(`routeToClick`). **The rack is ONE packed DESK of mixed-size gear**: the user's order is
+device-browser rail docked left (collapsible tab, scrolls internally), an
+independently scrolling rack viewport (the PAGE never scrolls), a thin
+full-width transport strip pinned to the TOP edge (transport centred, the
+global menu docked right; narrow windows collapse the spacer, then wrap
+the menu onto a second line — chrome never leaves the viewport), and the
+**OUTPUT strip** (item 29): permanent chrome that may never scroll away
+(the access-safe rule's heir). Its home (the U6 eye round's pick): the
+transport strip's menu side, rightmost. What stays DRAWN is pure status
+— the master meter + the limiter's GR LED as one compact button-pill on
+the bar's shared baseline; the MASTER and CLICK level knobs (desk fader
+law, dB readouts) live one gesture behind it in the pill's popover (the
+patchbay panel idiom: anchored, outside click / Escape closes, work
+only while open). On windows narrower than the menu the groups stack
+right-aligned (the menu wraps internally — chrome never leaves the
+viewport). The old docked mixer board, board focus
+(⤢) and the top-edge drag handle are RETIRED — their `ui` fields
+(`mixerCollapsed/Eq/Sends/Height`) are ignored legacy. The mixer renders
+as desk gear instead (see the mixer paragraph): strip nameplates still
+locate their device — scroll + pulse via the slot's `locate()` (aux
+`slot:voice` strips locate their parent). Sequencers never take a mixer
+channel: their metronomes sum into the shared CLICK bus (`routeToClick`). **The rack is ONE packed DESK of mixed-size gear**: the user's order is
 law and the packer is gravity — a skyline packer walks devices in order
 and rests each at the lowest spot that fits (ties go left), so short and
 narrow devices tuck in beside tall ones instead of leaving dead air;
@@ -215,10 +217,15 @@ default rack is first-launch only.
 
 **The mixer is dynamic** (`src/mixer/`): one channel per mounted
 non-sequencer device, keyed by slot id — created on mount, ramped silent and
-removed on eject; the board renders exactly the engine's channel list plus ONE
-prepared "+" bay closing the console (16 cap) — the console is a
-content-width object (strips, bay, CLICK/MASTER), never padded to the
-window. Per-channel chain:
+removed on eject. Each CONSOLE device panel (`src/devices/console/ui/`)
+renders ITS core's channel list plus ONE prepared "+" bay closing the
+console (16 cap per core) — hardware-desk strips on the rack desk, gear
+that spans what it spans (naturalWidth; CLICK/MASTER live on the OUTPUT
+chrome, not on any console). Per-console EQ/SENDS density toggles are the
+device's own state (travel with presets); strip meters run on rAF gated
+by an IntersectionObserver — a folded, scrolled-away or hidden panel
+spends no frames (a ResizeObserver can't see a display:none round trip).
+Per-channel chain:
 `input → inserts [3-band EQ: low shelf 120 Hz, sweepable mid, high shelf
 8 kHz] → fader → pan → meter (+ post-fader send taps) → master → limiter
 (hard-knee ceiling, GR LED)`. The fader maps throw → gain through a desk law

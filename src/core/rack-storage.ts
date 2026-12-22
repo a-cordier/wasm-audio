@@ -72,15 +72,12 @@ export interface RackSession {
    * hardware-faithful empty set). Routing like hwPort — travels with
    * presets; a named port that is absent simply has no effect. */
   midi?: { disabledInputs: string[]; disabledOutputs: string[] };
-  /** Workspace chrome state (docked panels). Never part of a preset. */
+  /** Workspace chrome state (docked panels). Never part of a preset.
+   * (The retired board's fields — mixerCollapsed, mixerEq, mixerSends,
+   * mixerHeight — are ignored legacy since item 29 stage 3: old sessions
+   * still carry them, nothing reads or writes them anymore.) */
   ui?: {
-    mixerCollapsed: boolean;
     browserOpen: boolean;
-    /** Board density: the EQ / SENDS strip sections (absent = shown). */
-    mixerEq: boolean;
-    mixerSends: boolean;
-    /** Dragged board height in px (null = natural height). */
-    mixerHeight: number | null;
     /** External MIDI clock source: an input port NAME (null = internal).
      * Machine environment, not composition — chrome, like the docks:
      * never part of a preset, never dirties. */
@@ -196,11 +193,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
   const rawMixer = parsed.mixer as { master?: unknown; click?: unknown } | undefined;
   const rawMidi = parsed.midi as { disabledInputs?: unknown; disabledOutputs?: unknown } | undefined;
   const rawUi = parsed.ui as {
-    mixerCollapsed?: unknown;
     browserOpen?: unknown;
-    mixerEq?: unknown;
-    mixerSends?: unknown;
-    mixerHeight?: unknown;
     clockSource?: unknown;
     midiEnabled?: unknown;
     theme?: unknown;
@@ -229,15 +222,8 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
       disabledOutputs: sanitizePortNames(rawMidi?.disabledOutputs),
     },
     ui: {
-      mixerCollapsed: rawUi?.mixerCollapsed === true,
       // The browser rail defaults to open — absent means legacy session.
       browserOpen: rawUi?.browserOpen !== false,
-      // Board sections default to shown; a stored height must stay sane.
-      mixerEq: rawUi?.mixerEq !== false,
-      mixerSends: rawUi?.mixerSends !== false,
-      mixerHeight: typeof rawUi?.mixerHeight === "number" && Number.isFinite(rawUi.mixerHeight)
-        ? Math.max(120, Math.round(rawUi.mixerHeight))
-        : null,
       clockSource: typeof rawUi?.clockSource === "string" && rawUi.clockSource.length > 0
         ? rawUi.clockSource
         : null,

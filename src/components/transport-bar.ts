@@ -288,15 +288,21 @@ export class TransportBar extends LitElement {
       gap: 10px;
     }
 
-    /* The menu dock holds chrome groups (theme-bar, preset-bar): the gap
-     * between groups must beat their internal stepper gaps, or adjacent
-     * ghosted +/- buttons read as one run-on group. */
+    /* The menu dock holds chrome groups (theme-bar, preset-bar, the OUTPUT
+     * strip): the gap between groups must beat their internal stepper
+     * gaps, or adjacent ghosted +/- buttons read as one run-on group. The
+     * max-content BASIS keeps the whole menu wrapping onto its own line as
+     * one unit; min-width 0 + its own wrap let the groups stack further on
+     * windows narrower than the menu itself — chrome never leaves the
+     * viewport. */
     .side.menu {
       display: flex;
+      flex: 1 1 max-content;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: flex-end;
-      gap: 26px;
-      min-width: max-content;
+      gap: 4px 26px;
+      min-width: 0;
     }
 
     .round-btn {
