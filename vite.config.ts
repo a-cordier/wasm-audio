@@ -65,9 +65,31 @@ function workletsPlugin(): Plugin {
   };
 }
 
+/* The dev and preview servers send COOP/COEP themselves (below), so the
+ * coi-serviceworker shim is GitHub-Pages-only equipment. A service worker
+ * registered on localhost outlives server restarts and localStorage.clear()
+ * and can serve weeks-old modules — so in dev we not only drop the script,
+ * we actively unregister any worker a previous visit left behind. */
+function noServiceWorkerInDev(): Plugin {
+  return {
+    name: "no-service-worker-in-dev",
+    apply: "serve",
+    transformIndexHtml: {
+      order: "pre", // before Vite's base rewrite touches the src
+      handler(html) {
+        return html.replace(
+          /<script src="[^"]*coi-serviceworker\.js"><\/script>/,
+          "<script>navigator.serviceWorker?.getRegistrations?.()" +
+            ".then((rs) => rs.forEach((r) => r.unregister()));</script>",
+        );
+      },
+    },
+  };
+}
+
 export default defineConfig({
   base: "/wasm-audio/",
-  plugins: [workletsPlugin()],
+  plugins: [workletsPlugin(), noServiceWorkerInDev()],
   server: {
     headers: {
       "Cross-Origin-Embedder-Policy": "require-corp",

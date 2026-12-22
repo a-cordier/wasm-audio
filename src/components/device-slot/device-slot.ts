@@ -1016,9 +1016,11 @@ export class DeviceSlot extends LitElement {
       align-items: flex-start;
     }
 
+    /* Slots are FIXED-width — never let a narrow viewport compress one
+     * (a squeezed device crushes its panels into a vertical pile). The
+     * rack viewport scrolls horizontally instead, like the board does. */
     :host(:not([root])) .branch > device-slot {
       width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
-      max-width: 100%;
       flex: none;
     }
 
@@ -1039,7 +1041,6 @@ export class DeviceSlot extends LitElement {
      * height. */
     .prepared-slot {
       width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
-      max-width: 100%;
       min-height: 120px;
       align-self: stretch;
       display: flex;
@@ -1069,7 +1070,6 @@ export class DeviceSlot extends LitElement {
 
     .new-row-zone {
       width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
-      max-width: 100%;
       height: 32px;
       display: flex;
       align-items: center;
@@ -1094,7 +1094,6 @@ export class DeviceSlot extends LitElement {
       display: flex;
       flex-direction: column;
       width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
-      max-width: 100%;
       margin: 0 auto;
       border-radius: 0.5rem;
     }
