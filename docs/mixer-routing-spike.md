@@ -146,6 +146,31 @@ over the same model.
 4. **Submix polish**: multiple consoles in anger, preset coverage, the
    drums-bus workflow end to end.
 
+## Stage-4 amendments (2026-12-22, found by driving the drums bus)
+
+- **Fork D sharpened — a mixer's default only looks LEFT**: "the first
+  mixer in desk order" stands for devices, but for a MIXER feeder the
+  default is the first mixer EARLIER on the desk, else OUT. Two mixers'
+  defaults can never tie into a cycle, so no walk-order winner exists to
+  disagree about: the head console is the terminal one, submixes chain
+  upstream (the drums-bus shape), and feeding a later mixer is one
+  explicit OUT-stepper gesture under the DAG rule. This is exactly what
+  the restore loop always produced (each mixer resolves while only
+  earlier ones are mounted) — now it is the law everywhere.
+- **Defaults are canonical, not historical**: greedy per-gesture
+  resolution let live routing and a reload settle the same stored session
+  differently (a default refused into a lower rank stayed there after the
+  blocking edge vanished). `reResolveFeeds` now drops every DEFAULT feed
+  edge up front and re-assigns in desk order — a pure function of desk,
+  explicit `feeds` and live send edges — and runs after mixer mounts,
+  mixer/effect ejects, desk drags and restore's settling pass.
+- **Strip order on a console = the feeders' desk order**, enforced:
+  channels land in gesture order (retargets append, restore re-homes
+  forward references late, voices route aux strips after younger
+  feeders), so `MixerCore.reorder` stable-sorts by the owner's desk rank
+  (aux rides with its parent) on the same passes. Order is cosmetic —
+  the audio graph never moves on a reorder.
+
 ## Open questions (carried, not blocking)
 
 - Global solo: is a solo on CONSOLE expected to duck a DRUMS submix

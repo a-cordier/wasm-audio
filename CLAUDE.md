@@ -217,7 +217,30 @@ default rack is first-launch only.
 
 **The mixer is dynamic** (`src/mixer/`): one channel per mounted
 non-sequencer device, keyed by slot id — created on mount, ramped silent and
-removed on eject. Each CONSOLE device panel (`src/devices/console/ui/`)
+removed on eject.
+**Routing — `feeds` + the unified DAG** (`routing-graph.ts`, item 29): a
+device lands on the mixer its slot entry's `feeds` names (routing — travels
+with presets like `hwPort`; the slot header's OUT stepper writes it,
+skipping DAG-refused mixers with the "would close a feedback loop" title).
+Absent = the default: the first mixer in desk order — except a MIXER, whose
+default only looks LEFT (the first mixer EARLIER on the desk, else OUT), so
+defaults never tie two consoles into a cycle: the head console is the
+terminal one and submixes chain upstream (the drums-bus shape); feeding a
+later mixer is one explicit stepper gesture under the DAG rule. `null` =
+explicit OUT; no reachable mixer = fall-through straight to the OutputStage
+input (raw sum, never silence). **Defaults are canonical, not historical**:
+`reResolveFeeds` drops every default edge and re-assigns in desk order
+(explicit edges stay put and outrank), and runs after a mixer mounts, a
+mixer or effect ejects, a desk drag, and restore's settling pass — live
+routing and what a reload would resolve never disagree. **Strip order on a
+console = the feeders' desk order** (`MixerCore.reorder`, shell-ranked on
+the same passes; aux strips ride with their parent). Strips travel with the
+feeder: a retarget carries gain/pan/EQ/sends verbatim (`stripCache` spans
+fall-through spells), aux strips follow their feeder to whatever mixer it
+feeds, and ejecting a middle console re-homes its feeders losing nothing.
+Mixer feeds and strip sends walk ONE graph — `canRoute` refuses a feed
+cycle exactly like a send cycle, cross-console sends included.
+Each CONSOLE device panel (`src/devices/console/ui/`)
 renders ITS core's channel list plus ONE prepared "+" bay closing the
 console (16 cap per core) — hardware-desk strips on the rack desk, gear
 that spans what it spans (naturalWidth; CLICK/MASTER live on the OUTPUT

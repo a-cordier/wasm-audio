@@ -500,6 +500,20 @@ export class MixerCore extends EventTarget {
     return channel ? this.meter.read(channel.nodes.analyser) : [0, 0];
   }
 
+  /** Strip ORDER on a mixer = the feeders' desk order (item 29). Channels
+   * land in gesture order (mounts, retargets, the restore settling pass),
+   * so the SHELL re-ranks them after anything that can move a feeder. A
+   * stable sort on the OWNER's rank keeps main-before-aux within a device;
+   * order is cosmetic (boards, stepping) — the audio graph never moves. */
+  reorder(rankOf: (ownerSlotId: string) => number): void {
+    const ranked = this.channels
+      .map((channel, index) => ({ channel, index, rank: rankOf(channel.slotId.split(":")[0]) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index);
+    if (ranked.every((r, i) => r.channel === this.channels[i])) return;
+    this.channels.splice(0, this.channels.length, ...ranked.map((r) => r.channel));
+    this.dispatchEvent(new Event("channels-changed"));
+  }
+
   private applyAllChannelGains(): void {
     for (const channel of this.channels) this.applyChannelGain(channel);
   }

@@ -903,7 +903,7 @@ and the snapshot carries `midi` with no `ui`.
 
 ## Phase 8 — audio routing (the console becomes gear)
 
-### 29. [ ] The mixer becomes a device — routing grows a fabric
+### 29. [x] The mixer becomes a device — routing grows a fabric — done 2026-12-22
 The owner's read, arrived at from the desk work: the board sits weird in
 its dock because the mixer is two different things welded together, and
 only one of them is truly "close to the web audio output".
@@ -952,3 +952,14 @@ core, zero UI change), then the device (CONSOLE default, `feeds` +
 fall-through, OUT stepper, unified DAG), then the desk pass, then
 submix polish. UI-ROADMAP U6's workspace mocks should assume this
 end-state.
+
+Landed in four stages (60ef288 split, d2f1f46 device, 6ef8651 desk
+pass, then submix polish): the drums-bus workflow runs end to end —
+DRUMLIN with separate outs into a second CONSOLE into the main one,
+mixed on both layers, cross-console sends/solo/automation/learn/
+capture, presets and EXPORT/IMPORT round-tripping multi-console racks,
+legacy sessions and factory presets migrating. Stage 4 hardened three
+laws the workflow surfaced (spike's stage-4 amendments): a mixer's
+default only looks LEFT, defaults re-resolve canonically (live ==
+reload, always), and strip order on a console = the feeders' desk
+order.

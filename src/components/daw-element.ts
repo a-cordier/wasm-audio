@@ -863,16 +863,25 @@ export class Daw extends LitElement {
    * OutputStage (explicit, or the fall-through when no mixer can take it —
    * raw sum, never silence). A vanished or DAG-refused explicit choice is
    * zeroed in place (re-resolves; the deterministic-winner rule on restore).
+   *
+   * A MIXER's own default only looks LEFT: it chains into the first mixer
+   * earlier on the desk, else OUT. Defaults never tie two mixers into a
+   * cycle this way (the head console is the terminal one, submixes chain
+   * upstream — the drums-bus shape), and the rule is what the restore loop
+   * always produced (each mixer resolves while only earlier ones are
+   * mounted), so stored racks keep their topology. Feeding a LATER mixer
+   * stays one explicit stepper gesture, under the ordinary DAG rule.
    */
   private resolveTarget(slot: SlotConfig): string | null {
     // Graph membership, not plugin presence, is the live truth: an ejecting
     // mixer leaves the DAG first and must stop resolving at once.
-    const candidates = this.mixerSlots()
-      .map((s) => s.id)
-      .filter((id) => id !== slot.id && this.graph.isMixer(id));
+    const mixers = this.mixerSlots().map((s) => s.id);
+    const others = mixers.filter((id) => id !== slot.id && this.graph.isMixer(id));
     if (slot.feeds === null) return null;
     if (typeof slot.feeds === "string") {
-      if (candidates.includes(slot.feeds) && this.graph.canRoute(slot.id, slot.feeds)) {
+      // An explicit choice may point ANYWHERE the DAG allows, later mixers
+      // included — only the default below is restricted to earlier ones.
+      if (others.includes(slot.feeds) && this.graph.canRoute(slot.id, slot.feeds)) {
         return slot.feeds;
       }
       // Mid-restore a missing target is a forward reference — the mixer
@@ -881,6 +890,8 @@ export class Daw extends LitElement {
       // settled desk, where it is deterministic in desk order.
       if (!this.restoringRack) slot.feeds = undefined;
     }
+    const mine = mixers.indexOf(slot.id);
+    const candidates = mine === -1 ? others : others.filter((id) => mixers.indexOf(id) < mine);
     return candidates.find((id) => this.graph.canRoute(slot.id, id)) ?? null;
   }
 
@@ -947,15 +958,48 @@ export class Daw extends LitElement {
     await this.disconnectFeeder(slot.id);
     this.connectFeeder(slot);
     if (isAuxOutputProvider(plugin)) this.syncAuxChannels(slot);
+    // The move appended the strips on their new core — desk order is law.
+    this.reorderStrips();
   }
 
   /** Settle every feeder onto its resolved target — after a mixer mounts,
-   * ejects, or a whole session restores. A feeder already home is a no-op. */
+   * ejects, the desk is rearranged, or a whole session restores. A feeder
+   * already home is a no-op.
+   *
+   * Defaults are canonical, not historical (fork D): what "the first mixer
+   * in desk order" resolves to must be a pure function of the desk, the
+   * explicit `feeds` choices and the live send edges — never of the order
+   * past gestures happened in, or a reload would settle the same stored
+   * session onto different routing (mixer↔mixer default ties resolve by
+   * whichever edge existed first). So every DEFAULT feed edge leaves the
+   * graph up front, and re-enters only as the walk reaches its slot:
+   * earlier desk positions win ties exactly as a restore resolves them,
+   * while explicit edges stay put and outrank every default. */
   private async reResolveFeeds() {
+    for (const slot of this.leafSlots()) {
+      if (slot.feeds === undefined) this.graph.setFeed(slot.id, null);
+    }
     for (const slot of this.leafSlots()) {
       const plugin = this.plugins.get(slot.id);
       if (!plugin || plugin.descriptor.kind === "sequencer" || plugin.descriptor.kind === "module") continue;
       await this.retargetFeeder(slot);
+    }
+    this.reorderStrips();
+  }
+
+  /** The desk-order law for strips: every core ranks its channels by the
+   * owner slot's desk position. Channels land in GESTURE order (a retarget
+   * appends, the restore settling pass re-homes forward references late, a
+   * voice routes its aux strip after an effect mounted) — this puts them
+   * back in desk order wherever strips just moved. */
+  private reorderStrips() {
+    const order = this.leafSlots().map((slot) => slot.id);
+    const rank = (owner: string) => {
+      const i = order.indexOf(owner);
+      return i === -1 ? order.length : i;
+    };
+    for (const slot of this.mixerSlots()) {
+      this.mixerDeviceOf(slot.id)?.core.reorder(rank);
     }
   }
 
@@ -1044,6 +1088,9 @@ export class Daw extends LitElement {
         if (ok) this.stripCache.delete(key);
         else plugin.setAuxActive(aux.id, false);
       }
+      // A late-routed voice appended its strip after younger feeders' —
+      // back into desk order.
+      this.reorderStrips();
     } else {
       for (const [key, node] of [...this.fallThroughNodes]) {
         if (!key.startsWith(`${slot.id}:`) || desiredKeys.has(key)) continue;
@@ -1189,6 +1236,7 @@ export class Daw extends LitElement {
     // sends stop feeding it), then its channels — main and aux, wherever
     // they live — ramp themselves silent before the graph is torn down; the
     // CLICK-bus route (sequencers — they have no strip) unplugs alongside.
+    const constrainedRouting = isMixerDevice(plugin) || this.graph.hasBus(slotId);
     this.graph.removeBus(slotId);
     await this.disconnectFeeder(slotId);
     this.outputStage.clearClickRouting(slotId);
@@ -1227,6 +1275,13 @@ export class Daw extends LitElement {
         .map((row) => ({ ...row, children: (row.children ?? []).filter((c) => c.id !== slotId) }))
         .filter((row) => (row.children ?? []).length > 0),
     };
+    // A routing constraint left with the device (a mixer's edges, an
+    // effect's bus): a default that settled low — or on the fall-through —
+    // because of a now-vanished cycle re-resolves in the canonical pass, so
+    // live routing never disagrees with what a reload would settle. Skipped
+    // mid-preset-switch: teardown unmounts concurrently (two walks would
+    // interleave) and the restore settles the new rack anyway.
+    if (constrainedRouting && !this.switchingPreset) await this.reResolveFeeds();
     this.scheduleSessionSave();
   }
 
@@ -1263,7 +1318,11 @@ export class Daw extends LitElement {
       rows.push({ ...this.newRow([moved]), children: [moved] });
     }
     this.slotTree = { ...this.slotTree, children: rows.filter((r) => r.children.length > 0) };
-    this.scheduleSessionSave();
+    // Desk order is routing input: "feeds absent" means the FIRST mixer in
+    // desk order, so a drag that reorders mixers moves default-routed
+    // feeders NOW — exactly what a reload would resolve (live and stored
+    // state must never disagree). Strip order follows on the same pass.
+    void this.reResolveFeeds().then(() => this.scheduleSessionSave());
   };
 
   // --- Session persistence ---
