@@ -28,7 +28,7 @@ import { Midi } from "../../midi/api";
 import { Channel, Disposable, INTERNAL_SOURCE, MidiEvent, RouteFilter, Status } from "../../midi/types";
 import { isNoteOn, isNoteOff } from "../../midi/codec/decode";
 import { getBindingManager } from "../../control/binding-manager";
-import { MixerCore, OutputStage } from "../../mixer";
+import { OutputStage, getRoutingService } from "../../mixer";
 import "../device-picker";
 import { DevicePicker, PickerAnchor } from "../device-picker";
 
@@ -70,8 +70,15 @@ export class DeviceSlot extends LitElement {
   @property({ attribute: false })
   audioContext?: AudioContext;
 
+  /** Shell-owned swap-unwire facade: unplugs a slot's audio source
+   * wherever it currently lands (a mixer core's channel, or the
+   * fall-through) — the slot never knows which console hosts it. */
   @property({ attribute: false })
-  mixerCore?: MixerCore;
+  router?: { clearRouting(slotId: string): void };
+
+  /** Mounted mixer devices in desk order — the OUT stepper's cycle. */
+  @property({ attribute: false })
+  mixers: Array<{ slotId: string; name: string }> = [];
 
   @property({ attribute: false })
   outputStage?: OutputStage;
@@ -141,14 +148,14 @@ export class DeviceSlot extends LitElement {
   }
 
   updated(changed: Map<string, unknown>) {
-    if (changed.has("config") || changed.has("plugin") || changed.has("bus") || changed.has("audioContext") || changed.has("mixerCore")) {
+    if (changed.has("config") || changed.has("plugin") || changed.has("bus") || changed.has("audioContext") || changed.has("router")) {
       // Unwire the outgoing plugin on swap, or its audio stays connected and
       // its mixer routing keeps pointing at a device this slot no longer hosts.
       if (this.wiredPlugin && this.wiredPlugin !== this.plugin) {
         if (isInstrumentPlugin(this.wiredPlugin)) {
           (this.wiredPlugin as InstrumentPlugin).disconnectAudio();
         }
-        this.mixerCore?.clearRouting(this.config.id);
+        this.router?.clearRouting(this.config.id);
         this.outputStage?.clearClickRouting(this.config.id);
       }
       this.wiredPlugin = this.plugin ?? null;
@@ -434,6 +441,89 @@ export class DeviceSlot extends LitElement {
     this.hwChannel = Math.max(0, Math.min(15, this.hwChannel + delta)) as Channel;
     this.config.hwChannel = this.hwChannel;
     this.notifyConfigChanged();
+  }
+
+  // --- Audio out routing (item 29): the OUT stepper — CONSOLE | <other
+  // mixers> | OUT, the HW PORT stepper's shape. The config's `feeds` is the
+  // stored edge (absent = default, the first mixer in desk order; null =
+  // OUT, straight to the output stage); the shell re-homes the device's
+  // strips on change, settings carried along. ---
+
+  /** The stepper's cycle: every mixer (never self), then OUT. */
+  private get routeCycle(): (string | null)[] {
+    return [...this.mixers.filter((m) => m.slotId !== this.config.id).map((m) => m.slotId), null];
+  }
+
+  /** The DAG rule (fork F): an edge the unified graph refuses is ghosted —
+   * stepping skips it, exactly as the board ghosts a refused send knob. */
+  private routeAllowed(target: string | null): boolean {
+    if (target === null) return true;
+    return getRoutingService().canRoute(this.config.id, target);
+  }
+
+  /** The stored choice resolved for display: an explicit mixer while it is
+   * mounted, OUT when explicit, else the default the shell would pick. */
+  private get resolvedRoute(): string | null {
+    const feeds = this.config.feeds;
+    if (feeds === null) return null;
+    if (typeof feeds === "string" && this.routeCycle.includes(feeds)) return feeds;
+    return this.routeCycle.find((t) => t !== null && this.routeAllowed(t)) ?? null;
+  }
+
+  private get routeDisplay(): string {
+    const route = this.resolvedRoute;
+    if (route === null) return "OUT";
+    return this.mixers.find((m) => m.slotId === route)?.name ?? "OUT";
+  }
+
+  private stepRoute(dir: 1 | -1) {
+    if (this.config?.mode !== "leaf" || !this.plugin) return;
+    const cycle = this.routeCycle;
+    if (cycle.length <= 1) return;
+    const current = this.resolvedRoute;
+    let idx = cycle.indexOf(current);
+    if (idx === -1) idx = cycle.length - 1;
+    for (let step = 1; step <= cycle.length; step++) {
+      const next = cycle[(((idx + dir * step) % cycle.length) + cycle.length) % cycle.length];
+      if (next === current) return; // looped: nothing else is legal
+      if (!this.routeAllowed(next)) continue; // ghosted: would close a loop
+      this.config.feeds = next;
+      this.requestUpdate();
+      this.dispatchEvent(new CustomEvent("slot-feeds-changed", {
+        detail: { slotId: this.config.id },
+        bubbles: true,
+        composed: true,
+      }));
+      return;
+    }
+  }
+
+  private renderRouteStepper() {
+    if (!this.plugin) return nothing;
+    const kind = this.plugin.descriptor.kind;
+    // Sequencers sum into the CLICK bus and modules carry no audio — only
+    // strip-taking devices route.
+    if (kind === "sequencer" || kind === "module") return nothing;
+    const cycle = this.routeCycle;
+    // With no other mixer mounted there is nothing to choose: the group
+    // ghosts in place (conditional relevance — never removed).
+    const dead = cycle.length <= 1;
+    const refused = cycle.some((t) => t !== null && !this.routeAllowed(t));
+    return html`
+      <div
+        class=${classMap({ "control-group": true, "route-dead": dead })}
+        title=${refused
+          ? "audio out — a skipped mixer would close a feedback loop"
+          : "audio out — a mixer strip, or OUT (straight to the output stage)"}
+      >
+        <label class="control-label">OUT</label>
+        <div class="channel-control route-out">
+          <button class="ch-btn" ?disabled=${dead} @click=${() => this.stepRoute(-1)}>-</button>
+          <lcd-element .text=${this.routeDisplay}></lcd-element>
+          <button class="ch-btn" ?disabled=${dead} @click=${() => this.stepRoute(1)}>+</button>
+        </div>
+      </div>
+    `;
   }
 
   private onDeviceChange(e: Event) {
@@ -723,7 +813,8 @@ export class DeviceSlot extends LitElement {
         .bus=${this.bus}
         .midi=${this.midi}
         .audioContext=${this.audioContext}
-        .mixerCore=${this.mixerCore}
+        .router=${this.router}
+        .mixers=${this.mixers}
         .outputStage=${this.outputStage}
         .selectedSlotIds=${this.selectedSlotIds}
         .disabledOutputs=${this.disabledOutputs}
@@ -863,6 +954,7 @@ export class DeviceSlot extends LitElement {
             ${this.renderSyncButton()}
             ${this.renderDeviceSelector()}
             ${this.renderChannelSelector()}
+            ${this.renderRouteStepper()}
             ${this.renderEjectButton()}
           </div>
         </div>
@@ -1295,6 +1387,17 @@ export class DeviceSlot extends LitElement {
     /* Port names need more glass than "CH 16". */
     .channel-control.hw-port {
       --lcd-screen-width: var(--slot-hw-lcd-width, 72px);
+    }
+
+    /* Mixer names size like port names. */
+    .channel-control.route-out {
+      --lcd-screen-width: var(--slot-hw-lcd-width, 72px);
+    }
+
+    /* Nothing to choose (no other mixer): the group ghosts in place. */
+    .control-group.route-dead lcd-element,
+    .control-group.route-dead .control-label {
+      opacity: var(--slot-ghost-opacity, 0.35);
     }
 
     /* A routed port that vanished, or no route at all: the group ghosts in

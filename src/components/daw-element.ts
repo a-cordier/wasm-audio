@@ -25,8 +25,8 @@ import { AccessState } from "../midi/device/manager";
 
 import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots } from "../core/slot";
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
-import type { Plugin, InstrumentPlugin } from "../core/types";
-import { isInstrumentPlugin, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isMidiSourcePlugin, isTransportChild } from "../core/types";
+import type { Plugin, InstrumentPlugin, MixerDevice } from "../core/types";
+import { isInstrumentPlugin, isMixerDevice, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isMidiSourcePlugin, isTransportChild } from "../core/types";
 import { RackSession, RackSlotEntry, loadRackSession, saveRackSession } from "../core/rack-storage";
 import {
   AppPreset,
@@ -51,7 +51,7 @@ import { getBindingManager } from "../control/binding-manager";
 import { getParamDirectory } from "../control/param-directory";
 import { MidiControlAdapter } from "../control/adapters/midi-adapter";
 
-import { MixerCore, OutputStage, ChannelStripState, stripTargetId } from "../mixer";
+import { MixerCore, OutputStage, ChannelStripState, stripTargetId, getRoutingService } from "../mixer";
 import { TransportController } from "../midi/transport/transport-controller";
 import { ClockFollower } from "../midi/transport/clock-follower";
 import { MidiOutSender, ClockOutSender } from "../midi/transport/midi-out";
@@ -85,6 +85,7 @@ import "../devices/stutter/register";
 import "../devices/audio-in/register";
 import "../devices/automation/register";
 import "../devices/song/register";
+import "../devices/console/register";
 
 const SESSION_SAVE_DEBOUNCE_MS = 500;
 
@@ -150,10 +151,23 @@ export class Daw extends LitElement {
   private midi: Midi;
   private midiBus: MidiBus;
   private keyboard: KeyboardController;
-  /** The permanent output stage (master/limiter/blackout + CLICK) and the
-   * one — for now — channel fabric feeding it (item 29, stage 1). */
+  /** The permanent output stage (master/limiter/blackout + CLICK). The
+   * channel fabrics live on the mounted mixer DEVICES now (item 29,
+   * stage 2) — the shell only resolves which one a device feeds. */
   private outputStage: OutputStage;
-  private mixerCore: MixerCore;
+  /** The unified routing DAG (fork F): mixers + effect buses, feed edges +
+   * send edges, one canRoute law. */
+  private graph = getRoutingService();
+  /** Where each feeder currently lands: a mixer slot id, or null = OUT
+   * (connected straight to the OutputStage input — the fall-through). */
+  private feederTargets = new Map<string, string | null>();
+  /** Nodes connected straight to the OutputStage input (fall-through),
+   * keyed by channel key (slot id, or `slot:voice` for aux outs). */
+  private fallThroughNodes = new Map<string, AudioNode>();
+  /** Last known strip settings per channel key, for channels not currently
+   * living on a core (fall-through, mid-retarget) — a device carries its
+   * mix wherever it routes, and a save must still see it (fork C). */
+  private stripCache = new Map<string, ChannelStripState>();
   /** External MIDI clock in (item 26): follows one input's realtime lane. */
   private clockFollower = new ClockFollower(this.transport);
   /** MIDI out (item 27): per-slot routes to hardware + clock broadcast. */
@@ -283,6 +297,10 @@ export class Daw extends LitElement {
   private presetSwitch: Promise<void> | null = null;
   /** True during teardown/remount: no partial workspace may be saved. */
   private switchingPreset = false;
+  /** True while the restore mount loop runs: an explicit `feeds` naming a
+   * mixer that mounts later in the loop is a forward reference, not a
+   * vanished target — resolveTarget must not zero it mid-restore. */
+  private restoringRack = false;
 
   private slotCounter = 0;
   private rowCounter = 0;
@@ -374,7 +392,6 @@ export class Daw extends LitElement {
     this.keyboard.connect(this.midiBus);
 
     this.outputStage = new OutputStage(this.audioContext);
-    this.mixerCore = new MixerCore(this.audioContext, this.outputStage.input);
 
     this.presets = loadPresets();
     const stored = loadRackSession();
@@ -653,6 +670,9 @@ export class Daw extends LitElement {
 
   private async buildDefaultRack(showTemplate: boolean) {
     const slots = [
+      // The default mixer ships mounted (fork D): mount-and-it-sounds means
+      // every new device lands on a strip, never on the raw fall-through.
+      createLeafSlot("slot-console", "CONSOLE", "console", {}),
       createLeafSlot("slot-synth", "POLY TICKS", "poly-ticks", {
         midiChannel: 0 as Channel,
       }),
@@ -704,6 +724,21 @@ export class Daw extends LitElement {
    * every device mounts fresh before replaying it.
    */
   private async restoreSession(session: RackSession, fromPreset = false) {
+    this.restoringRack = true;
+    try {
+      await this.restoreSessionInner(session, fromPreset);
+    } finally {
+      this.restoringRack = false;
+    }
+    // A feeder stored BEFORE its mixer in desk order routed to the
+    // fall-through while the mixer wasn't mounted yet — one settling pass
+    // re-homes it (a no-op for everything already where it resolves) and
+    // zeroes what genuinely cannot route (vanished target, cyclic route).
+    await this.reResolveFeeds();
+    this.syncMidiOutRoutes();
+  }
+
+  private async restoreSessionInner(session: RackSession, fromPreset: boolean) {
     this.slotCounter = session.slotCounter;
 
     // The patchbay's disabled sets are routing like hwPort: they travel with
@@ -714,8 +749,37 @@ export class Daw extends LitElement {
     this.midiOutputNames = this.enabledOutputNames();
     this.midiOut?.resolvePorts();
 
+    // Migration (item 29, fork D): a session or preset from before the
+    // mixer-as-device era — strip-taking devices but no mixer slot — gets a
+    // CONSOLE synthesized, prepended to the desk. Every feed is absent, so
+    // everything lands on it with its stored strips: old data loads
+    // bit-identical in sound. An empty rack (INIT) stays empty, and a rack
+    // of only sequencers/modules needs no console.
+    const kindOf = (pluginId: string) => pluginRegistry.get(pluginId)?.descriptor.kind;
+    const hasMixerSlot = session.slots.some((e) => kindOf(e.pluginId) === "mixer");
+    const takesStrip = (e: RackSlotEntry) => {
+      const kind = kindOf(e.pluginId);
+      return kind !== undefined && kind !== "sequencer" && kind !== "module" && kind !== "mixer";
+    };
+    let entries = session.slots;
+    if (!hasMixerSlot && session.slots.some(takesStrip)) {
+      const consoleEntry: RackSlotEntry = {
+        id: `slot-${++this.slotCounter}`,
+        pluginId: "console",
+        name: "CONSOLE",
+        midiChannel: "omni",
+        outputChannel: 0,
+        inputDevice: "internal",
+        collapsed: false,
+        sync: false,
+        hwPort: null,
+        row: 0,
+      };
+      entries = [consoleEntry, ...session.slots];
+    }
+
     const slots: SlotConfig[] = [];
-    for (const entry of session.slots) {
+    for (const entry of entries) {
       if (!pluginRegistry.get(entry.pluginId)) {
         // Device not registered this session (e.g. a template slot without
         // the ?template flag) — drop the slot rather than break the rack.
@@ -731,6 +795,7 @@ export class Daw extends LitElement {
           sync: entry.sync,
           hwPort: entry.hwPort ?? null,
           hwChannel: entry.hwChannel as Channel | undefined,
+          feeds: entry.feeds,
         })
       );
     }
@@ -744,7 +809,7 @@ export class Daw extends LitElement {
     // presets) flatten into a single packed row, ordered row-major, so
     // old data keeps loading and grouping survives as ordering.
     const rowBuckets = new Map<number, SlotConfig[]>();
-    for (const entry of session.slots) {
+    for (const entry of entries) {
       const slot = slots.find((s) => s.id === entry.id);
       if (!slot) continue;
       const bucket = rowBuckets.get(entry.row);
@@ -756,7 +821,7 @@ export class Daw extends LitElement {
       .flatMap(([, leaves]) => leaves);
     this.slotTree = createBranchSlot("root", "DAW", ordered.length > 0 ? [this.newRow(ordered)] : []);
 
-    for (const entry of session.slots) {
+    for (const entry of entries) {
       const slot = slots.find((s) => s.id === entry.id);
       if (!slot) continue;
       const plugin = await this.instantiateSlot(slot, fromPreset);
@@ -775,7 +840,6 @@ export class Daw extends LitElement {
       this.routeSlot(slot, entry.mixer, entry.auxMixer);
       this.wireSync(slot.id, entry.sync);
     }
-    this.syncMidiOutRoutes();
   }
 
   /** `fresh`: the device must not read any slot-scoped stored state — a new
@@ -804,6 +868,131 @@ export class Daw extends LitElement {
     return plugin;
   }
 
+  // --- Feed resolution (item 29, forks C/D): where a device's audio lands ---
+
+  /** Mounted mixer devices, in desk order — index 0 is the default. */
+  private mixerSlots(): SlotConfig[] {
+    return this.leafSlots().filter((slot) => {
+      const plugin = this.plugins.get(slot.id);
+      return plugin !== undefined && isMixerDevice(plugin);
+    });
+  }
+
+  private mixerDeviceOf(slotId: string): MixerDevice | null {
+    const plugin = this.plugins.get(slotId);
+    return plugin && isMixerDevice(plugin) ? plugin : null;
+  }
+
+  /** The core currently hosting a channel key (slot id or `slot:voice`). */
+  private coreOf(channelKey: string): MixerCore | null {
+    const target = this.feederTargets.get(channelKey.split(":")[0]);
+    if (!target) return null;
+    return this.mixerDeviceOf(target)?.core ?? null;
+  }
+
+  /**
+   * Which mixer this slot feeds: the explicit `feeds` choice when that
+   * mixer is mounted and the edge keeps the DAG acyclic, else the default —
+   * the first mixer in desk order that fits. Null = OUT: straight to the
+   * OutputStage (explicit, or the fall-through when no mixer can take it —
+   * raw sum, never silence). A vanished or DAG-refused explicit choice is
+   * zeroed in place (re-resolves; the deterministic-winner rule on restore).
+   */
+  private resolveTarget(slot: SlotConfig): string | null {
+    // Graph membership, not plugin presence, is the live truth: an ejecting
+    // mixer leaves the DAG first and must stop resolving at once.
+    const candidates = this.mixerSlots()
+      .map((s) => s.id)
+      .filter((id) => id !== slot.id && this.graph.isMixer(id));
+    if (slot.feeds === null) return null;
+    if (typeof slot.feeds === "string") {
+      if (candidates.includes(slot.feeds) && this.graph.canRoute(slot.id, slot.feeds)) {
+        return slot.feeds;
+      }
+      // Mid-restore a missing target is a forward reference — the mixer
+      // mounts later in the loop and the settling pass honors the choice.
+      // Zeroing (vanished target, cyclic persisted route) waits for the
+      // settled desk, where it is deterministic in desk order.
+      if (!this.restoringRack) slot.feeds = undefined;
+    }
+    return candidates.find((id) => this.graph.canRoute(slot.id, id)) ?? null;
+  }
+
+  /** Land a feeder's MAIN channel on its resolved target (aux voices follow
+   * through syncAuxChannels). No target — or a full console — falls through
+   * straight to the OutputStage input: raw, no strip, never silence. */
+  private connectFeeder(slot: SlotConfig) {
+    const plugin = this.plugins.get(slot.id);
+    if (!plugin) return;
+    const node = isAudioProducer(plugin) ? plugin.getOutputNode() : null;
+    let target = this.resolveTarget(slot);
+    if (target) {
+      const device = this.mixerDeviceOf(target)!;
+      const ok = device.addFeed(slot.id, slot.name, node, this.stripCache.get(slot.id), plugin.descriptor.accent);
+      if (ok) {
+        this.stripCache.delete(slot.id);
+      } else {
+        console.warn("rack: all mixer channels are in use");
+        target = null;
+      }
+    }
+    if (target === null && node && !this.fallThroughNodes.has(slot.id)) {
+      node.connect(this.outputStage.input);
+      this.fallThroughNodes.set(slot.id, node);
+    }
+    this.feederTargets.set(slot.id, target);
+    this.graph.setFeed(slot.id, target);
+  }
+
+  /** Take a feeder's channels (main + aux) off wherever they live, stashing
+   * their live strip settings so they travel to the next target (fork C). */
+  private async disconnectFeeder(slotId: string) {
+    const target = this.feederTargets.get(slotId);
+    const device = target ? this.mixerDeviceOf(target) : null;
+    if (device) {
+      const keys = device.core.channels
+        .filter((ch) => ch.slotId === slotId || ch.slotId.startsWith(`${slotId}:`))
+        .map((ch) => ch.slotId);
+      for (const key of keys) {
+        const strip = this.saveStrip(key);
+        if (strip) this.stripCache.set(key, strip);
+      }
+      for (const key of keys) {
+        await device.removeFeed(key);
+      }
+    }
+    for (const [key, node] of [...this.fallThroughNodes]) {
+      if (key !== slotId && !key.startsWith(`${slotId}:`)) continue;
+      try { node.disconnect(this.outputStage.input); } catch { /* already disconnected */ }
+      this.fallThroughNodes.delete(key);
+    }
+    this.feederTargets.delete(slotId);
+  }
+
+  /** Move a feeder to its (re-)resolved target, strips carried along. */
+  private async retargetFeeder(slot: SlotConfig) {
+    const plugin = this.plugins.get(slot.id);
+    if (!plugin) return;
+    const desired = this.resolveTarget(slot);
+    if ((this.feederTargets.get(slot.id) ?? null) === desired && this.feederTargets.has(slot.id)) {
+      this.graph.setFeed(slot.id, desired);
+      return;
+    }
+    await this.disconnectFeeder(slot.id);
+    this.connectFeeder(slot);
+    if (isAuxOutputProvider(plugin)) this.syncAuxChannels(slot);
+  }
+
+  /** Settle every feeder onto its resolved target — after a mixer mounts,
+   * ejects, or a whole session restores. A feeder already home is a no-op. */
+  private async reResolveFeeds() {
+    for (const slot of this.leafSlots()) {
+      const plugin = this.plugins.get(slot.id);
+      if (!plugin || plugin.descriptor.kind === "sequencer" || plugin.descriptor.kind === "module") continue;
+      await this.retargetFeeder(slot);
+    }
+  }
+
   private routeSlot(
     slot: SlotConfig,
     restoredStrip?: ChannelStripState,
@@ -812,7 +1001,7 @@ export class Daw extends LitElement {
     const plugin = this.plugins.get(slot.id);
     if (!plugin) return;
     // Sequencers never take an instrument channel: their only audio is the
-    // metronome click, which sums into the mixer's shared CLICK bus.
+    // metronome click, which sums into the OutputStage's shared CLICK bus.
     if (plugin.descriptor.kind === "sequencer") {
       if (isAudioProducer(plugin)) {
         this.outputStage.routeToClick(slot.id, plugin.getOutputNode());
@@ -821,28 +1010,37 @@ export class Daw extends LitElement {
     }
     // Modules emit no audio at all — nothing to route, no strip to take.
     if (plugin.descriptor.kind === "module") return;
-    const channel = this.mixerCore.addChannel(
-      slot.id,
-      slot.name,
-      restoredStrip,
-      plugin.descriptor.accent
-    );
-    if (!channel) {
-      console.warn("rack: all mixer channels are in use");
-      return;
+    // A mounting mixer joins the DAG before anything resolves against it;
+    // it then feeds its own target like any device (mixers into mixers).
+    if (isMixerDevice(plugin)) this.graph.addMixer(slot.id);
+    // Restored strips seed the cache; connectFeeder consumes them wherever
+    // the feeder lands (a fall-through keeps them for the save and for the
+    // mixer that mounts later).
+    if (restoredStrip) this.stripCache.set(slot.id, restoredStrip);
+    if (restoredAux) {
+      for (const [voice, strip] of Object.entries(restoredAux)) {
+        this.stripCache.set(`${slot.id}:${voice}`, strip);
+      }
     }
-    if (isAudioProducer(plugin)) {
-      this.mixerCore.setRouting(slot.id, plugin.getOutputNode());
-    }
-    // An effect opens its loop: a send bus feeding its input; its output
-    // already returns on the channel routed above.
+    this.connectFeeder(slot);
+    // An effect opens its loop: ONE GLOBAL send bus feeding its input
+    // (fork E) — every console's strips grow the SEND knob; its output
+    // already returns on the channel routed above, on whatever mixer it
+    // feeds.
     if (isAudioEffect(plugin)) {
-      this.mixerCore.addSendBus(slot.id, slot.name, plugin.getInputNode(), plugin.descriptor.accent);
+      const input = new GainNode(this.audioContext, { gain: 1 });
+      input.connect(plugin.getInputNode());
+      this.graph.addBus({
+        effectSlotId: slot.id,
+        label: slot.name,
+        accent: plugin.descriptor.accent,
+        input,
+      });
     }
     // Separate outs: open a strip per routed voice and follow the device's
     // announcements from here on.
     if (isAuxOutputProvider(plugin)) {
-      this.syncAuxChannels(slot, restoredAux);
+      this.syncAuxChannels(slot);
       if (!this.auxListeners.has(slot.id)) {
         const handler = () => this.syncAuxChannels(slot);
         (plugin as unknown as EventTarget).addEventListener("aux-outputs-changed", handler);
@@ -852,30 +1050,46 @@ export class Daw extends LitElement {
   }
 
   /**
-   * Reconcile a device's separate outs against mixer channels (keyed
-   * `${slotId}:${voiceId}` — the engine treats ids as opaque). Runs at route
-   * time and on every "aux-outputs-changed"; a full board refuses the new
-   * strip and setAuxActive reverts the device's toggle.
+   * Reconcile a device's separate outs against its CURRENT target's
+   * channels (keyed `${slotId}:${voiceId}` — the core treats ids as
+   * opaque). Runs at route time, on every "aux-outputs-changed" and after a
+   * retarget — aux outs follow their feeder. A full console refuses the new
+   * strip and setAuxActive reverts the device's toggle; the fall-through
+   * connects voices raw instead, so a routed voice never goes silent.
    */
-  private syncAuxChannels(slot: SlotConfig, restoredAux?: Record<string, ChannelStripState>) {
+  private syncAuxChannels(slot: SlotConfig) {
     const plugin = this.plugins.get(slot.id);
     if (!plugin || !isAuxOutputProvider(plugin)) return;
     const desired = plugin.getAuxOutputs();
     const desiredKeys = new Set(desired.map((a) => `${slot.id}:${a.id}`));
-    for (const ch of [...this.mixerCore.channels]) {
-      if (ch.slotId.startsWith(`${slot.id}:`) && !desiredKeys.has(ch.slotId)) {
-        void this.mixerCore.removeChannel(ch.slotId).then(() => this.mixerCore.clearRouting(ch.slotId));
+    const target = this.feederTargets.get(slot.id) ?? null;
+    const device = target ? this.mixerDeviceOf(target) : null;
+    if (device) {
+      for (const ch of [...device.core.channels]) {
+        if (ch.slotId.startsWith(`${slot.id}:`) && !desiredKeys.has(ch.slotId)) {
+          this.stripCache.delete(ch.slotId);
+          void device.removeFeed(ch.slotId);
+        }
       }
-    }
-    for (const aux of desired) {
-      const key = `${slot.id}:${aux.id}`;
-      if (this.mixerCore.getChannel(key)) continue;
-      if (!this.mixerCore.hasFreeChannel()) {
-        plugin.setAuxActive(aux.id, false);
-        continue;
+      for (const aux of desired) {
+        const key = `${slot.id}:${aux.id}`;
+        if (device.core.getChannel(key)) continue;
+        const ok = device.addFeed(key, aux.label, aux.node, this.stripCache.get(key), plugin.descriptor.accent);
+        if (ok) this.stripCache.delete(key);
+        else plugin.setAuxActive(aux.id, false);
       }
-      this.mixerCore.addChannel(key, aux.label, restoredAux?.[aux.id], plugin.descriptor.accent);
-      this.mixerCore.setRouting(key, aux.node);
+    } else {
+      for (const [key, node] of [...this.fallThroughNodes]) {
+        if (!key.startsWith(`${slot.id}:`) || desiredKeys.has(key)) continue;
+        try { node.disconnect(this.outputStage.input); } catch { /* already disconnected */ }
+        this.fallThroughNodes.delete(key);
+      }
+      for (const aux of desired) {
+        const key = `${slot.id}:${aux.id}`;
+        if (this.fallThroughNodes.has(key)) continue;
+        aux.node.connect(this.outputStage.input);
+        this.fallThroughNodes.set(key, aux.node);
+      }
     }
     this.scheduleSessionSave();
   }
@@ -930,9 +1144,16 @@ export class Daw extends LitElement {
       return null;
     }
     const needsChannel = reg.descriptor.kind !== "sequencer" && reg.descriptor.kind !== "module";
-    if (needsChannel && !this.mixerCore.hasFreeChannel()) {
-      console.warn("rack: all mixer channels are in use");
-      return null;
+    if (needsChannel) {
+      // Cap check on the DEFAULT target (the first mixer in desk order) —
+      // the per-core 16-strip cap; with no mixer mounted the fall-through
+      // has no cap.
+      const first = this.mixerSlots()[0];
+      const core = first ? this.mixerDeviceOf(first.id)?.core : null;
+      if (core && reg.descriptor.kind !== "mixer" && !core.hasFreeChannel()) {
+        console.warn("rack: all mixer channels are in use");
+        return null;
+      }
     }
     const id = `slot-${++this.slotCounter}`;
     const slot = createLeafSlot(id, this.uniqueSlotName(reg.descriptor.name), pluginId, {
@@ -951,6 +1172,10 @@ export class Daw extends LitElement {
       rows[rows.length - 1] = { ...last, children: [...(last.children ?? []), slot] };
     }
     this.slotTree = { ...this.slotTree, children: rows };
+    // A new mixer becomes a home: default-routed feeders sitting on the
+    // fall-through settle onto it (everything already home is a no-op).
+    // AFTER the tree insert — desk order is what resolution reads.
+    if (reg.descriptor.kind === "mixer") await this.reResolveFeeds();
     this.scheduleSessionSave();
     return id;
   }
@@ -969,6 +1194,21 @@ export class Daw extends LitElement {
     // Routed gear gets its releases before the device goes away.
     this.midiOut?.removeRoute(slotId);
 
+    // An ejecting MIXER evacuates first: it leaves the DAG, every feeder
+    // that landed on it re-resolves (the remaining default mixer, else the
+    // fall-through — audio moves, never goes silent), and stale `feeds`
+    // choices naming it clear so they re-resolve forever after.
+    if (isMixerDevice(plugin)) {
+      this.graph.removeMixer(slotId);
+      for (const slot of this.leafSlots()) {
+        if (slot.id === slotId) continue;
+        if (slot.feeds === slotId) slot.feeds = undefined;
+        if (this.feederTargets.get(slot.id) === slotId) {
+          await this.retargetFeeder(slot);
+        }
+      }
+    }
+
     // Ramp to silence before teardown so the unmount never clicks.
     if (!silent && isAudioProducer(plugin)) {
       const node = plugin.getOutputNode();
@@ -979,25 +1219,27 @@ export class Daw extends LitElement {
     }
 
     if (isTransportChild(plugin)) this.wireSync(slotId, false);
-    // An unmounting effect closes its loop first (sends stop feeding it),
-    // then its strip ramps itself silent before the graph is torn down; the
+    // An unmounting effect closes its GLOBAL loop first (every console's
+    // sends stop feeding it), then its channels — main and aux, wherever
+    // they live — ramp themselves silent before the graph is torn down; the
     // CLICK-bus route (sequencers — they have no strip) unplugs alongside.
-    this.mixerCore.removeSendBus(slotId);
-    await this.mixerCore.removeChannel(slotId);
-    this.mixerCore.clearRouting(slotId);
+    this.graph.removeBus(slotId);
+    await this.disconnectFeeder(slotId);
     this.outputStage.clearClickRouting(slotId);
+    this.graph.removeDevice(slotId);
+    // An eject takes the mix with the slot — the cache must not bleed into
+    // whichever device next mounts under a reused id.
+    for (const key of [...this.stripCache.keys()]) {
+      if (key === slotId || key.startsWith(`${slotId}:`)) this.stripCache.delete(key);
+    }
 
-    // Separate outs close with their device: every aux strip goes too.
+    // Separate outs close with their device (disconnectFeeder swept the aux
+    // strips) — the announcement listener goes too.
     if (isAuxOutputProvider(plugin)) {
       const handler = this.auxListeners.get(slotId);
       if (handler) {
         (plugin as unknown as EventTarget).removeEventListener("aux-outputs-changed", handler);
         this.auxListeners.delete(slotId);
-      }
-      for (const aux of plugin.getAuxOutputs()) {
-        const key = `${slotId}:${aux.id}`;
-        await this.mixerCore.removeChannel(key);
-        this.mixerCore.clearRouting(key);
       }
     }
 
@@ -1097,6 +1339,7 @@ export class Daw extends LitElement {
           sync: slot.sync === true,
           hwPort: slot.hwPort ?? null,
           hwChannel: slot.hwChannel,
+          feeds: slot.feeds,
           row: rowIndex,
           // Rest values: an automated param reads what it held before the
           // module took it, never the mid-sweep value.
@@ -1207,12 +1450,19 @@ export class Daw extends LitElement {
   }
 
   /** Unmount every device: modules first (SONG lifts its mutes while its
-   * targets still live, MOTION stops dispatching), then the rest at once. */
+   * targets still live, MOTION stops dispatching), then the feeders, then
+   * the mixers — a mixer ejected last has nothing left to evacuate, so a
+   * preset switch never shuffles channels it is about to drop anyway. */
   private async teardownRack() {
     const ids = this.leafSlots().map((slot) => slot.id);
-    const isModule = (id: string) => this.plugins.get(id)?.descriptor.kind === "module";
+    const kindOf = (id: string) => this.plugins.get(id)?.descriptor.kind;
+    const isModule = (id: string) => kindOf(id) === "module";
+    const isMixer = (id: string) => kindOf(id) === "mixer";
     await Promise.all(ids.filter(isModule).map((id) => this.unmountSlot(id, { silent: true })));
-    await Promise.all(ids.filter((id) => !isModule(id)).map((id) => this.unmountSlot(id, { silent: true })));
+    await Promise.all(ids.filter((id) => !isModule(id) && !isMixer(id)).map((id) => this.unmountSlot(id, { silent: true })));
+    for (const id of ids.filter(isMixer)) {
+      await this.unmountSlot(id, { silent: true });
+    }
     this.kbSlotConfigs.clear();
     this.selectedSlotIds = new Set();
     this.syncKeyboardTargets();
@@ -1345,10 +1595,23 @@ export class Daw extends LitElement {
   }
 
   private saveStrip(slotId: string) {
-    const channel = this.mixerCore.getChannel(slotId);
-    if (!channel) return undefined;
+    const core = this.coreOf(slotId);
+    const channel = core?.getChannel(slotId);
+    if (!channel) {
+      // Not on any core right now (fall-through, mid-retarget): the cache
+      // holds the last known settings — they survive on the entry either
+      // way (fork C), pruned of ejected loops like a live strip.
+      const cached = this.stripCache.get(slotId);
+      if (!cached) return undefined;
+      return {
+        ...cached,
+        sends: Object.fromEntries(
+          Object.entries(cached.sends).filter(([id]) => this.graph.hasBus(id))
+        ),
+      };
+    }
     // Send levels for ejected loops would otherwise pile up forever.
-    const strip = { ...channel.strip, sends: this.mixerCore.pruneSends(channel.strip.sends) };
+    const strip = { ...channel.strip, sends: core!.pruneSends(channel.strip.sends) };
     // Rest values, like device state above: a strip under automation reads
     // what it held before the module took it — a sweep never dirties a
     // preset and a save never bakes a mid-sweep value.
@@ -1390,6 +1653,27 @@ export class Daw extends LitElement {
   private onSlotSyncChanged(e: CustomEvent<{ slotId: string; sync: boolean }>) {
     this.wireSync(e.detail.slotId, e.detail.sync);
   }
+
+  /** The slot header's OUT stepper moved: the device re-homes, strip
+   * settings carried along (the stepper already wrote config.feeds). */
+  private onSlotFeedsChanged = (e: CustomEvent<{ slotId: string }>) => {
+    const slot = this.leafSlots().find((s) => s.id === e.detail.slotId);
+    if (!slot) return;
+    void this.retargetFeeder(slot).then(() => this.scheduleSessionSave());
+  };
+
+  /** Swap-unwire facade for device-slot elements: unplug a slot's source
+   * wherever it currently lands (its core's channel, or the fall-through). */
+  private deviceRouter = {
+    clearRouting: (slotId: string) => {
+      this.coreOf(slotId)?.clearRouting(slotId);
+      const node = this.fallThroughNodes.get(slotId);
+      if (node) {
+        try { node.disconnect(this.outputStage.input); } catch { /* already disconnected */ }
+        this.fallThroughNodes.delete(slotId);
+      }
+    },
+  };
 
   // --- Keyboard targeting ---
 
@@ -1496,20 +1780,26 @@ export class Daw extends LitElement {
             .bus=${this.midiBus}
             .midi=${this.midi}
             .audioContext=${this.audioContext}
-            .mixerCore=${this.mixerCore}
+            .router=${this.deviceRouter}
+            .mixers=${this.mixerSlots().map((s) => ({ slotId: s.id, name: s.name }))}
             .outputStage=${this.outputStage}
             .selectedSlotIds=${this.selectedSlotIds}
             .disabledOutputs=${this.disabledOutputs}
             @slot-selected=${this.onSlotSelected}
             @slot-deselected=${this.onSlotDeselected}
             @slot-config-changed=${this.onSlotConfigChanged}
+            @slot-feeds-changed=${this.onSlotFeedsChanged}
             @slot-eject=${this.onSlotEject}
             @slot-sync-changed=${this.onSlotSyncChanged}
           ></device-slot>
         </div>
       </div>
       <mixer-element
-        .engine=${this.mixerCore}
+        .cores=${this.mixerSlots().map((s) => ({
+          slotId: s.id,
+          label: s.name,
+          core: this.mixerDeviceOf(s.id)!.core,
+        }))}
         .output=${this.outputStage}
         .collapsed=${this.mixerCollapsed}
         .showEq=${this.mixerShowEq}

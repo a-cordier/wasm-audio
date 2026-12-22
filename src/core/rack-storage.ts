@@ -49,6 +49,10 @@ export interface RackSlotEntry {
    * with presets; an absent port ghosts until hot-plug (the item-26 idiom). */
   hwPort?: string | null;
   hwChannel?: number;
+  /** Which mixer this device feeds (item 29): a mixer slot id, null = OUT
+   * (straight to the output stage), absent = the default mixer. Routing —
+   * travels with presets, like hwPort; a vanished mixer id re-resolves. */
+  feeds?: string | null;
   /** Rack row index (rows are the arrangement unit — devices sit side by side). */
   row: number;
   /** Device state snapshot from plugin.getState(); absent for self-persisting devices. */
@@ -145,6 +149,10 @@ function sanitizeEntry(raw: unknown, index: number): RackSlotEntry | null {
     hwPort: typeof e.hwPort === "string" && e.hwPort.length > 0 ? e.hwPort : null,
     // Absent stays absent: the first port pick defaults it to mirror OUT.
     hwChannel: typeof e.hwChannel === "number" ? clampChannel(e.hwChannel, 0) : undefined,
+    // Absent ≠ null: absent means the default mixer, null means OUT.
+    feeds: e.feeds === null ? null
+      : typeof e.feeds === "string" && e.feeds.length > 0 ? e.feeds
+      : undefined,
     // Legacy sessions (no row) flow into ONE row — it wraps to fill the
     // viewport, so wide screens stay fully used until the user makes rows.
     row: typeof e.row === "number" && Number.isFinite(e.row)

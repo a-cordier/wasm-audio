@@ -2,15 +2,25 @@ import { LitElement, html, css, nothing, PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
-import { MixerCore, OutputStage, MASTER_ID, CLICK_ID, MAX_CHANNELS } from "../../mixer";
+import { MixerCore, OutputStage, MASTER_ID, CLICK_ID, MAX_CHANNELS, getRoutingService } from "../../mixer";
 import "./channel-strip";
 import "../device-picker";
 import { DevicePicker, PickerAnchor } from "../device-picker";
 
+/** One console block on the board: a mounted mixer device's fabric. */
+export interface BoardConsole {
+  slotId: string;
+  label: string;
+  core: MixerCore;
+}
+
 @customElement("mixer-element")
 export class MixerElement extends LitElement {
+  /** The mounted mixer devices' fabrics, in desk order (the shell keeps
+   * this current). The board renders one console group per core — strips
+   * stay channel-id-keyed, so every handler resolves its core by channel. */
   @property({ attribute: false })
-  engine?: MixerCore;
+  cores: BoardConsole[] = [];
 
   /** The shell's permanent output stage — the MASTER/CLICK strips and the
    * GR LED read it; channel strips live on the core. */
@@ -45,6 +55,10 @@ export class MixerElement extends LitElement {
 
   private rafId = 0;
 
+  /** Cores whose events we currently follow — reconciled when the shell
+   * hands a new list (mixer mount/eject). */
+  private subscribedCores: MixerCore[] = [];
+
   connectedCallback(): void {
     super.connectedCallback();
     document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -54,10 +68,26 @@ export class MixerElement extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
-    this.engine?.removeEventListener("channels-changed", this.onChannelsChanged);
-    this.engine?.removeEventListener("send-edges-changed", this.onChannelsChanged);
-    this.engine?.removeEventListener("strip-values-changed", this.onChannelsChanged);
+    for (const core of this.subscribedCores) this.unsubscribe(core);
+    this.subscribedCores = [];
     cancelAnimationFrame(this.rafId);
+  }
+
+  private subscribe(core: MixerCore): void {
+    core.addEventListener("channels-changed", this.onChannelsChanged);
+    core.addEventListener("send-edges-changed", this.onChannelsChanged);
+    core.addEventListener("strip-values-changed", this.onChannelsChanged);
+  }
+
+  private unsubscribe(core: MixerCore): void {
+    core.removeEventListener("channels-changed", this.onChannelsChanged);
+    core.removeEventListener("send-edges-changed", this.onChannelsChanged);
+    core.removeEventListener("strip-values-changed", this.onChannelsChanged);
+  }
+
+  /** The core hosting a strip — channel ids are globally unique slot ids. */
+  private coreFor(channelId: string): MixerCore | undefined {
+    return this.cores.find(({ core }) => core.getChannel(channelId) !== undefined)?.core;
   }
 
   private onVisibilityChange = () => {
@@ -78,14 +108,15 @@ export class MixerElement extends LitElement {
   // Meters only draw while the dock is open — a folded mixer keeps playing
   // but spends no frames on analysers.
   protected updated(changed: PropertyValues): void {
-    if (changed.has("engine")) {
-      const previous = changed.get("engine") as MixerCore | undefined;
-      previous?.removeEventListener("channels-changed", this.onChannelsChanged);
-      previous?.removeEventListener("send-edges-changed", this.onChannelsChanged);
-      previous?.removeEventListener("strip-values-changed", this.onChannelsChanged);
-      this.engine?.addEventListener("channels-changed", this.onChannelsChanged);
-      this.engine?.addEventListener("send-edges-changed", this.onChannelsChanged);
-      this.engine?.addEventListener("strip-values-changed", this.onChannelsChanged);
+    if (changed.has("cores")) {
+      const next = this.cores.map(({ core }) => core);
+      for (const core of this.subscribedCores) {
+        if (!next.includes(core)) this.unsubscribe(core);
+      }
+      for (const core of next) {
+        if (!this.subscribedCores.includes(core)) this.subscribe(core);
+      }
+      this.subscribedCores = next;
     }
     if (changed.has("collapsed")) {
       cancelAnimationFrame(this.rafId);
@@ -158,16 +189,17 @@ export class MixerElement extends LitElement {
 
   private startMetering(): void {
     const update = () => {
-      const engine = this.engine;
       const output = this.output;
-      if (engine && output) {
+      if (output) {
         // Every strip has a mounted device behind it, so read them all; when
         // no level moved, skip the state write so a silent mixer does not
         // re-render its strips every frame.
         const next = new Map<string, number>();
-        for (const ch of engine.channels) {
-          const [l, r] = engine.getMeterLevel(ch.slotId);
-          next.set(ch.slotId, Math.max(l, r));
+        for (const { core } of this.cores) {
+          for (const ch of core.channels) {
+            const [l, r] = core.getMeterLevel(ch.slotId);
+            next.set(ch.slotId, Math.max(l, r));
+          }
         }
         const [ml, mr] = output.getMasterMeterLevel();
         next.set(MASTER_ID, Math.max(ml, mr));
@@ -206,7 +238,7 @@ export class MixerElement extends LitElement {
     } else if (id === CLICK_ID) {
       this.output?.setClickGain(value);
     } else {
-      this.engine?.setGain(id, value);
+      this.coreFor(id)?.setGain(id, value);
     }
     this.notifyMixerChanged();
     this.requestUpdate();
@@ -214,49 +246,50 @@ export class MixerElement extends LitElement {
 
   private onPanChange(e: CustomEvent) {
     const { id, value } = e.detail;
-    this.engine?.setPan(id, value);
+    this.coreFor(id)?.setPan(id, value);
     this.notifyMixerChanged();
     this.requestUpdate();
   }
 
   private onMuteChange(e: CustomEvent) {
     const { id, value } = e.detail;
-    this.engine?.setMute(id, value);
+    this.coreFor(id)?.setMute(id, value);
     this.notifyMixerChanged();
     this.requestUpdate();
   }
 
   private onSoloChange(e: CustomEvent) {
     const { id, value } = e.detail;
-    this.engine?.setSolo(id, value);
+    this.coreFor(id)?.setSolo(id, value);
     this.notifyMixerChanged();
     this.requestUpdate();
   }
 
   private onEqChange(e: CustomEvent) {
     const { id, band, value } = e.detail;
-    this.engine?.setEq(id, band, value);
+    this.coreFor(id)?.setEq(id, band, value);
     this.notifyMixerChanged();
     this.requestUpdate();
   }
 
   private onSendChange(e: CustomEvent) {
     const { id, busId, value } = e.detail;
-    this.engine?.setSend(id, busId, value);
+    this.coreFor(id)?.setSend(id, busId, value);
     this.notifyMixerChanged();
     this.requestUpdate();
   }
 
-  /** One SEND knob per effect loop. Ghosting is per edge: self, and any
-   * return→effect edge the engine's cycle check refuses (canSend). */
-  private stripSends(slotId: string, levels: Record<string, number>) {
-    return (this.engine?.sends ?? []).map((bus) => ({
+  /** One SEND knob per effect loop — the GLOBAL list (fork E): any strip on
+   * any console grows a knob per loop. Ghosting is per edge: self, and any
+   * cycle-capable edge the unified DAG refuses (canSend). */
+  private stripSends(core: MixerCore | undefined, slotId: string, levels: Record<string, number>) {
+    return getRoutingService().buses.map((bus) => ({
       busId: bus.effectSlotId,
       label: bus.label,
       accent: bus.accent,
       level: levels[bus.effectSlotId] ?? 0,
       self: bus.effectSlotId === slotId,
-      allowed: this.engine?.canSend(slotId, bus.effectSlotId) ?? false,
+      allowed: core?.canSend(slotId, bus.effectSlotId) ?? false,
     }));
   }
 
@@ -314,6 +347,58 @@ export class MixerElement extends LitElement {
     this.mountPicked(e.detail.pluginId);
   };
 
+  /** A console group's nameplate locates its mixer device on the desk —
+   * the same way back a strip nameplate gives (locating drops board focus
+   * in the shell). */
+  private locateMixer(slotId: string) {
+    this.dispatchEvent(new CustomEvent("strip-locate", {
+      detail: { slotId },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  private renderConsole({ slotId, label, core }: BoardConsole, showLabel: boolean) {
+    return html`
+      <div class="console-group">
+        ${showLabel
+          ? html`
+            <button
+              class="console-nameplate"
+              title="locate this mixer on the desk"
+              @click=${() => this.locateMixer(slotId)}
+            >${label}</button>`
+          : nothing}
+        ${repeat(core.channels, (ch) => ch.slotId, (ch) => html`
+          <channel-strip
+            .channelId=${ch.slotId}
+            .label=${ch.label}
+            .accent=${ch.accent ?? ""}
+            .gain=${ch.strip.gain}
+            .pan=${ch.strip.pan}
+            .mute=${ch.strip.mute}
+            .solo=${ch.strip.solo}
+            .eqLow=${ch.strip.eq.low}
+            .eqMid=${ch.strip.eq.mid}
+            .eqMidFreq=${ch.strip.eq.midFreq}
+            .eqHigh=${ch.strip.eq.high}
+            .sends=${this.stripSends(core, ch.slotId, ch.strip.sends)}
+            .isReturn=${getRoutingService().hasBus(ch.slotId)}
+            .hideEq=${!this.showEq}
+            .hideSends=${!this.showSends}
+            .meterLevel=${this.meterLevels.get(ch.slotId) ?? 0}
+            @gain-change=${this.onGainChange}
+            @pan-change=${this.onPanChange}
+            @mute-change=${this.onMuteChange}
+            @solo-change=${this.onSoloChange}
+            @eq-change=${this.onEqChange}
+            @send-change=${this.onSendChange}
+          ></channel-strip>
+        `)}
+      </div>
+    `;
+  }
+
   private renderPreparedBay(used: number) {
     if (used >= MAX_CHANNELS) return nothing;
     return html`
@@ -331,9 +416,8 @@ export class MixerElement extends LitElement {
   }
 
   render() {
-    const engine = this.engine;
     const output = this.output;
-    if (!engine || !output) return html``;
+    if (!output) return html``;
 
     const sized = this.bodyHeight !== null && !this.maximized;
     return html`
@@ -380,40 +464,21 @@ export class MixerElement extends LitElement {
         >
           <div class="console">
           <div class="channels-scroll">
-            ${repeat(engine.channels, (ch) => ch.slotId, (ch) => html`
-              <channel-strip
-                .channelId=${ch.slotId}
-                .label=${ch.label}
-                .accent=${ch.accent ?? ""}
-                .gain=${ch.strip.gain}
-                .pan=${ch.strip.pan}
-                .mute=${ch.strip.mute}
-                .solo=${ch.strip.solo}
-                .eqLow=${ch.strip.eq.low}
-                .eqMid=${ch.strip.eq.mid}
-                .eqMidFreq=${ch.strip.eq.midFreq}
-                .eqHigh=${ch.strip.eq.high}
-                .sends=${this.stripSends(ch.slotId, ch.strip.sends)}
-                .isReturn=${this.engine?.hasSendBus(ch.slotId) ?? false}
-                .hideEq=${!this.showEq}
-                .hideSends=${!this.showSends}
-                .meterLevel=${this.meterLevels.get(ch.slotId) ?? 0}
-                @gain-change=${this.onGainChange}
-                @pan-change=${this.onPanChange}
-                @mute-change=${this.onMuteChange}
-                @solo-change=${this.onSoloChange}
-                @eq-change=${this.onEqChange}
-                @send-change=${this.onSendChange}
-              ></channel-strip>
-            `)}
-            ${this.renderPreparedBay(engine.channels.length)}
+            ${repeat(this.cores, (c) => c.slotId, (c) =>
+              // One console group per mounted mixer, in desk order; a lone
+              // console needs no nameplate (the board IS that console).
+              this.renderConsole(c, this.cores.length > 1)
+            )}
+            ${this.cores.length > 0
+              ? this.renderPreparedBay(this.cores[0].core.channels.length)
+              : nothing}
           </div>
           <div class="master-section">
             <channel-strip
               .channelId=${CLICK_ID}
               .master=${true}
               .label=${"CLICK"}
-              .sends=${this.stripSends(CLICK_ID, {})}
+              .sends=${this.stripSends(undefined, CLICK_ID, {})}
               .hideEq=${!this.showEq}
               .hideSends=${!this.showSends}
               .gain=${output.clickGain}
@@ -427,7 +492,7 @@ export class MixerElement extends LitElement {
               .channelId=${MASTER_ID}
               .master=${true}
               .limiter=${true}
-              .sends=${this.stripSends(MASTER_ID, {})}
+              .sends=${this.stripSends(undefined, MASTER_ID, {})}
               .hideEq=${!this.showEq}
               .hideSends=${!this.showSends}
               .gainReduction=${this.meterLevels.get("gr") ?? 0}
@@ -511,12 +576,18 @@ export class MixerElement extends LitElement {
     /* Inside a sized/maximized board the strips stretch to the container
      * (the :host height:100% can't — a max-content parent resolves it to
      * auto), so a tall board reads as a tall desk, never a dead band. */
-    .mixer-body.sized .channels-scroll > channel-strip,
+    .mixer-body.sized .console-group > channel-strip,
     .mixer-body.sized .master-section > channel-strip,
-    .mixer-panel.maximized .channels-scroll > channel-strip,
+    .mixer-panel.maximized .console-group > channel-strip,
     .mixer-panel.maximized .master-section > channel-strip {
       height: auto;
       align-self: stretch;
+    }
+
+    .mixer-body.sized .console-group,
+    .mixer-panel.maximized .console-group {
+      height: max-content;
+      min-height: 100%;
     }
 
     .mixer-header {
@@ -614,9 +685,41 @@ export class MixerElement extends LitElement {
       max-width: 100%;
     }
 
+    /* One console group per mounted mixer: its strips, contiguous, behind
+     * a slim vertical nameplate (the way back to the mixer on the desk);
+     * groups divide with the master-section's heavier rule. */
+    .console-group {
+      display: flex;
+    }
+
+    .console-group + .console-group {
+      border-left: 2px solid var(--mixer-fader-track);
+    }
+
+    .console-nameplate {
+      writing-mode: vertical-rl;
+      padding: 8px 2px;
+      border: none;
+      border-right: var(--mixer-strip-border);
+      background: var(--mixer-strip-bg);
+      color: var(--main-panel-label-color);
+      font-size: 0.55em;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      cursor: pointer;
+      opacity: 0.7;
+      transition: opacity 0.15s;
+    }
+
+    .console-nameplate:hover {
+      opacity: 1;
+      color: var(--lcd-led-on-color);
+    }
+
     /* Contiguous desk cells at a fixed width (the desk-cell cap); a
      * squeezed window scrolls the channels, never shrinks a control. */
-    .channels-scroll > channel-strip {
+    .console-group > channel-strip {
       flex: 0 0 auto;
       width: calc(var(--mixer-strip-max-width, 96px) * var(--density));
     }

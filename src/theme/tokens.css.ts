@@ -290,6 +290,9 @@ const darkColors = `
     --song-scenes-panel-color: #2a3044;
     --song-chain-panel-color: #293042;
 
+    /* CONSOLE (mixer device, item 29): the board's own neutral silver. */
+    --console-accent: #bac2de;
+
     /* Master transport bar */
     --transport-bar-bg: var(--main-panel-color);
     --transport-label-color: var(--moonbeam);
@@ -507,6 +510,8 @@ const lightColors = `
     --song-accent: #2a6fae;
     --song-scenes-panel-color: #dae1e8;
     --song-chain-panel-color: #dde2e6;
+
+    --console-accent: #5a6478;
 
     --transport-bar-bg: var(--main-panel-color);
     --transport-label-color: var(--moonbeam);

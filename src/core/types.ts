@@ -16,9 +16,12 @@
 
 import { MidiEvent, Channel } from "../midi/types";
 import { MidiBus } from "../midi/bus/bus";
+import type { MixerCore } from "../mixer/mixer-core";
+import type { ChannelStripState } from "../mixer/types";
 
-/** Browser grouping; effect/module arrive with roadmap items 5-7. */
-export type DeviceKind = "instrument" | "sequencer" | "effect" | "module" | "input";
+/** Browser grouping; effect/module arrive with roadmap items 5-7, the
+ * mixer-as-gear with item 29. */
+export type DeviceKind = "instrument" | "sequencer" | "effect" | "module" | "input" | "mixer";
 
 export interface PluginDescriptor {
   readonly id: string;
@@ -66,6 +69,35 @@ export interface MidiProducer {
  * output (which routes to its return channel like any device). */
 export interface AudioEffect {
   getInputNode(): AudioNode;
+}
+
+/**
+ * A mixer device (kind:"mixer", item 29 fork B2): today's engine API as the
+ * device's API. Each instance owns one MixerCore — channels, EQ, pan,
+ * mute/solo, meters, the ramp discipline, all per core, as are the solo
+ * scope and the 16-channel cap. Channel ids stay FEEDER slot ids (globally
+ * unique), so `mix:` automation addresses, `chan:` capture taps and
+ * `slot:voice` aux keys survive verbatim. The device's own level in its
+ * parent console IS its strip there: no local master — `getOutputNode()`
+ * is the plain sum of its strips, routed by the shell like any device.
+ */
+export interface MixerDevice extends Plugin {
+  /** Open a strip for a feeding device. False = the core is full (the
+   * caller warns and falls through / aborts). Idempotent per feeder. */
+  addFeed(
+    feederId: string,
+    label: string,
+    node: AudioNode | null,
+    restored?: ChannelStripState,
+    accent?: string
+  ): boolean;
+  /** Tear the feeder's strip down — ramped, as removeChannel always was. */
+  removeFeed(feederId: string): Promise<void>;
+  relabelFeed(feederId: string, label: string): void;
+  getOutputNode(): AudioNode;
+  /** The channel fabric itself — the board renders it, the shell reads
+   * strips off it for persistence. */
+  readonly core: MixerCore;
 }
 
 export type InstrumentPlugin = Plugin & MidiConsumer & AudioProducer;
@@ -229,6 +261,10 @@ export function isAudioProducer(plugin: Plugin): plugin is Plugin & AudioProduce
 
 export function isAudioEffect(plugin: Plugin): plugin is Plugin & AudioEffect {
   return "getInputNode" in plugin;
+}
+
+export function isMixerDevice(plugin: Plugin): plugin is MixerDevice {
+  return "addFeed" in plugin;
 }
 
 export function isAuxOutputProvider(plugin: Plugin): plugin is Plugin & HasAuxOutputs {

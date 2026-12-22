@@ -35,6 +35,11 @@ export interface SlotConfig {
   /** The hardware channel the route rewrites onto (defaults to mirror the
    * slot's OUT channel the first time a port is picked). */
   hwChannel?: Channel;
+  /** Which mixer this device's audio feeds (item 29): a mixer slot id,
+   * null = OUT (straight to the output stage, raw), absent = the default
+   * mixer (the first in desk order). Routing, not chrome — travels with
+   * presets, like hwPort. */
+  feeds?: string | null;
 
   children?: SlotConfig[];
 }
@@ -43,7 +48,7 @@ export function createLeafSlot(
   id: string,
   name: string,
   pluginId: string,
-  options: Partial<Pick<SlotConfig, "inputDevice" | "midiChannel" | "outputChannel" | "collapsed" | "sync" | "hwPort" | "hwChannel">> = {}
+  options: Partial<Pick<SlotConfig, "inputDevice" | "midiChannel" | "outputChannel" | "collapsed" | "sync" | "hwPort" | "hwChannel" | "feeds">> = {}
 ): SlotConfig {
   return {
     id,

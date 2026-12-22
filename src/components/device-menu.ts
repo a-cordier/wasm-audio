@@ -25,6 +25,7 @@ export const KIND_SECTIONS: Array<{ kind: DeviceKind; label: string }> = [
   { kind: "instrument", label: "INST" },
   { kind: "sequencer", label: "SEQ" },
   { kind: "effect", label: "FX" },
+  { kind: "mixer", label: "MIX" },
   { kind: "module", label: "MOD" },
   { kind: "input", label: "IN" },
 ];

@@ -14,8 +14,12 @@ import { captureBus } from "../core/capture-bus";
 import { getParamDirectory } from "../control/param-directory";
 import { StripAutomationTarget, stripTargetId } from "./strip-automation";
 import { FFT_SIZE, SMOOTHING, RAMP_TC, REMOVE_RAMP_MS, PeakMeter } from "./constants";
+import { RoutingService, SendBus, getRoutingService } from "./routing-graph";
 
 export type EqBand = "low" | "mid" | "midFreq" | "high";
+
+/** A send-tap channel id's owner device ("slot-3:kick" → "slot-3"). */
+const ownerOf = (channelId: string) => channelId.split(":")[0];
 
 interface ChannelNodes {
   input: GainNode;
@@ -28,18 +32,6 @@ interface ChannelNodes {
   /** Post-fader send taps (pan output → send gain → bus), keyed by effect slot id. */
   sends: Map<string, GainNode>;
   analyser: AnalyserNode;
-}
-
-/**
- * One effect loop: every channel's send gain sums into `input`, which feeds
- * the effect device; the effect's output returns on its own mixer channel.
- * One bus per mounted effect, keyed — like channels — by slot id.
- */
-export interface SendBus {
-  readonly effectSlotId: string;
-  label: string;
-  accent?: string;
-  readonly input: GainNode;
 }
 
 /**
@@ -58,27 +50,31 @@ export interface MixerChannel {
 
 /**
  * The mixer's channel fabric (item 29's routing island): dynamic channels
- * (one per mounted, non-sequencer device, keyed by slot id), EQ/pan/
- * mute/solo, send buses and their DAG, strip automation addresses, capture
- * taps and meters. The whole fabric sums into ONE handoff node (`output`),
- * handed a destination at birth — today the shell's OutputStage input;
- * stage 2 instantiates one core per mixer device. MASTER and CLICK live on
- * the OutputStage, not here. Dispatches "channels-changed" whenever the
- * strip list the board renders moves (add/remove/relabel) — value changes
- * flow through the board's own handlers.
+ * (one per feeding device, keyed by slot id), EQ/pan/mute/solo, strip
+ * automation addresses, capture taps and meters — one instance per mounted
+ * mixer DEVICE (stage 2), solo scope and the 16-channel cap per core. The
+ * whole fabric sums into ONE handoff node (`output`), which the shell
+ * routes like any device output (a strip on a parent console, or straight
+ * to the OutputStage). SEND BUSES ARE GLOBAL (the RoutingService owns the
+ * list and the DAG); this core only owns its strips' taps into them.
+ * MASTER and CLICK live on the OutputStage, not here. Dispatches
+ * "channels-changed" whenever the strip list the board renders moves
+ * (add/remove/relabel) — value changes flow through the board's own
+ * handlers.
  */
 export class MixerCore extends EventTarget {
   /** Ordered strip list — the board renders exactly this. */
   readonly channels: MixerChannel[] = [];
-  /** Ordered effect-loop list — strips grow one SEND knob per entry. */
-  readonly sends: SendBus[] = [];
   /** The single handoff node: every strip's post-meter output sums here,
    * and this is all the downstream stage ever sees of the core. */
   readonly output: GainNode;
 
   private readonly ctx: AudioContext;
+  private readonly graph: RoutingService;
   private byId = new Map<string, MixerChannel>();
-  private sendsById = new Map<string, SendBus>();
+  /** The global bus list as last reconciled — the diff basis when the
+   * RoutingService announces "buses-changed". */
+  private knownBusIds = new Set<string>();
   private soloActive = false;
   /** The routed source node per channel slot (disconnected on remove/swap). */
   private sources = new Map<string, AudioNode>();
@@ -89,12 +85,37 @@ export class MixerCore extends EventTarget {
   private stripTargets = new Map<string, StripAutomationTarget>();
   private readonly meter = new PeakMeter();
 
-  constructor(ctx: AudioContext, destination: AudioNode) {
+  /**
+   * `destination` is optional: a device-owned core leaves it out — its
+   * `output` is the device's output node and the SHELL routes it (onto a
+   * parent console's strip, or straight to the OutputStage).
+   */
+  constructor(ctx: AudioContext, destination?: AudioNode) {
     super();
     this.ctx = ctx;
+    this.graph = getRoutingService();
     this.output = new GainNode(ctx, { gain: 1 });
-    this.output.connect(destination);
+    if (destination) this.output.connect(destination);
+    for (const bus of this.graph.buses) this.knownBusIds.add(bus.effectSlotId);
+    this.graph.addEventListener("buses-changed", this.onBusesChanged);
   }
+
+  /** The global effect-loop list — strips grow one SEND knob per entry. */
+  get sends(): SendBus[] {
+    return this.graph.buses;
+  }
+
+  // --- Global bus reconciliation (the RoutingService owns the list) ---
+
+  private onBusesChanged = () => {
+    const current = new Set(this.graph.buses.map((b) => b.effectSlotId));
+    for (const id of [...this.knownBusIds]) {
+      if (!current.has(id)) this.handleBusRemoved(id);
+    }
+    for (const bus of this.graph.buses) {
+      if (!this.knownBusIds.has(bus.effectSlotId)) this.handleBusAdded(bus);
+    }
+  };
 
   /** Mount guard: whether another device can still take a strip. */
   hasFreeChannel(): boolean {
@@ -228,7 +249,10 @@ export class MixerCore extends EventTarget {
     for (const insert of channel.nodes.inserts) insert.disconnect();
     channel.nodes.gain.disconnect();
     channel.nodes.pan.disconnect();
-    for (const send of channel.nodes.sends.values()) send.disconnect();
+    for (const [busId, send] of channel.nodes.sends) {
+      send.disconnect();
+      this.graph.dropSendTap(slotId, busId);
+    }
     channel.nodes.sends.clear();
     channel.nodes.analyser.disconnect();
 
@@ -266,32 +290,23 @@ export class MixerCore extends EventTarget {
     this.sources.delete(slotId);
   }
 
-  // --- Effect loops (send buses) ---
+  // --- Effect loops (global send buses — the RoutingService owns them) ---
 
-  /** Open an effect loop: a bus summing every strip's send into the effect. */
-  addSendBus(effectSlotId: string, label: string, effectInput: AudioNode, accent?: string): SendBus {
-    const existing = this.sendsById.get(effectSlotId);
-    if (existing) return existing;
-    const bus: SendBus = {
-      effectSlotId,
-      label,
-      accent,
-      input: new GainNode(this.ctx, { gain: 1 }),
-    };
-    bus.input.connect(effectInput);
-    this.sends.push(bus);
-    this.sendsById.set(effectSlotId, bus);
-    // The effect's own channel predates its bus (routeSlot orders channel →
-    // routing → bus): it mounted as a plain channel and may hold eager taps
-    // from restored levels. It is a RETURN now — re-validate each tap under
-    // the DAG rule, dropping refused edges and zeroing their stale levels.
-    const own = this.byId.get(effectSlotId);
+  /** A bus opened: grow this core's taps. The effect's own channel — if it
+   * lives here — predates its bus (routeSlot orders channel → routing →
+   * bus): it mounted as a plain channel and may hold eager taps from
+   * restored levels. It is a RETURN now — re-validate each tap under the
+   * DAG rule, dropping refused edges and zeroing their stale levels. */
+  private handleBusAdded(bus: SendBus): void {
+    this.knownBusIds.add(bus.effectSlotId);
+    const own = this.byId.get(bus.effectSlotId);
     if (own) {
       for (const [busId, tap] of [...own.nodes.sends]) {
         const level = own.strip.sends[busId] ?? 0;
-        if (level > 0 && !this.reaches(busId, effectSlotId)) continue;
+        if (level > 0 && this.graph.canRoute(bus.effectSlotId, busId)) continue;
         tap.disconnect();
         own.nodes.sends.delete(busId);
+        this.graph.dropSendTap(own.slotId, busId);
         own.strip.sends[busId] = 0;
       }
     }
@@ -302,24 +317,21 @@ export class MixerCore extends EventTarget {
     // Every strip grew a SEND address — refresh the directory entries.
     for (const channel of this.channels) this.registerStrip(channel);
     this.dispatchEvent(new Event("channels-changed"));
-    return bus;
   }
 
-  /** Close an effect loop (the effect is unmounting): unplug every tap. */
-  removeSendBus(effectSlotId: string): void {
-    const bus = this.sendsById.get(effectSlotId);
-    if (!bus) return;
+  /** A bus closed (the effect is unmounting): unplug this core's taps.
+   * Runs during the RoutingService's synchronous dispatch, BEFORE the bus
+   * input itself is disconnected. */
+  private handleBusRemoved(effectSlotId: string): void {
+    this.knownBusIds.delete(effectSlotId);
     for (const channel of this.channels) {
       const send = channel.nodes.sends.get(effectSlotId);
       if (send) {
         send.disconnect();
         channel.nodes.sends.delete(effectSlotId);
+        this.graph.dropSendTap(channel.slotId, effectSlotId);
       }
     }
-    bus.input.disconnect();
-    const index = this.sends.indexOf(bus);
-    if (index >= 0) this.sends.splice(index, 1);
-    this.sendsById.delete(effectSlotId);
     // Its channel (if it outlives the bus) is a plain strip again — plain
     // strips take the normal solo gate.
     this.applyAllChannelGains();
@@ -328,50 +340,22 @@ export class MixerCore extends EventTarget {
     this.dispatchEvent(new Event("channels-changed"));
   }
 
-  hasSendBus(effectSlotId: string): boolean {
-    return this.sendsById.has(effectSlotId);
-  }
-
   /**
-   * Whether this strip may open a send into the given loop. Plain channels
-   * always may (nothing feeds them from effects, so no cycle is possible);
-   * a return may iff the effect→effect edge keeps the send graph acyclic.
-   * The board ghosts the knob when this says no.
+   * Whether this strip may open a send into the given loop. Source strips
+   * (instruments, inputs) always may — nothing can feed them, so no cycle
+   * is possible; a cycle-capable owner (a return, a mixer) may iff the edge
+   * keeps the unified graph acyclic. The board ghosts the knob when this
+   * says no.
    */
   canSend(channelSlotId: string, effectSlotId: string): boolean {
     if (channelSlotId === effectSlotId) return false;
     if (!this.byId.has(channelSlotId)) return false; // MASTER/CLICK/unknown
-    if (!this.sendsById.has(effectSlotId)) return false; // no such loop
-    if (!this.sendsById.has(channelSlotId)) return true; // plain channel
+    if (!this.graph.hasBus(effectSlotId)) return false; // no such loop
     const channel = this.byId.get(channelSlotId)!;
     if (channel.nodes.sends.has(effectSlotId)) return true; // edge already open
-    return !this.reaches(effectSlotId, channelSlotId);
-  }
-
-  /**
-   * DFS over the effect→effect edges (a return's live taps ARE the edges —
-   * node existence is the single source of truth): does `from`'s signal
-   * reach `target`'s bus? Used to refuse any edge that would close a loop:
-   * even a zero-gain tap is a real audio cycle (the forward paths hold
-   * DelayNodes, so Web Audio would run it) — the ×10^8 runaway of item 5,
-   * now guarded per edge instead of per strip.
-   */
-  private reaches(from: string, target: string): boolean {
-    if (from === target) return true;
-    const stack = [from];
-    const seen = new Set<string>();
-    while (stack.length) {
-      const id = stack.pop()!;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const channel = this.byId.get(id);
-      if (!channel) continue;
-      for (const busId of channel.nodes.sends.keys()) {
-        if (busId === target) return true;
-        if (this.sendsById.has(busId)) stack.push(busId);
-      }
-    }
-    return false;
+    const owner = ownerOf(channelSlotId);
+    if (!this.graph.isCycleNode(owner)) return true; // source strip
+    return this.graph.canRoute(owner, effectSlotId);
   }
 
   setSend(channelSlotId: string, effectSlotId: string, value: number): void {
@@ -379,18 +363,19 @@ export class MixerCore extends EventTarget {
     if (!channel) return;
     const level = Math.max(0, Math.min(1, value));
     const existing = channel.nodes.sends.get(effectSlotId);
-    const isReturn = this.sendsById.has(channelSlotId);
+    const lazyOwner = this.graph.isCycleNode(ownerOf(channelSlotId));
 
     if (!existing) {
-      // No tap: a return edge being opened (plain channels keep eager taps
-      // while their bus lives). Build it only if the DAG stays acyclic.
-      const bus = this.sendsById.get(effectSlotId);
+      // No tap: a cycle-capable edge being opened (source strips keep eager
+      // taps while their bus lives). Build it only if the DAG stays acyclic.
+      const bus = this.graph.getBus(effectSlotId);
       if (!bus || level <= 0) return;
-      if (isReturn && !this.canSend(channelSlotId, effectSlotId)) return;
+      if (lazyOwner && !this.canSend(channelSlotId, effectSlotId)) return;
       const send = new GainNode(this.ctx, { gain: 0 });
       channel.nodes.pan.connect(send);
       send.connect(bus.input);
       channel.nodes.sends.set(effectSlotId, send);
+      this.graph.noteSendTap(channelSlotId, effectSlotId);
       channel.strip.sends[effectSlotId] = level;
       send.gain.setTargetAtTime(level, this.ctx.currentTime, RAMP_TC);
       this.dispatchEvent(new Event("send-edges-changed"));
@@ -399,15 +384,16 @@ export class MixerCore extends EventTarget {
 
     channel.strip.sends[effectSlotId] = level;
     existing.gain.setTargetAtTime(level, this.ctx.currentTime, RAMP_TC);
-    if (isReturn && level <= 0) {
-      // Zeroing a return's send frees the edge: ramp out, then drop the tap
-      // (node existence = edge), so the reverse direction is legal again.
+    if (lazyOwner && level <= 0) {
+      // Zeroing a cycle-capable send frees the edge: ramp out, then drop the
+      // tap (node existence = edge), so the reverse direction is legal again.
       setTimeout(() => {
         if ((channel.strip.sends[effectSlotId] ?? 0) > 0) return; // reopened
         const tap = channel.nodes.sends.get(effectSlotId);
         if (!tap) return;
         tap.disconnect();
         channel.nodes.sends.delete(effectSlotId);
+        this.graph.dropSendTap(channelSlotId, effectSlotId);
         this.dispatchEvent(new Event("send-edges-changed"));
       }, REMOVE_RAMP_MS);
     }
@@ -415,22 +401,24 @@ export class MixerCore extends EventTarget {
 
   /** Drop send entries whose effect loop is gone — called at save time. */
   pruneSends(sends: Record<string, number>): Record<string, number> {
-    return Object.fromEntries(Object.entries(sends).filter(([id]) => this.sendsById.has(id)));
+    return Object.fromEntries(Object.entries(sends).filter(([id]) => this.graph.hasBus(id)));
   }
 
   private createChannelSend(channel: MixerChannel, bus: SendBus): void {
-    // Feedback guard, cycle-aware (item 8): a send tap on a RETURN strip
-    // exists ⇔ that effect→effect edge is in the DAG. Self-sends stay
-    // forbidden; plain channels keep eager taps (they can never cycle).
-    // A return's tap is built lazily — here only when a persisted level
-    // says so AND the edge keeps the graph acyclic; a refused edge zeroes
-    // the stale level so a saved session can't smuggle a cycle back in.
-    // Mount order makes the winner deterministic.
+    // Feedback guard, cycle-aware (item 8, unified in item 29): a send tap
+    // on a cycle-capable strip (a return, a mixer) exists ⇔ that edge is in
+    // the DAG. Self-sends stay forbidden; source strips keep eager taps
+    // (they can never cycle). A cycle-capable tap is built lazily — here
+    // only when a persisted level says so AND the edge keeps the graph
+    // acyclic; a refused edge zeroes the stale level so a saved session
+    // can't smuggle a cycle back in. Mount order makes the winner
+    // deterministic.
     if (channel.slotId === bus.effectSlotId) return;
     if (channel.nodes.sends.has(bus.effectSlotId)) return;
     const level = channel.strip.sends[bus.effectSlotId] ?? 0;
-    if (this.sendsById.has(channel.slotId)) {
-      if (level <= 0 || this.reaches(bus.effectSlotId, channel.slotId)) {
+    const owner = ownerOf(channel.slotId);
+    if (this.graph.isCycleNode(owner)) {
+      if (level <= 0 || !this.graph.canRoute(owner, bus.effectSlotId)) {
         channel.strip.sends[bus.effectSlotId] = 0;
         return;
       }
@@ -440,6 +428,7 @@ export class MixerCore extends EventTarget {
     channel.nodes.pan.connect(send);
     send.connect(bus.input);
     channel.nodes.sends.set(bus.effectSlotId, send);
+    this.graph.noteSendTap(channel.slotId, bus.effectSlotId);
   }
 
   setGain(slotId: string, value: number): void {
@@ -520,7 +509,7 @@ export class MixerCore extends EventTarget {
     let effectiveGain = s.gain;
     if (s.mute) {
       effectiveGain = 0;
-    } else if (this.soloActive && !s.solo && !this.sendsById.has(channel.slotId)) {
+    } else if (this.soloActive && !s.solo && !this.graph.hasBus(channel.slotId)) {
       // Solo-safe returns (item 7's open flag): soloing a synth must keep
       // its effect tails audible, so returns are exempt from the solo gate.
       // Mute stays explicit — muting a return silences it as ever, and
@@ -534,18 +523,22 @@ export class MixerCore extends EventTarget {
   }
 
   dispose(): void {
+    this.graph.removeEventListener("buses-changed", this.onBusesChanged);
     for (const channel of this.channels) this.unregisterStrip(channel.slotId);
     for (const channel of this.channels) {
+      captureBus.unpublish(`chan:${channel.slotId}`, channel.nodes.pan);
       channel.nodes.input.disconnect();
       for (const insert of channel.nodes.inserts) insert.disconnect();
       channel.nodes.gain.disconnect();
       channel.nodes.pan.disconnect();
-      for (const send of channel.nodes.sends.values()) send.disconnect();
+      for (const [busId, send] of channel.nodes.sends) {
+        send.disconnect();
+        this.graph.dropSendTap(channel.slotId, busId);
+      }
       channel.nodes.analyser.disconnect();
     }
-    for (const bus of this.sends) bus.input.disconnect();
-    this.sends.length = 0;
-    this.sendsById.clear();
+    // The buses are global — they outlive this core (their owner effects'
+    // unmounts close them); only this core's taps and channels go.
     this.channels.length = 0;
     this.byId.clear();
     this.sources.clear();
