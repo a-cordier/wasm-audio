@@ -137,14 +137,26 @@ strip nameplate locates its device — scroll + pulse via the slot's
 board focus first); first launch on a short window (<720px) starts the
 board folded. Sequencers never take a
 mixer channel: their metronomes sum into the shared CLICK bus
-(`routeToClick`). **The rack is rows of devices**: drag a device by its
-name label to arrange (drop markers preview; the end drop zone makes a new
-row; empty rows prune). Default is ONE flowing row that wraps — wide
-viewports fill edge to edge until the user makes deliberate rows. Prepared
-"+" slots pad the last line to the screen's capacity (ResizeObserver-fed):
-drag a device from the menu onto one to mount it there (menu entries are
-drag sources; click still mounts); eject stays on the slot header. Slot
-width lives in `--rack-slot-width` — never hardcode it. Dock/rail states persist in the session's `ui` field; row indices
+(`routeToClick`). **The rack is ONE packed DESK of mixed-size gear**: the user's order is
+law and the packer is gravity — a skyline packer walks devices in order
+and rests each at the lowest spot that fits (ties go left), so short and
+narrow devices tuck in beside tall ones instead of leaving dead air;
+mount, eject, fold and density changes re-settle the desk (transform
+transitions; a ResizeObserver on the row and every child re-packs).
+Compact devices declare `naturalWidth: true` on their REGISTRATION
+descriptor (the one source of truth — controller descriptor copies don't
+carry it) and shrink to their content like a pedal next to a synth;
+everything else keeps the shared `--rack-slot-width` footprint. Stored
+row indices still persist per slot, but every session and preset
+flattens row-major into the single desk on restore (legacy multi-row
+data keeps loading; grouping survives as ordering). Drag a device by its
+name label to arrange (the drop marker is a shelf line in the nearest
+gap, placed by the packed geometry). The desk packs exactly ONE prepared
+"+" bay last, which lands where the next mounted device would (drop a
+device from the menu onto it, or click to pop the picker); eject stays
+on the slot header. Slot
+width lives in `--rack-slot-width` — never hardcode it; `naturalWidth`
+devices opt out to fit-content. Dock/rail states persist in the session's `ui` field; row indices
 persist per slot entry.
 
 **The shell owns the rack**: daw-element mounts/unmounts devices at runtime

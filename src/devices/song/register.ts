@@ -14,6 +14,7 @@ pluginRegistry.register({
     kind: "module",
     accent: "var(--song-accent)",
     type: "control",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new SongController(audioContext),
   elementTag: "song-element",

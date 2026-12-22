@@ -32,6 +32,10 @@ export interface PluginDescriptor {
    * "module" automation sources) — it takes no MIDI channels and is never
    * a sequencer's default target. */
   readonly type: "instrument" | "midi-source" | "control";
+  /** Desk sizing: true lets the slot shrink to the device's natural
+   * content width (a compact pedal next to a full-width synth); absent,
+   * the slot keeps the shared --rack-slot-width footprint. */
+  readonly naturalWidth?: boolean;
 }
 
 export interface Plugin {

@@ -14,6 +14,7 @@ pluginRegistry.register({
     kind: "effect",
     accent: "var(--tape-accent)",
     type: "instrument",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new TapeController(audioContext),
   elementTag: "tape-element",

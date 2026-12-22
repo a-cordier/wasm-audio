@@ -11,6 +11,7 @@ pluginRegistry.register({
     kind: "effect",
     accent: "var(--drive-accent)",
     type: "instrument",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new DriveController(audioContext),
   elementTag: "drive-element",

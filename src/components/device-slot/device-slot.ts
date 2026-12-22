@@ -154,6 +154,23 @@ export class DeviceSlot extends LitElement {
     if (changed.has("midi")) {
       this.syncDeviceList();
     }
+    if (this.config?.mode === "leaf") {
+      // naturalWidth devices shrink the whole slot to their content —
+      // the desk packs mixed sizes, so a pedal stops paying synth rent.
+      this.style.width = this.isNaturalWidth() ? "fit-content" : "";
+    }
+    if (this.config?.mode === "branch" && !this.hasAttribute("root")) {
+      const branch = this.shadowRoot?.querySelector(".branch.row");
+      if (branch) {
+        this.resizeObserver.disconnect();
+        this.resizeObserver.observe(this);
+        for (const el of branch.querySelectorAll(":scope > device-slot, :scope > .prepared-slot")) {
+          this.resizeObserver.observe(el);
+        }
+      }
+      // Synchronous pack after render keeps the first paint settled.
+      this.packRow();
+    }
   }
 
   disconnectedCallback() {
@@ -491,18 +508,14 @@ export class DeviceSlot extends LitElement {
         <div class="branch">
           ${repeat(children, (c) => c.id, (c, i) => this.renderChildSlot(c, i === children.length - 1))}
           ${children.length === 0 ? this.renderPreparedSlot(0) : nothing}
-          <div
-            class=${classMap({ "new-row-zone": true, over: this.newRowOver })}
-            @dragover=${this.onNewRowDragOver}
-            @dragleave=${() => { this.newRowOver = false; }}
-            @drop=${this.onNewRowDrop}
-          >drop a device here for a new row</div>
           ${this.renderDevicePicker()}
         </div>
       `;
     }
-    // A row: devices side by side; a dragged slot previews its insertion
-    // point with a marker.
+    // A row is a DESK: devices keep the user's order, the packer does the
+    // gravity — each lands in the shortest column, so short devices stack
+    // beside tall ones instead of leaving dead air. A dragged slot previews
+    // its insertion gap with a marker the packer's geometry places.
     return html`
       <div
         class="branch row"
@@ -510,12 +523,10 @@ export class DeviceSlot extends LitElement {
         @dragleave=${this.onRowDragLeave}
         @drop=${this.onRowDrop}
       >
-        ${repeat(children, (c) => c.id, (c, i) => html`${
-          this.dropIndex === i ? html`<div class="drop-marker"></div>` : nothing
-        }${this.renderChildSlot(c)}`)}
-        ${this.dropIndex === children.length ? html`<div class="drop-marker"></div>` : nothing}
-        ${this.showAddTile
-          ? Array.from({ length: this.preparedSlotCount(children.length) }, (_, i) => this.renderPreparedSlot(i))
+        ${repeat(children, (c) => c.id, (c) => this.renderChildSlot(c))}
+        ${this.showAddTile ? this.renderPreparedSlot(0) : nothing}
+        ${this.dropIndex !== -1 && this.markerStyle
+          ? html`<div class="drop-marker" style=${this.markerStyle}></div>`
           : nothing}
         ${this.renderDevicePicker()}
       </div>
@@ -572,13 +583,101 @@ export class DeviceSlot extends LitElement {
     `;
   }
 
-  /** How many prepared slots complete the current line, from the measured
-   * row width (ResizeObserver-fed). A full line gets one on the next. */
-  private preparedSlotCount(deviceCount: number): number {
-    const slotW = this.measuredSlotWidth || 698;
-    const perLine = Math.max(1, Math.floor((this.measuredRowWidth + 24) / (slotW + 24)));
-    const occupied = deviceCount % perLine;
-    return occupied === 0 ? 1 : perLine - occupied;
+  // --- The packer: per-row masonry, order-preserving ------------------------
+
+  /** Gap between packed slots — matches the root column's 24px rhythm. */
+  private static readonly PACK_GAP = 24;
+
+  private packLayout: {
+    items: { el: HTMLElement; idx: number; x: number; y: number; w: number; h: number }[];
+    gap: number;
+  } | null = null;
+
+  private packedOnce = false;
+  private packRaf = 0;
+
+  private schedulePack = () => {
+    if (this.packRaf) return;
+    this.packRaf = requestAnimationFrame(() => {
+      this.packRaf = 0;
+      this.packRow();
+    });
+  };
+
+  /** Lay the row out like a desk of mixed-size gear: walk children in the
+   * user's order and drop each at the lowest spot the skyline offers
+   * (ties go left) — a compact pedal tucks in beside a full-width synth.
+   * Pure presentation — the stored order never changes here. The prepared
+   * "+" bay packs last, so it sits exactly where the next mount lands. */
+  private packRow() {
+    const branch = this.shadowRoot?.querySelector(".branch.row") as HTMLElement | null;
+    if (!branch) return;
+    const items = [...branch.querySelectorAll(":scope > device-slot, :scope > .prepared-slot")] as HTMLElement[];
+    if (items.length === 0) {
+      branch.style.height = "";
+      this.packLayout = null;
+      return;
+    }
+    const firstPack = !this.packedOnce;
+    if (firstPack) branch.classList.add("no-anim");
+    const gap = DeviceSlot.PACK_GAP;
+    const rowW = branch.clientWidth;
+    // The skyline: x-sorted segments of (start, height). Placing an item
+    // rests it on the highest segment it spans, then flattens its span.
+    let skyline: { x: number; y: number }[] = [{ x: 0, y: 0 }];
+    const segEnd = (i: number) => (i + 1 < skyline.length ? skyline[i + 1].x : Infinity);
+    const layout: NonNullable<typeof this.packLayout>["items"] = [];
+    items.forEach((el, idx) => {
+      const w = Math.min(el.offsetWidth || 1, rowW);
+      const h = el.offsetHeight;
+      let best = { x: 0, y: Infinity };
+      for (let i = 0; i < skyline.length; i++) {
+        const x = skyline[i].x;
+        if (x + w > rowW + 1) break;
+        let y = 0;
+        for (let k = i; k < skyline.length && skyline[k].x < x + w; k++) y = Math.max(y, skyline[k].y);
+        if (y < best.y - 0.5) best = { x, y };
+      }
+      if (best.y === Infinity) best = { x: 0, y: Math.max(...skyline.map((s) => s.y)) };
+      el.style.transform = `translate(${best.x}px, ${best.y}px)`;
+      layout.push({ el, idx, x: best.x, y: best.y, w, h });
+      // Flatten the span [x, x+w+gap) to the new height: keep segments
+      // fully outside, keep a straddler's left remainder, re-open the old
+      // height where the span ends.
+      const top = best.y + h + gap;
+      const right = Math.min(best.x + w + gap, rowW);
+      let hAtRight = 0;
+      for (const seg of skyline) {
+        if (seg.x < right) hAtRight = seg.y;
+        else break;
+      }
+      const after: { x: number; y: number }[] = [];
+      for (let i = 0; i < skyline.length; i++) {
+        if (segEnd(i) <= best.x || skyline[i].x >= right) after.push(skyline[i]);
+        else if (skyline[i].x < best.x) after.push(skyline[i]);
+      }
+      after.push({ x: best.x, y: top });
+      if (right < rowW && !after.some((seg) => seg.x === right)) after.push({ x: right, y: hAtRight });
+      skyline = after
+        .sort((a, b) => a.x - b.x)
+        .filter((seg, i, arr) => i === 0 || seg.y !== arr[i - 1].y);
+    });
+    const usedW = Math.max(...layout.map((it) => it.x + it.w));
+    const usedH = Math.max(...layout.map((it) => it.y + it.h));
+    // Center the desk as a block; items keep their relative pack.
+    const offsetX = Math.max(0, (rowW - usedW) / 2);
+    if (offsetX > 0.5) {
+      for (const it of layout) {
+        it.x += offsetX;
+        it.el.style.transform = `translate(${it.x}px, ${it.y}px)`;
+      }
+    }
+    branch.style.height = `${Math.max(0, usedH)}px`;
+    this.packLayout = { items: layout, gap };
+    if (firstPack) {
+      this.packedOnce = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => branch.classList.remove("no-anim")));
+    }
   }
 
   private static isPluginDrag(e: DragEvent): boolean {
@@ -636,26 +735,17 @@ export class DeviceSlot extends LitElement {
   @state()
   private plugOverIndex = -1;
 
-  @state()
-  private measuredRowWidth = 0;
-
-  private measuredSlotWidth = 0;
-
-  // Line capacity follows the element's real width (window resizes, rail
-  // fold/unfold, dock changes) — cheap to observe on every slot host.
-  private resizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      this.measuredRowWidth = entry.contentRect.width;
-    }
-    const child = this.shadowRoot?.querySelector(".branch.row > device-slot") as HTMLElement | null;
-    if (child) this.measuredSlotWidth = child.offsetWidth;
-  });
+  // Any size change re-packs the desk: the row's own width (window, rail,
+  // dock, density) and every child's height (fold/unfold, device growth).
+  // Leaf slots share the observer harmlessly — packRow() no-ops without a
+  // row branch.
+  private resizeObserver = new ResizeObserver(() => this.schedulePack());
 
   @state()
   private dropIndex = -1;
 
   @state()
-  private newRowOver = false;
+  private markerStyle: string | null = null;
 
   @state()
   private dragging = false;
@@ -679,19 +769,35 @@ export class DeviceSlot extends LitElement {
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     const branch = this.shadowRoot?.querySelector(".branch.row");
-    if (!branch) return;
-    // Insertion index in reading order — rows wrap on narrow viewports, so
-    // compare lines (y) before positions within a line (x).
-    const slots = [...branch.querySelectorAll(":scope > device-slot")];
-    let index = slots.length;
-    for (let i = 0; i < slots.length; i++) {
-      const r = slots[i].getBoundingClientRect();
-      if (e.clientY < r.top || (e.clientY < r.bottom && e.clientX < r.left + r.width / 2)) {
-        index = i;
-        break;
+    const lay = this.packLayout;
+    if (!branch || !lay) return;
+    // Map the pointer to the nearest device on the desk; drop before it
+    // when the pointer sits in its upper half, after it otherwise. The
+    // index is an ORDER index (the slot-move contract); the marker is a
+    // shelf line in that gap, as wide as the target device.
+    const r = branch.getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const py = e.clientY - r.top;
+    const { gap } = lay;
+    const devices = lay.items.filter((it) => it.el.tagName === "DEVICE-SLOT");
+    if (devices.length === 0) return;
+    let nearest = devices[0];
+    let bestD = Infinity;
+    for (const it of devices) {
+      const dx = Math.max(it.x - px, 0, px - (it.x + it.w));
+      const dy = Math.max(it.y - py, 0, py - (it.y + it.h));
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        nearest = it;
       }
     }
+    const before = py < nearest.y + nearest.h / 2;
+    const index = before ? nearest.idx : nearest.idx + 1;
+    const my = before ? Math.max(0, nearest.y - gap / 2 - 2) : nearest.y + nearest.h + gap / 2 - 2;
+    const style = `transform: translate(${nearest.x}px, ${my}px); width: ${nearest.w}px;`;
     if (index !== this.dropIndex) this.dropIndex = index;
+    if (style !== this.markerStyle) this.markerStyle = style;
   };
 
   private onRowDragLeave = (e: DragEvent) => {
@@ -702,6 +808,7 @@ export class DeviceSlot extends LitElement {
     const r = branch.getBoundingClientRect();
     if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) return;
     this.dropIndex = -1;
+    this.markerStyle = null;
   };
 
   private onRowDrop = (e: DragEvent) => {
@@ -710,6 +817,7 @@ export class DeviceSlot extends LitElement {
     const slotId = e.dataTransfer?.getData("text/x-slot-id");
     const index = this.dropIndex === -1 ? (this.config.children?.length ?? 0) : this.dropIndex;
     this.dropIndex = -1;
+    this.markerStyle = null;
     if (!slotId) return;
     this.dispatchEvent(new CustomEvent("slot-move", {
       detail: { slotId, targetRowId: this.config.id, index },
@@ -718,31 +826,18 @@ export class DeviceSlot extends LitElement {
     }));
   };
 
-  private onNewRowDragOver = (e: DragEvent) => {
-    if (!DeviceSlot.isSlotDrag(e)) return;
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    this.newRowOver = true;
-  };
-
-  private onNewRowDrop = (e: DragEvent) => {
-    if (!DeviceSlot.isSlotDrag(e)) return;
-    e.preventDefault();
-    this.newRowOver = false;
-    const slotId = e.dataTransfer?.getData("text/x-slot-id");
-    if (!slotId) return;
-    this.dispatchEvent(new CustomEvent("slot-move", {
-      detail: { slotId, targetRowId: null, index: -1 },
-      bubbles: true,
-      composed: true,
-    }));
-  };
+  /** Desk sizing comes from the REGISTRATION descriptor (controllers
+   * carry their own descriptor copies, which don't know about it). */
+  private isNaturalWidth(): boolean {
+    const id = this.plugin?.descriptor.id;
+    return id ? pluginRegistry.get(id)?.descriptor.naturalWidth === true : false;
+  }
 
   private renderLeaf() {
     if (!this.plugin) return nothing;
 
     return html`
-      <div class=${classMap({ leaf: true, dragging: this.dragging, locating: this.locating })}>
+      <div class=${classMap({ leaf: true, natural: this.isNaturalWidth(), dragging: this.dragging, locating: this.locating })}>
         <div class=${classMap({ "slot-header": true, folded: this.collapsed })}>
           <button
             class="fold-btn"
@@ -1007,13 +1102,12 @@ export class DeviceSlot extends LitElement {
       align-items: center;
     }
 
-    /* A non-root branch is a ROW — the arrangement unit: devices sit side
-     * by side (wrapping on narrow viewports); the root stacks rows. */
+    /* A non-root branch is a ROW — the DESK: the packer lays children out
+     * absolutely (masonry in the user's order), so the container is just a
+     * positioned canvas whose height the packer sets. */
     :host(:not([root])) .branch {
-      flex-direction: row;
-      flex-wrap: wrap;
-      justify-content: center;
-      align-items: flex-start;
+      display: block;
+      position: relative;
     }
 
     /* Slots are FIXED-width — never let a narrow viewport compress one
@@ -1024,12 +1118,32 @@ export class DeviceSlot extends LitElement {
       flex: none;
     }
 
+    /* Packed children slide to their place when the desk re-settles
+     * (mount, eject, fold); the first layout pass runs without animation
+     * so nothing flies in from the origin. */
+    .branch.row > device-slot,
+    .branch.row > .prepared-slot {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transition: transform 0.25s ease;
+    }
+
+    .branch.row.no-anim > device-slot,
+    .branch.row.no-anim > .prepared-slot {
+      transition: none;
+    }
+
+    /* The insertion marker is a shelf line in the target gap, placed by
+     * the same geometry the packer computed. */
     .drop-marker {
-      width: 4px;
-      min-height: 48px;
-      align-self: stretch;
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 4px;
       border-radius: 2px;
       background: var(--lcd-led-on-color);
+      pointer-events: none;
     }
 
     .leaf.dragging {
@@ -1068,34 +1182,16 @@ export class DeviceSlot extends LitElement {
       color: var(--lcd-led-on-color);
     }
 
-    .new-row-zone {
-      width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
-      height: 32px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px dashed var(--browser-rail-border);
-      border-radius: 0.5rem;
-      font-size: 0.6em;
-      text-transform: uppercase;
-      letter-spacing: 0.15em;
-      color: var(--browser-kind-color);
-      opacity: 0.35;
-      transition: opacity 0.15s, border-color 0.15s;
-    }
-
-    .new-row-zone.over,
-    .new-row-zone:hover {
-      opacity: 0.9;
-      border-color: var(--lcd-led-on-color);
-    }
-
     .leaf {
       display: flex;
       flex-direction: column;
       width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
       margin: 0 auto;
       border-radius: 0.5rem;
+    }
+
+    .leaf.natural {
+      width: fit-content;
     }
 
     .leaf.locating {

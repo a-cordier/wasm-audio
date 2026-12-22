@@ -740,7 +740,9 @@ export class Daw extends LitElement {
       this.slotTree = createBranchSlot("root", "DAW", []);
       return;
     }
-    // Rebuild the row structure: entries carry their row index.
+    // ONE desk: stored row indices (and legacy multi-row sessions and
+    // presets) flatten into a single packed row, ordered row-major, so
+    // old data keeps loading and grouping survives as ordering.
     const rowBuckets = new Map<number, SlotConfig[]>();
     for (const entry of session.slots) {
       const slot = slots.find((s) => s.id === entry.id);
@@ -749,10 +751,10 @@ export class Daw extends LitElement {
       if (bucket) bucket.push(slot);
       else rowBuckets.set(entry.row, [slot]);
     }
-    const rows = [...rowBuckets.entries()]
+    const ordered = [...rowBuckets.entries()]
       .sort((a, b) => a[0] - b[0])
-      .map(([, leaves]) => this.newRow(leaves));
-    this.slotTree = createBranchSlot("root", "DAW", rows);
+      .flatMap(([, leaves]) => leaves);
+    this.slotTree = createBranchSlot("root", "DAW", ordered.length > 0 ? [this.newRow(ordered)] : []);
 
     for (const entry of session.slots) {
       const slot = slots.find((s) => s.id === entry.id);

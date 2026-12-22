@@ -13,6 +13,7 @@ pluginRegistry.register({
     kind: "module",
     accent: "var(--automation-accent)",
     type: "control",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new AutomationController(audioContext),
   elementTag: "automation-element",

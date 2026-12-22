@@ -12,6 +12,7 @@ pluginRegistry.register({
     kind: "effect",
     accent: "var(--echo-accent)",
     type: "instrument",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new EchoController(audioContext),
   elementTag: "echo-element",

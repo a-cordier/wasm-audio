@@ -25,6 +25,7 @@ pluginRegistry.register({
     kind: "effect",
     accent: "var(--stutter-accent)",
     type: "instrument",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new StutterController(audioContext),
   elementTag: "stutter-element",

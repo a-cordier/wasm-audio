@@ -14,6 +14,7 @@ pluginRegistry.register({
     kind: "effect",
     accent: "var(--verb-accent)",
     type: "instrument",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new VerbController(audioContext),
   elementTag: "verb-element",

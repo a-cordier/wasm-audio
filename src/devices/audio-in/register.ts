@@ -12,6 +12,7 @@ pluginRegistry.register({
     kind: "input",
     accent: "var(--audio-in-accent)",
     type: "instrument",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new AudioInController(audioContext),
   elementTag: "audio-in-element",

@@ -185,12 +185,33 @@ bar share the line; narrower windows wrap the menu to a second line at
 **61px**. Wrap mechanics untouched; zero LCD clipping measured either
 way.
 
-### U4. [ ] Rack density
+### U4. [~] Rack density — the desk (awaiting the eye)
 The slot costs too much chrome for what it frames: header band, outline
 font title, inner padding, panel margins. Shrink the frame, not the
 controls. Revisit `--rack-slot-width` (can it breathe with the viewport?),
 and give an emptier rack a reason to look intentional (the prepared "+"
 slots read as holes today).
+
+**As built (second pass — the owner's brief: "width AND height should
+not have to be fixed, just like devices from different manufacturers on
+my desk"):** the rack is ONE desk. Rows flattened (sessions and presets
+restore row-major into a single packed row — COLD FRONT's three shelves
+and their seams are gone; the new-row drop zone retired with them).
+Children keep the user's ORDER and a skyline packer does gravity: each
+device rests at the lowest spot that fits, ties to the left, so mixed
+sizes interlock — tape, echo and verb sit in a line beside a synth at
+their own widths. Compact devices (tape, echo, drive, chorus, verb,
+stutter, motion, song, audio-in) declare `naturalWidth: true` on their
+registration descriptor and shrink to fit-content (tape 428px, echo
+402px vs the 698px slot); synths, sequencers and drumlin keep the full
+footprint. Mount/eject/fold/density re-settle the desk (transform 0.25s,
+first paint un-animated, one ResizeObserver per row + children, rAF
+batched). Drop marker = a shelf line at the nearest device's gap, as
+wide as that device; the prepared "+" bay packs last, exactly where the
+next mount lands. Verified dark+light at 1800px (no settled overlaps),
+density 100/90/80, eject/fold re-settle, marker geometry probed.
+Slot-frame slimming and the `--rack-slot-width` value itself stay open
+for the next U4 pass.
 
 ### U5. [ ] Mixer board density
 Prepared strips stop costing width: twelve empty columns become one "+"

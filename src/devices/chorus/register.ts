@@ -11,6 +11,7 @@ pluginRegistry.register({
     kind: "effect",
     accent: "var(--chorus-accent)",
     type: "instrument",
+    naturalWidth: true,
   },
   controllerFactory: (audioContext: AudioContext) => new ChorusController(audioContext),
   elementTag: "chorus-element",
