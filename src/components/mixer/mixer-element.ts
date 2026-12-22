@@ -2,7 +2,7 @@ import { LitElement, html, css, nothing, PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
-import { MixerEngine, MASTER_ID, CLICK_ID, MAX_CHANNELS } from "../../mixer";
+import { MixerCore, OutputStage, MASTER_ID, CLICK_ID, MAX_CHANNELS } from "../../mixer";
 import "./channel-strip";
 import "../device-picker";
 import { DevicePicker, PickerAnchor } from "../device-picker";
@@ -10,7 +10,12 @@ import { DevicePicker, PickerAnchor } from "../device-picker";
 @customElement("mixer-element")
 export class MixerElement extends LitElement {
   @property({ attribute: false })
-  engine?: MixerEngine;
+  engine?: MixerCore;
+
+  /** The shell's permanent output stage — the MASTER/CLICK strips and the
+   * GR LED read it; channel strips live on the core. */
+  @property({ attribute: false })
+  output?: OutputStage;
 
   /** Dock fold state — owned by the shell (persisted with the session). */
   @property({ type: Boolean })
@@ -74,7 +79,7 @@ export class MixerElement extends LitElement {
   // but spends no frames on analysers.
   protected updated(changed: PropertyValues): void {
     if (changed.has("engine")) {
-      const previous = changed.get("engine") as MixerEngine | undefined;
+      const previous = changed.get("engine") as MixerCore | undefined;
       previous?.removeEventListener("channels-changed", this.onChannelsChanged);
       previous?.removeEventListener("send-edges-changed", this.onChannelsChanged);
       previous?.removeEventListener("strip-values-changed", this.onChannelsChanged);
@@ -154,7 +159,8 @@ export class MixerElement extends LitElement {
   private startMetering(): void {
     const update = () => {
       const engine = this.engine;
-      if (engine) {
+      const output = this.output;
+      if (engine && output) {
         // Every strip has a mounted device behind it, so read them all; when
         // no level moved, skip the state write so a silent mixer does not
         // re-render its strips every frame.
@@ -163,13 +169,13 @@ export class MixerElement extends LitElement {
           const [l, r] = engine.getMeterLevel(ch.slotId);
           next.set(ch.slotId, Math.max(l, r));
         }
-        const [ml, mr] = engine.getMasterMeterLevel();
+        const [ml, mr] = output.getMasterMeterLevel();
         next.set(MASTER_ID, Math.max(ml, mr));
-        const [cl, cr] = engine.getClickMeterLevel();
+        const [cl, cr] = output.getClickMeterLevel();
         next.set(CLICK_ID, Math.max(cl, cr));
         // The limiter's gain reduction (dB, negative) rides the same frame
         // loop — it drives the MASTER strip's GR LED.
-        next.set("gr", engine.getLimiterReduction());
+        next.set("gr", output.getLimiterReduction());
 
         let changed = next.size !== this.meterLevels.size;
         if (!changed) {
@@ -196,9 +202,9 @@ export class MixerElement extends LitElement {
   private onGainChange(e: CustomEvent) {
     const { id, value } = e.detail;
     if (id === MASTER_ID) {
-      this.engine?.setMasterGain(value);
+      this.output?.setMasterGain(value);
     } else if (id === CLICK_ID) {
-      this.engine?.setClickGain(value);
+      this.output?.setClickGain(value);
     } else {
       this.engine?.setGain(id, value);
     }
@@ -326,7 +332,8 @@ export class MixerElement extends LitElement {
 
   render() {
     const engine = this.engine;
-    if (!engine) return html``;
+    const output = this.output;
+    if (!engine || !output) return html``;
 
     const sized = this.bodyHeight !== null && !this.maximized;
     return html`
@@ -409,7 +416,7 @@ export class MixerElement extends LitElement {
               .sends=${this.stripSends(CLICK_ID, {})}
               .hideEq=${!this.showEq}
               .hideSends=${!this.showSends}
-              .gain=${engine.clickGain}
+              .gain=${output.clickGain}
               .pan=${0}
               .mute=${false}
               .solo=${false}
@@ -424,7 +431,7 @@ export class MixerElement extends LitElement {
               .hideEq=${!this.showEq}
               .hideSends=${!this.showSends}
               .gainReduction=${this.meterLevels.get("gr") ?? 0}
-              .gain=${engine.masterGain}
+              .gain=${output.masterGain}
               .pan=${0}
               .mute=${false}
               .solo=${false}

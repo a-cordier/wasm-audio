@@ -25,7 +25,6 @@ import { AccessState } from "../midi/device/manager";
 
 import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots } from "../core/slot";
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
-import { captureBus } from "../core/capture-bus";
 import type { Plugin, InstrumentPlugin } from "../core/types";
 import { isInstrumentPlugin, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isMidiSourcePlugin, isTransportChild } from "../core/types";
 import { RackSession, RackSlotEntry, loadRackSession, saveRackSession } from "../core/rack-storage";
@@ -52,7 +51,7 @@ import { getBindingManager } from "../control/binding-manager";
 import { getParamDirectory } from "../control/param-directory";
 import { MidiControlAdapter } from "../control/adapters/midi-adapter";
 
-import { MixerEngine, ChannelStripState, stripTargetId } from "../mixer";
+import { MixerCore, OutputStage, ChannelStripState, stripTargetId } from "../mixer";
 import { TransportController } from "../midi/transport/transport-controller";
 import { ClockFollower } from "../midi/transport/clock-follower";
 import { MidiOutSender, ClockOutSender } from "../midi/transport/midi-out";
@@ -151,7 +150,10 @@ export class Daw extends LitElement {
   private midi: Midi;
   private midiBus: MidiBus;
   private keyboard: KeyboardController;
-  private mixerEngine: MixerEngine;
+  /** The permanent output stage (master/limiter/blackout + CLICK) and the
+   * one — for now — channel fabric feeding it (item 29, stage 1). */
+  private outputStage: OutputStage;
+  private mixerCore: MixerCore;
   /** External MIDI clock in (item 26): follows one input's realtime lane. */
   private clockFollower = new ClockFollower(this.transport);
   /** MIDI out (item 27): per-slot routes to hardware + clock broadcast. */
@@ -371,18 +373,16 @@ export class Daw extends LitElement {
     this.keyboard = new KeyboardController();
     this.keyboard.connect(this.midiBus);
 
-    this.mixerEngine = new MixerEngine(this.audioContext);
-    // The master capture tap (RESAMPLE): post-limiter, pre-blackout — what
-    // you hear. App-lifetime; never unpublished.
-    captureBus.publish("master", "MASTER", this.mixerEngine.master.analyser);
+    this.outputStage = new OutputStage(this.audioContext);
+    this.mixerCore = new MixerCore(this.audioContext, this.outputStage.input);
 
     this.presets = loadPresets();
     const stored = loadRackSession();
     if (stored) {
       this.transport.setBpm(stored.transport?.bpm ?? 120);
       if (stored.mixer) {
-        this.mixerEngine.setMasterGain(stored.mixer.master);
-        this.mixerEngine.setClickGain(stored.mixer.click);
+        this.outputStage.setMasterGain(stored.mixer.master);
+        this.outputStage.setClickGain(stored.mixer.click);
       }
       this.mixerCollapsed = stored.ui?.mixerCollapsed === true;
       this.browserOpen = stored.ui?.browserOpen !== false;
@@ -815,13 +815,13 @@ export class Daw extends LitElement {
     // metronome click, which sums into the mixer's shared CLICK bus.
     if (plugin.descriptor.kind === "sequencer") {
       if (isAudioProducer(plugin)) {
-        this.mixerEngine.routeToClick(slot.id, plugin.getOutputNode());
+        this.outputStage.routeToClick(slot.id, plugin.getOutputNode());
       }
       return;
     }
     // Modules emit no audio at all — nothing to route, no strip to take.
     if (plugin.descriptor.kind === "module") return;
-    const channel = this.mixerEngine.addChannel(
+    const channel = this.mixerCore.addChannel(
       slot.id,
       slot.name,
       restoredStrip,
@@ -832,12 +832,12 @@ export class Daw extends LitElement {
       return;
     }
     if (isAudioProducer(plugin)) {
-      this.mixerEngine.setRouting(slot.id, plugin.getOutputNode());
+      this.mixerCore.setRouting(slot.id, plugin.getOutputNode());
     }
     // An effect opens its loop: a send bus feeding its input; its output
     // already returns on the channel routed above.
     if (isAudioEffect(plugin)) {
-      this.mixerEngine.addSendBus(slot.id, slot.name, plugin.getInputNode(), plugin.descriptor.accent);
+      this.mixerCore.addSendBus(slot.id, slot.name, plugin.getInputNode(), plugin.descriptor.accent);
     }
     // Separate outs: open a strip per routed voice and follow the device's
     // announcements from here on.
@@ -862,20 +862,20 @@ export class Daw extends LitElement {
     if (!plugin || !isAuxOutputProvider(plugin)) return;
     const desired = plugin.getAuxOutputs();
     const desiredKeys = new Set(desired.map((a) => `${slot.id}:${a.id}`));
-    for (const ch of [...this.mixerEngine.channels]) {
+    for (const ch of [...this.mixerCore.channels]) {
       if (ch.slotId.startsWith(`${slot.id}:`) && !desiredKeys.has(ch.slotId)) {
-        void this.mixerEngine.removeChannel(ch.slotId).then(() => this.mixerEngine.clearRouting(ch.slotId));
+        void this.mixerCore.removeChannel(ch.slotId).then(() => this.mixerCore.clearRouting(ch.slotId));
       }
     }
     for (const aux of desired) {
       const key = `${slot.id}:${aux.id}`;
-      if (this.mixerEngine.getChannel(key)) continue;
-      if (!this.mixerEngine.hasFreeChannel()) {
+      if (this.mixerCore.getChannel(key)) continue;
+      if (!this.mixerCore.hasFreeChannel()) {
         plugin.setAuxActive(aux.id, false);
         continue;
       }
-      this.mixerEngine.addChannel(key, aux.label, restoredAux?.[aux.id], plugin.descriptor.accent);
-      this.mixerEngine.setRouting(key, aux.node);
+      this.mixerCore.addChannel(key, aux.label, restoredAux?.[aux.id], plugin.descriptor.accent);
+      this.mixerCore.setRouting(key, aux.node);
     }
     this.scheduleSessionSave();
   }
@@ -930,7 +930,7 @@ export class Daw extends LitElement {
       return null;
     }
     const needsChannel = reg.descriptor.kind !== "sequencer" && reg.descriptor.kind !== "module";
-    if (needsChannel && !this.mixerEngine.hasFreeChannel()) {
+    if (needsChannel && !this.mixerCore.hasFreeChannel()) {
       console.warn("rack: all mixer channels are in use");
       return null;
     }
@@ -982,9 +982,10 @@ export class Daw extends LitElement {
     // An unmounting effect closes its loop first (sends stop feeding it),
     // then its strip ramps itself silent before the graph is torn down; the
     // CLICK-bus route (sequencers — they have no strip) unplugs alongside.
-    this.mixerEngine.removeSendBus(slotId);
-    await this.mixerEngine.removeChannel(slotId);
-    this.mixerEngine.clearRouting(slotId);
+    this.mixerCore.removeSendBus(slotId);
+    await this.mixerCore.removeChannel(slotId);
+    this.mixerCore.clearRouting(slotId);
+    this.outputStage.clearClickRouting(slotId);
 
     // Separate outs close with their device: every aux strip goes too.
     if (isAuxOutputProvider(plugin)) {
@@ -995,8 +996,8 @@ export class Daw extends LitElement {
       }
       for (const aux of plugin.getAuxOutputs()) {
         const key = `${slotId}:${aux.id}`;
-        await this.mixerEngine.removeChannel(key);
-        this.mixerEngine.clearRouting(key);
+        await this.mixerCore.removeChannel(key);
+        this.mixerCore.clearRouting(key);
       }
     }
 
@@ -1108,7 +1109,7 @@ export class Daw extends LitElement {
       slotCounter: this.slotCounter,
       slots,
       transport: { bpm: this.transport.bpm, clockOut: this.clockOutEnabled },
-      mixer: { master: this.mixerEngine.masterGain, click: this.mixerEngine.clickGain },
+      mixer: { master: this.outputStage.masterGain, click: this.outputStage.clickGain },
       // Always materialized (sanitize mirrors this) so the canonical dirty
       // check compares stably across old and new sessions.
       midi: {
@@ -1187,19 +1188,19 @@ export class Daw extends LitElement {
     this.switchingPreset = true;
     try {
       if (this.transport.isPlaying) this.transport.stop();
-      await this.mixerEngine.setBlackout(true);
+      await this.outputStage.setBlackout(true);
       await this.teardownRack();
 
       this.transport.setBpm(session.transport?.bpm ?? 120);
-      this.mixerEngine.setMasterGain(session.mixer?.master ?? 0.8);
-      this.mixerEngine.setClickGain(session.mixer?.click ?? 0.8);
+      this.outputStage.setMasterGain(session.mixer?.master ?? 0.8);
+      this.outputStage.setClickGain(session.mixer?.click ?? 0.8);
       await this.restoreSession(session, true);
       this.armFirstConsumer();
       this.currentPresetId = id;
       await this.renderSettled();
     } finally {
       this.switchingPreset = false;
-      void this.mixerEngine.setBlackout(false);
+      void this.outputStage.setBlackout(false);
     }
     this.presetBaseline = Daw.canonical(this.snapshot());
     this.saveSessionNow();
@@ -1344,10 +1345,10 @@ export class Daw extends LitElement {
   }
 
   private saveStrip(slotId: string) {
-    const channel = this.mixerEngine.getChannel(slotId);
+    const channel = this.mixerCore.getChannel(slotId);
     if (!channel) return undefined;
     // Send levels for ejected loops would otherwise pile up forever.
-    const strip = { ...channel.strip, sends: this.mixerEngine.pruneSends(channel.strip.sends) };
+    const strip = { ...channel.strip, sends: this.mixerCore.pruneSends(channel.strip.sends) };
     // Rest values, like device state above: a strip under automation reads
     // what it held before the module took it — a sweep never dirties a
     // preset and a save never bakes a mid-sweep value.
@@ -1495,7 +1496,8 @@ export class Daw extends LitElement {
             .bus=${this.midiBus}
             .midi=${this.midi}
             .audioContext=${this.audioContext}
-            .mixerEngine=${this.mixerEngine}
+            .mixerCore=${this.mixerCore}
+            .outputStage=${this.outputStage}
             .selectedSlotIds=${this.selectedSlotIds}
             .disabledOutputs=${this.disabledOutputs}
             @slot-selected=${this.onSlotSelected}
@@ -1507,7 +1509,8 @@ export class Daw extends LitElement {
         </div>
       </div>
       <mixer-element
-        .engine=${this.mixerEngine}
+        .engine=${this.mixerCore}
+        .output=${this.outputStage}
         .collapsed=${this.mixerCollapsed}
         .showEq=${this.mixerShowEq}
         .showSends=${this.mixerShowSends}

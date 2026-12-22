@@ -13,15 +13,9 @@ import { MAX_FADER_GAIN } from "./fader-law";
 import { captureBus } from "../core/capture-bus";
 import { getParamDirectory } from "../control/param-directory";
 import { StripAutomationTarget, stripTargetId } from "./strip-automation";
+import { FFT_SIZE, SMOOTHING, RAMP_TC, REMOVE_RAMP_MS, PeakMeter } from "./constants";
 
 export type EqBand = "low" | "mid" | "midFreq" | "high";
-
-const FFT_SIZE = 256;
-const SMOOTHING = 0.8;
-/** 10 ms ramp constant — every audible mixer param moves through this. */
-const RAMP_TC = 0.01;
-/** How long the removal ramp is given before the graph is torn down. */
-const REMOVE_RAMP_MS = 40;
 
 interface ChannelNodes {
   input: GainNode;
@@ -48,20 +42,6 @@ export interface SendBus {
   readonly input: GainNode;
 }
 
-interface MasterNodes {
-  gain: GainNode;
-  limiter: DynamicsCompressorNode;
-  analyser: AnalyserNode;
-  /** Last stage before the DAC: the preset-switch blackout (never state). */
-  blackout: GainNode;
-}
-
-interface ClickNodes {
-  input: GainNode;
-  gain: GainNode;
-  analyser: AnalyserNode;
-}
-
 /**
  * One live mixer channel — created when a device mounts, removed when it
  * unmounts. The slot id IS the channel identity; there are no fixed indices.
@@ -77,19 +57,24 @@ export interface MixerChannel {
 }
 
 /**
- * The mixer graph. Channels are dynamic (one per mounted, non-sequencer
- * device, keyed by slot id); MASTER and CLICK are fixed buses. Dispatches
- * "channels-changed" whenever the strip list the board renders moves
- * (add/remove/relabel) — value changes flow through the board's own handlers.
+ * The mixer's channel fabric (item 29's routing island): dynamic channels
+ * (one per mounted, non-sequencer device, keyed by slot id), EQ/pan/
+ * mute/solo, send buses and their DAG, strip automation addresses, capture
+ * taps and meters. The whole fabric sums into ONE handoff node (`output`),
+ * handed a destination at birth — today the shell's OutputStage input;
+ * stage 2 instantiates one core per mixer device. MASTER and CLICK live on
+ * the OutputStage, not here. Dispatches "channels-changed" whenever the
+ * strip list the board renders moves (add/remove/relabel) — value changes
+ * flow through the board's own handlers.
  */
-export class MixerEngine extends EventTarget {
+export class MixerCore extends EventTarget {
   /** Ordered strip list — the board renders exactly this. */
   readonly channels: MixerChannel[] = [];
   /** Ordered effect-loop list — strips grow one SEND knob per entry. */
   readonly sends: SendBus[] = [];
-  readonly master: MasterNodes;
-  /** One CLICK bus for every metronome — sequencers never take a channel. */
-  readonly click: ClickNodes;
+  /** The single handoff node: every strip's post-meter output sums here,
+   * and this is all the downstream stage ever sees of the core. */
+  readonly output: GainNode;
 
   private readonly ctx: AudioContext;
   private byId = new Map<string, MixerChannel>();
@@ -97,56 +82,18 @@ export class MixerEngine extends EventTarget {
   private soloActive = false;
   /** The routed source node per channel slot (disconnected on remove/swap). */
   private sources = new Map<string, AudioNode>();
-  private clickRouting = new Map<string, AudioNode>();
   /** Strip automation adapters (ParamDirectory entries), keyed by channel id.
    * Registered in addChannel, withdrawn in removeChannel: strip addresses
    * live and die with ROUTING, not with plugin mounts (aux strips included).
    * The fixed buses (MASTER/CLICK) stay out. */
   private stripTargets = new Map<string, StripAutomationTarget>();
+  private readonly meter = new PeakMeter();
 
-  private _masterGain = 0.8;
-  private _clickGain = 0.8;
-
-  constructor(ctx: AudioContext) {
+  constructor(ctx: AudioContext, destination: AudioNode) {
     super();
     this.ctx = ctx;
-
-    this.master = {
-      gain: new GainNode(ctx, { gain: this._masterGain }),
-      // Safety limiter (dsp-audit, item 5): a brickwall-ish ceiling so the
-      // +6 dB fader headroom and hot stacks can't clip the DAC. Hard knee,
-      // steep ratio, fast attack — transparent until the mix actually slams.
-      limiter: new DynamicsCompressorNode(ctx, {
-        threshold: -3,
-        knee: 0,
-        ratio: 20,
-        attack: 0.003,
-        release: 0.25,
-      }),
-      analyser: new AnalyserNode(ctx, { fftSize: FFT_SIZE, smoothingTimeConstant: SMOOTHING }),
-      blackout: new GainNode(ctx, { gain: 1 }),
-    };
-    this.master.gain.connect(this.master.limiter);
-    this.master.limiter.connect(this.master.analyser);
-    this.master.analyser.connect(this.master.blackout);
-    this.master.blackout.connect(ctx.destination);
-
-    this.click = {
-      input: new GainNode(ctx, { gain: 1 }),
-      gain: new GainNode(ctx, { gain: this._clickGain }),
-      analyser: new AnalyserNode(ctx, { fftSize: FFT_SIZE, smoothingTimeConstant: SMOOTHING }),
-    };
-    this.click.input.connect(this.click.gain);
-    this.click.gain.connect(this.click.analyser);
-    this.click.analyser.connect(this.master.gain);
-  }
-
-  get masterGain(): number {
-    return this._masterGain;
-  }
-
-  get clickGain(): number {
-    return this._clickGain;
+    this.output = new GainNode(ctx, { gain: 1 });
+    this.output.connect(destination);
   }
 
   /** Mount guard: whether another device can still take a strip. */
@@ -185,7 +132,7 @@ export class MixerEngine extends EventTarget {
     const pan = new StereoPannerNode(this.ctx, { pan: strip.pan });
     const analyser = new AnalyserNode(this.ctx, { fftSize: FFT_SIZE, smoothingTimeConstant: SMOOTHING });
 
-    // input → [inserts…] → fader → pan → meter → master.
+    // input → [inserts…] → fader → pan → meter → the core's summed output.
     const inserts: AudioNode[] = [eq.low, eq.mid, eq.high];
     let previous: AudioNode = input;
     for (const insert of inserts) {
@@ -195,7 +142,7 @@ export class MixerEngine extends EventTarget {
     previous.connect(gain);
     gain.connect(pan);
     pan.connect(analyser);
-    analyser.connect(this.master.gain);
+    analyser.connect(this.output);
 
     const channel: MixerChannel = {
       slotId,
@@ -308,7 +255,8 @@ export class MixerEngine extends EventTarget {
     this.sources.set(slotId, node);
   }
 
-  /** Unplug a slot's source (channel stays) and any CLICK-bus route it holds. */
+  /** Unplug a slot's source (the channel stays). CLICK-bus routes live on
+   * the OutputStage — ejects clear those through clearClickRouting there. */
   clearRouting(slotId: string): void {
     const channel = this.byId.get(slotId);
     const source = this.sources.get(slotId);
@@ -316,18 +264,6 @@ export class MixerEngine extends EventTarget {
       try { source.disconnect(channel.nodes.input); } catch { /* already disconnected */ }
     }
     this.sources.delete(slotId);
-
-    const clickNode = this.clickRouting.get(slotId);
-    if (clickNode) {
-      try { clickNode.disconnect(this.click.input); } catch { /* already disconnected */ }
-      this.clickRouting.delete(slotId);
-    }
-  }
-
-  routeToClick(sourceId: string, node: AudioNode): void {
-    if (this.clickRouting.has(sourceId)) return;
-    node.connect(this.click.input);
-    this.clickRouting.set(sourceId, node);
   }
 
   // --- Effect loops (send buses) ---
@@ -570,42 +506,9 @@ export class MixerEngine extends EventTarget {
     this.dispatchEvent(new Event("channels-changed"));
   }
 
-  setMasterGain(value: number): void {
-    this._masterGain = Math.max(0, Math.min(MAX_FADER_GAIN, value));
-    this.master.gain.gain.setTargetAtTime(this._masterGain, this.ctx.currentTime, RAMP_TC);
-  }
-
-  /**
-   * Ramp the whole board to silence (true) or back (false) behind every
-   * fader and meter — the preset switch's curtain. Resolves once the ramp
-   * has settled; master/click levels (state) are untouched.
-   */
-  async setBlackout(on: boolean): Promise<void> {
-    this.master.blackout.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, RAMP_TC);
-    await new Promise((resolve) => setTimeout(resolve, REMOVE_RAMP_MS + 20));
-  }
-
-  setClickGain(value: number): void {
-    this._clickGain = Math.max(0, Math.min(MAX_FADER_GAIN, value));
-    this.click.gain.gain.setTargetAtTime(this._clickGain, this.ctx.currentTime, RAMP_TC);
-  }
-
-  /** Limiter gain reduction in dB (negative while limiting) — the GR LED. */
-  getLimiterReduction(): number {
-    return this.master.limiter.reduction;
-  }
-
   getMeterLevel(slotId: string): [number, number] {
     const channel = this.byId.get(slotId);
-    return channel ? this.readPeak(channel.nodes.analyser) : [0, 0];
-  }
-
-  getMasterMeterLevel(): [number, number] {
-    return this.readPeak(this.master.analyser);
-  }
-
-  getClickMeterLevel(): [number, number] {
-    return this.readPeak(this.click.analyser);
+    return channel ? this.meter.read(channel.nodes.analyser) : [0, 0];
   }
 
   private applyAllChannelGains(): void {
@@ -630,23 +533,6 @@ export class MixerEngine extends EventTarget {
     channel.nodes.gain.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, RAMP_TC);
   }
 
-  private peakBuf: Float32Array<ArrayBuffer> | null = null;
-
-  private readPeak(analyser: AnalyserNode): [number, number] {
-    if (!this.peakBuf || this.peakBuf.length !== analyser.fftSize) {
-      this.peakBuf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
-    }
-    analyser.getFloatTimeDomainData(this.peakBuf);
-
-    let peak = 0;
-    for (let i = 0; i < this.peakBuf.length; i++) {
-      const abs = Math.abs(this.peakBuf[i]);
-      if (abs > peak) peak = abs;
-    }
-
-    return [peak, peak];
-  }
-
   dispose(): void {
     for (const channel of this.channels) this.unregisterStrip(channel.slotId);
     for (const channel of this.channels) {
@@ -663,12 +549,6 @@ export class MixerEngine extends EventTarget {
     this.channels.length = 0;
     this.byId.clear();
     this.sources.clear();
-    this.clickRouting.clear();
-    this.master.gain.disconnect();
-    this.master.limiter.disconnect();
-    this.master.analyser.disconnect();
-    this.click.input.disconnect();
-    this.click.gain.disconnect();
-    this.click.analyser.disconnect();
+    this.output.disconnect();
   }
 }

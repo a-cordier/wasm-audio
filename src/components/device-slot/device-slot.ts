@@ -28,7 +28,7 @@ import { Midi } from "../../midi/api";
 import { Channel, Disposable, INTERNAL_SOURCE, MidiEvent, RouteFilter, Status } from "../../midi/types";
 import { isNoteOn, isNoteOff } from "../../midi/codec/decode";
 import { getBindingManager } from "../../control/binding-manager";
-import { MixerEngine } from "../../mixer";
+import { MixerCore, OutputStage } from "../../mixer";
 import "../device-picker";
 import { DevicePicker, PickerAnchor } from "../device-picker";
 
@@ -71,7 +71,10 @@ export class DeviceSlot extends LitElement {
   audioContext?: AudioContext;
 
   @property({ attribute: false })
-  mixerEngine?: MixerEngine;
+  mixerCore?: MixerCore;
+
+  @property({ attribute: false })
+  outputStage?: OutputStage;
 
   @property({ attribute: false })
   selectedSlotIds: Set<string> = new Set();
@@ -138,14 +141,15 @@ export class DeviceSlot extends LitElement {
   }
 
   updated(changed: Map<string, unknown>) {
-    if (changed.has("config") || changed.has("plugin") || changed.has("bus") || changed.has("audioContext") || changed.has("mixerEngine")) {
+    if (changed.has("config") || changed.has("plugin") || changed.has("bus") || changed.has("audioContext") || changed.has("mixerCore")) {
       // Unwire the outgoing plugin on swap, or its audio stays connected and
       // its mixer routing keeps pointing at a device this slot no longer hosts.
       if (this.wiredPlugin && this.wiredPlugin !== this.plugin) {
         if (isInstrumentPlugin(this.wiredPlugin)) {
           (this.wiredPlugin as InstrumentPlugin).disconnectAudio();
         }
-        this.mixerEngine?.clearRouting(this.config.id);
+        this.mixerCore?.clearRouting(this.config.id);
+        this.outputStage?.clearClickRouting(this.config.id);
       }
       this.wiredPlugin = this.plugin ?? null;
       this.wireRouting();
@@ -719,7 +723,8 @@ export class DeviceSlot extends LitElement {
         .bus=${this.bus}
         .midi=${this.midi}
         .audioContext=${this.audioContext}
-        .mixerEngine=${this.mixerEngine}
+        .mixerCore=${this.mixerCore}
+        .outputStage=${this.outputStage}
         .selectedSlotIds=${this.selectedSlotIds}
         .disabledOutputs=${this.disabledOutputs}
       ></device-slot>

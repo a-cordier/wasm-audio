@@ -18,7 +18,7 @@ import { Plugin, PluginDescriptor, Learnable, LearnableParam } from "../core/typ
 import { ControlID } from "../control/types";
 import { faderToGain } from "./fader-law";
 import { EQ_GAIN_DB, normToEqMidFreq } from "./types";
-import type { MixerEngine, MixerChannel } from "./mixer-engine";
+import type { MixerCore, MixerChannel } from "./mixer-core";
 
 /**
  * The desk under MOTION (roadmap item 25): every mixer strip is an
@@ -69,7 +69,7 @@ export class StripAutomationTarget implements Plugin, Learnable {
   };
 
   constructor(
-    private readonly engine: MixerEngine,
+    private readonly engine: MixerCore,
     private readonly channel: MixerChannel,
     /** Board refresh: a directory write moves engine state behind the
      * board's back — this nudges the strip UI to follow the sweep. */

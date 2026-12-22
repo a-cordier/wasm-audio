@@ -1,5 +1,6 @@
-export { MixerEngine } from "./mixer-engine";
-export type { MixerChannel, EqBand, SendBus } from "./mixer-engine";
+export { MixerCore } from "./mixer-core";
+export type { MixerChannel, EqBand, SendBus } from "./mixer-core";
+export { OutputStage } from "./output-stage";
 export {
   MAX_CHANNELS,
   MASTER_ID,
