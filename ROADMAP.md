@@ -927,12 +927,14 @@ The invariants the design must keep:
   DAG rule — `canSend`'s DFS generalizes, refused edges ghost with the
   same "would close a feedback loop" title, persisted cyclic routes
   zero on restore.
-- **Strips become device state.** The `mix:` ParamDirectory adapters,
-  strip persistence and preset travel stop being a bolt-on keyed to
-  routing and become an ordinary Learnable device's state —
-  rest-value holds, MIDI-learn scoping and "never dirties on sweep"
-  carry over unchanged. Legacy sessions migrate by synthesizing one
-  mixer device from the stored strip settings.
+- **Strip addresses unify, strip settings stay with the feeder.** Each
+  mixer core registers its strips' `mix:` ParamDirectory adapters as the
+  engine does today (rest-value holds, MIDI-learn scoping, "never
+  dirties on sweep" unchanged), but the persisted settings keep living
+  on the feeder's slot entry next to the new `feeds` edge — a device
+  carries its fader wherever it routes, and ejecting a mixer swallows
+  nobody's mix. Legacy sessions migrate by synthesizing one CONSOLE
+  mixer. (Spike's amendment — see docs/mixer-routing-spike.md.)
 - **The capture bus keeps its discipline**: each mixer advertises its
   strips' post-pan taps (publish in channel add, unpublish BEFORE
   removal's disconnects); OUTPUT advertises the master tap.
@@ -944,7 +946,9 @@ The invariants the design must keep:
   by eye like the desk was. Sequencers still take no strip anywhere;
   their metronomes stay on OUTPUT's click bus.
 
-Staged: a routing spike first (the fabric: who owns nodes, how edges
-persist, the migration), then the engine split, then the mixer device
-UI on the desk. UI-ROADMAP U6's workspace mocks should assume this
+Staged per the spike (`docs/mixer-routing-spike.md`, 2026-12-22): the
+invisible engine split first (MixerCore + shell OUTPUT, one implicit
+core, zero UI change), then the device (CONSOLE default, `feeds` +
+fall-through, OUT stepper, unified DAG), then the desk pass, then
+submix polish. UI-ROADMAP U6's workspace mocks should assume this
 end-state.
