@@ -107,7 +107,7 @@ export class OscillatorMix extends SynthPanel {
 
       .oscillator-mix knob-element { --knob-size: var(--control-size-sm, 30px); }
 
-      @container (max-width: 90px) {
+      @container (max-width: 5.625em) {
         .knobs { grid-template-columns: 1fr; }
         .oscillator-mix knob-element { --knob-size: 25px; }
       }

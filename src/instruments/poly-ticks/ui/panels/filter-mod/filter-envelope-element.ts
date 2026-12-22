@@ -77,7 +77,7 @@ export class FilterEnvelope extends SynthPanel {
         min-height: 114px;
       }
 
-      @container (max-width: 120px) {
+      @container (max-width: 7.5em) {
         .mod-controls {
           flex-wrap: wrap;
           gap: 0.25em;

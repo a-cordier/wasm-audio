@@ -113,7 +113,7 @@ export class Space extends SynthPanel {
       .phase-control { --knob-size: 30px; }
       .drift-control { --knob-size: 30px; }
 
-      @container (max-width: 100px) {
+      @container (max-width: 6.25em) {
         .spread-control, .width-control, .phase-control, .drift-control { --knob-size: 28px; }
       }
 

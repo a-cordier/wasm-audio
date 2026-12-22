@@ -124,7 +124,7 @@ export class VoiceConfigElement extends SynthPanel {
         pointer-events: none;
       }
 
-      @container (min-width: 100px) {
+      @container (min-width: 6.25em) {
         .mono-controls {
           flex-direction: row;
           justify-content: space-evenly;

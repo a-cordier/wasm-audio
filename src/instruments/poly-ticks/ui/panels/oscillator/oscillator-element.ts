@@ -133,7 +133,7 @@ export class Oscillator extends SynthPanel {
       .cent-shift-control { --knob-size: 38px; }
       .cycle-shift-control { --knob-size: 32px; }
 
-      @container (max-width: 120px) {
+      @container (max-width: 7.5em) {
         .tone-controls { flex-direction: column; gap: 0.5em; }
         .semi-shift-control, .cent-shift-control, .cycle-shift-control { --knob-size: 30px; }
       }

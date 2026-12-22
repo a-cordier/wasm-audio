@@ -181,6 +181,19 @@ for (const file of walk(SRC)) {
   }
 }
 
+// 4. Container-query breakpoints are em, never px: the density axis scales
+//    panels through the font cascade, and a px breakpoint goes stale under
+//    it — at SIZE 80 the panel shrinks past the fixed px and its layout
+//    collapses (the stacked-knobs bug). em resolves against the container's
+//    own (density-scaled) font-size, so the breakpoint rides along.
+for (const file of walk(SRC)) {
+  if (!file.endsWith(".ts")) continue;
+  const src = readFileSync(file, "utf-8");
+  for (const m of src.matchAll(/@container[^{]*?\b(\d+(?:\.\d+)?px)/g)) {
+    failures.push(`px container breakpoint: ${file.slice(ROOT.length + 1)} uses ${m[1]} in a @container condition — use em so it rides --density`);
+  }
+}
+
 console.log("PARAM_COUNT alignment + template registration:");
 for (const n of notes) console.log(n);
 

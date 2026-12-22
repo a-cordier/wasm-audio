@@ -116,7 +116,7 @@ export class Filter extends SynthPanel {
       .resonance-control { --knob-size: 36px; }
       .drive-control { --knob-size: 32px; }
 
-      @container (max-width: 120px) {
+      @container (max-width: 7.5em) {
         .frequency-controls { flex-direction: column; gap: 0.5em; }
         .cutoff-control, .resonance-control, .drive-control { --knob-size: 30px; }
       }

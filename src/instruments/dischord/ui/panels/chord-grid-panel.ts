@@ -447,13 +447,13 @@ export class ChordGridPanel extends SynthPanel {
         color: var(--darker);
       }
 
-      @container (max-width: 320px) {
+      @container (max-width: 20em) {
         .step-grid {
           grid-template-columns: repeat(8, 1fr);
         }
       }
 
-      @container (max-width: 160px) {
+      @container (max-width: 10em) {
         .step-grid {
           grid-template-columns: repeat(4, 1fr);
         }

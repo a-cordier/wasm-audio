@@ -129,7 +129,15 @@ a :root token resolves against the root, so the math must live where
 not a ratio: 46px panel knobs stay tight (-4.7), tape's 34px barely
 tuck (-1.6, the eye asked twice), 22px strips clear the gear at 0;
 light's +2px wins outright because clamp's min beats its max when
-they cross. Knobs keep the dark style —
+they cross. **The density axis has a second law** (found when SIZE 80
+broke poly into vertical knob piles): every @container breakpoint is
+em, never px — the panel shrinks through the font cascade, so a px
+breakpoint silently collapses its layout at 90/80; em resolves
+against the container's own scaled font-size and rides along
+(guarded: check:conventions rejects px in @container conditions).
+Related rack law: slots never give up their width to a narrow
+window — max-width caps came off device-slot; a squeezed rack scrolls
+like the board does. Knobs keep the dark style —
 ring and cap both dark, but a clear value step apart, or the cap
 vanishes and the rotating gear silhouette reads as misalignment. And
 the menu dock's group gap (26px) must beat the steppers' internal

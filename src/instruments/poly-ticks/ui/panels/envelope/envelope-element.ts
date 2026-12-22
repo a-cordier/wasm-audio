@@ -71,7 +71,7 @@ export class Envelope extends SynthPanel {
         min-height: 114px;
       }
 
-      @container (max-width: 120px) {
+      @container (max-width: 7.5em) {
         .envelope-controls {
           flex-wrap: wrap;
           gap: 0.25em;

@@ -219,7 +219,7 @@ export class Lfo extends SynthPanel {
         --knob-size: 36px;
       }
 
-      @container (max-width: 100px) {
+      @container (max-width: 6.25em) {
         .modulation-controls { flex-direction: column; gap: 0.5em; }
         .frequency-control, .mod-amount-control { --knob-size: 30px; }
       }

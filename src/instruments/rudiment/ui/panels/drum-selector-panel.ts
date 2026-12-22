@@ -251,7 +251,7 @@ export class DrumSelectorPanel extends LitElement {
       background: var(--darker);
     }
 
-    @container (max-width: 560px) {
+    @container (max-width: 35em) {
       .selector {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas:
