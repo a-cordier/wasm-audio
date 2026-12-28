@@ -2,6 +2,7 @@ import { LitElement, html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { MonologFilterModel } from "../types/monolog-params";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 const FILTER_OPTIONS = [
   { label: "MOOG", value: MonologFilterModel.MOOG },
@@ -36,7 +37,7 @@ export class FilterModelSelector extends LitElement {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
         width: 100%;
@@ -83,6 +84,6 @@ export class FilterModelSelector extends LitElement {
         color: var(--button-active-label-color);
         border-color: var(--button-active-border-color, var(--button-active-label-color));
       }
-    `;
+    `];
   }
 }

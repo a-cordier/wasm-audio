@@ -15,6 +15,7 @@
  */
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { pressableStyles } from "./common/controls/pressable-styles";
 
 import "./device-menu";
 
@@ -74,7 +75,7 @@ export class DeviceBrowser extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       height: 100%;
@@ -157,5 +158,5 @@ export class DeviceBrowser extends LitElement {
       padding-bottom: 4px;
     }
 
-  `;
+  `];
 }

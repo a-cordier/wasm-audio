@@ -19,6 +19,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { ControlID } from "../../../../control/types";
 import { ChangeDetail } from "../../../../types/events";
 import { TransportState } from "../../types";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 
 export const enum ToolbarEvent {
   PLAY_PAUSE = "play-pause",
@@ -260,7 +261,7 @@ export class SequencerToolbar extends LitElement {
     }
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     .ghosted {
       opacity: 0.45;
     }
@@ -354,10 +355,12 @@ export class SequencerToolbar extends LitElement {
       font-size: 0.7em;
     }
 
+    /* Lit-button legend (U9): red wears the same lettering role as every
+     * lit state — the chassis color, light-on-red in the light skin. */
     .rec-btn.active {
       background: var(--rec-color);
       border-color: var(--rec-color);
-      color: var(--lighter);
+      color: var(--darker);
     }
 
     .rec-btn.flash {
@@ -419,5 +422,5 @@ export class SequencerToolbar extends LitElement {
       color: var(--darker);
       border-color: var(--lcd-led-on-color);
     }
-  `;
+  `];
 }

@@ -15,6 +15,7 @@ import {
 } from "../../../mixer";
 import { ControlID } from "../../../control/types";
 import { LearnController, getBindingManager } from "../../../control/binding-manager";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 import "../../../components/common/controls/fader-element";
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -328,7 +329,7 @@ export class ChannelStrip extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       user-select: none;
@@ -514,9 +515,10 @@ export class ChannelStrip extends LitElement {
       cursor: default;
     }
 
+    /* Lit-button legend (U9): the chassis color, like every lit state. */
     .ctrl-btn.mute.active {
       background: var(--mixer-mute-active);
-      color: var(--lighter);
+      color: var(--darker);
     }
 
     .ctrl-btn.solo.active {
@@ -547,5 +549,5 @@ export class ChannelStrip extends LitElement {
       text-align: center;
       white-space: nowrap;
     }
-  `;
+  `];
 }

@@ -19,6 +19,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { ChangeDetail } from "../../../../types/events";
 import { BANK_COUNT, BANK_NAMES, BANK_SIZE, SwitchMode } from "../../types";
 import { CONTOUR_NAMES, SCALES } from "../../scales";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 import "../../../../components/common/controls/knob-element";
 
 export const enum PatternEvent {
@@ -213,7 +214,7 @@ export class PatternSelectorPanel extends LitElement {
     );
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       container-type: inline-size;
@@ -420,5 +421,5 @@ export class PatternSelectorPanel extends LitElement {
           "slots";
       }
     }
-  `;
+  `];
 }

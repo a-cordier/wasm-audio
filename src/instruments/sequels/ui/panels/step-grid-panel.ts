@@ -17,6 +17,7 @@ import { html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { SynthPanel } from "../../../../components/common/synth-panel";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 import {
   StepRange,
   capturePointer,
@@ -97,12 +98,18 @@ export class StepGridPanel extends SynthPanel {
   @state()
   private bubble: { x: number; y: number; text: string } | null = null;
 
+  /** A velocity drag is in flight: the grid wears the ns-resize cursor so
+   * the hand sees the vertical-drag grammar it is in (U9). */
+  @state()
+  private velDragging = false;
+
   private gesture: StepGesture | null = null;
 
   private onWindowUp = () => {
     const g = this.gesture;
     this.gesture = null;
     this.bubble = null;
+    this.velDragging = false;
     if (!g || g.select || g.mode !== "none") return;
     // The press never became a drag: it is the plain click it always was.
     this.onStepClick(g.index);
@@ -124,7 +131,11 @@ export class StepGridPanel extends SynthPanel {
     return html`
       <div class="grid-container">
         <div
-          class=${classMap({ "step-grid": true, "slide-paint": this.slideMode || this.chanceMode })}
+          class=${classMap({
+            "step-grid": true,
+            "slide-paint": this.slideMode || this.chanceMode,
+            "vel-drag": this.velDragging,
+          })}
           @pointermove=${this.onGridMove}
         >
           ${Array.from({ length: this.steps }, (_, i) => this.renderStep(i))}
@@ -187,9 +198,13 @@ export class StepGridPanel extends SynthPanel {
     const isCursor = index === this.editCursor;
     const chance = active ? step.chance : 0;
 
+    // The vel-shade eye toggle (U9): each active pad carries its velocity
+    // as a color-mix percentage; inert until :root sets --vel-shade to 1.
+    const velMix = active ? `--step-vel-mix: ${30 + Math.round((step.velocity / 127) * 70)}%` : nothing;
     return html`
       <button
         data-index=${index}
+        style=${velMix}
         class=${classMap({
           step: true,
           active,
@@ -258,6 +273,7 @@ export class StepGridPanel extends SynthPanel {
       const axis = classifyDrag(e.clientX - g.x, e.clientY - g.y);
       if (axis === "vertical") {
         g.mode = "velocity";
+        this.velDragging = true;
         const step = this.pattern[g.index];
         if (!step || step.note <= 0) {
           // An empty pad under a velocity drag gets the brush note first,
@@ -406,7 +422,7 @@ export class StepGridPanel extends SynthPanel {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
         --control-label-color: var(--light-secondary);
@@ -456,6 +472,12 @@ export class StepGridPanel extends SynthPanel {
         cursor: crosshair;
       }
 
+      /* A velocity drag is in flight: the whole grid speaks the vertical
+         drag (U9's drag-cursor rule). */
+      .step-grid.vel-drag .step {
+        cursor: ns-resize;
+      }
+
       /* The tie shows as a folded corner in the bottom-right, its diagonal
          rising toward the next step. Neutral dark shade so it reads on the
          bright active pad without competing with the accent. */
@@ -475,23 +497,36 @@ export class StepGridPanel extends SynthPanel {
         border-color: var(--lighter);
       }
 
+      /* Velocity -> brightness is an eye decision (U9), parked behind the
+         :root --vel-shade switch (the __setVelShade dev handle): OFF, the
+         pad is flat lit and chance owns the fade (the shipped look); ON,
+         the pad's depth is its velocity (the rudiment soft/mid/acc idiom,
+         continuous) and chance moves to opacity so the two channels stop
+         colliding. */
       .step.active {
-        background: var(--lcd-led-on-color);
+        --pad-mix: calc(100% - var(--vel-shade, 0) * (100% - var(--step-vel-mix, 100%)));
+        background: color-mix(in srgb, var(--lcd-led-on-color) var(--pad-mix), var(--dark-secondary));
         border-color: var(--lcd-led-on-color);
       }
 
       /* Probability tiers fade the pad: the dimmer the cell, the less likely
          the hit. The border keeps full strength so the step stays findable. */
       .step.active.chance-75 {
-        background: color-mix(in srgb, var(--lcd-led-on-color) 70%, var(--dark-secondary));
+        background: color-mix(in srgb, var(--lcd-led-on-color)
+          calc((1 - var(--vel-shade, 0)) * 70% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+        opacity: calc(1 - var(--vel-shade, 0) * 0.25);
       }
 
       .step.active.chance-50 {
-        background: color-mix(in srgb, var(--lcd-led-on-color) 45%, var(--dark-secondary));
+        background: color-mix(in srgb, var(--lcd-led-on-color)
+          calc((1 - var(--vel-shade, 0)) * 45% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+        opacity: calc(1 - var(--vel-shade, 0) * 0.5);
       }
 
       .step.active.chance-25 {
-        background: color-mix(in srgb, var(--lcd-led-on-color) 25%, var(--dark-secondary));
+        background: color-mix(in srgb, var(--lcd-led-on-color)
+          calc((1 - var(--vel-shade, 0)) * 25% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+        opacity: calc(1 - var(--vel-shade, 0) * 0.7);
       }
 
       .step.playhead {
@@ -534,10 +569,6 @@ export class StepGridPanel extends SynthPanel {
         line-height: 1;
         text-align: center;
         user-select: none;
-      }
-
-      .step:hover {
-        opacity: 0.8;
       }
 
       /* The velocity drag's live readout — U7's touch-only bubble, grid-sized. */
@@ -623,6 +654,6 @@ export class StepGridPanel extends SynthPanel {
           grid-template-columns: repeat(4, 1fr);
         }
       }
-    `;
+    `];
   }
 }

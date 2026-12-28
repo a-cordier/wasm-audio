@@ -25,6 +25,7 @@ import { SongEvent } from "../types/song-event";
 
 import "../../../components/common/lcd/lcd-element";
 import type { LCD } from "../../../components/common/lcd/lcd-element";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 /** Cell editing walks one ordered domain per COLUMN: — , M, then that
  * device's own patterns (ordinal -2 .. patternCount-1, labels from
@@ -464,7 +465,7 @@ export class SongElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -795,5 +796,5 @@ export class SongElement extends LitElement {
       letter-spacing: 0.06em;
       color: var(--light-secondary);
     }
-  `;
+  `];
 }

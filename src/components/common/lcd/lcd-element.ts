@@ -49,10 +49,8 @@ export class LCD extends LitElement {
         align-items: center;
         justify-content: center;
 
-        border: 1px solid gray;
-
-        background-color: var(--lcd-screen-background, darkslategray);
-        border-color: var(--lcd-screen-border-color);
+        border: 1px solid var(--lcd-screen-border-color);
+        background-color: var(--lcd-screen-background);
         /* Square by default. A device opts into rounded corners by setting
            --lcd-screen-border-radius at its own root (poly-ticks sets 4px);
            the device-slot chrome and other instruments stay square. */

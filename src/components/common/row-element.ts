@@ -15,6 +15,7 @@
  */
 import { LitElement, html, css, svg } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { pressableStyles } from "./controls/pressable-styles";
 
 const minusIcon = svg`
   <circle cx="10" cy="10" r="9" fill="none" stroke="currentColor" stroke-width="1"/>
@@ -61,7 +62,7 @@ export class RowElement extends LitElement {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
         width: 100%;
@@ -138,6 +139,6 @@ export class RowElement extends LitElement {
         border-radius: 0.3rem;
         margin-right: 0;
       }
-    `;
+    `];
   }
 }

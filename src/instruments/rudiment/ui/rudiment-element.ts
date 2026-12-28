@@ -42,6 +42,7 @@ import type { DrumGridPanel, GridMode, LaneSelection } from "./panels/drum-grid-
 import { SynthChangeEvent } from "../../../types/events";
 import type { Plugin } from "../../../core/types";
 import { PatternClipboard } from "../../../components/common/grid/step-gestures";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "./panels/rudiment-toolbar";
 import "./panels/drum-grid-panel";
@@ -814,7 +815,7 @@ export class RudimentElement extends LitElement {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
         width: 100%;
@@ -987,7 +988,7 @@ export class RudimentElement extends LitElement {
       .lane-name {
         --lcd-screen-width: 4.5em;
       }
-    `;
+    `];
   }
 }
 

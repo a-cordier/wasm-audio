@@ -18,6 +18,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 
 import { TransportController } from "../midi/transport/transport-controller";
+import { pressableStyles } from "./common/controls/pressable-styles";
 
 import "./common/lcd/lcd-element";
 
@@ -253,7 +254,7 @@ export class TransportBar extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       width: 100%;
@@ -368,5 +369,5 @@ export class TransportBar extends LitElement {
       color: var(--darker);
       border-color: var(--transport-active-color);
     }
-  `;
+  `];
 }

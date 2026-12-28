@@ -411,10 +411,11 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   never rely on a knob echoing a programmatic set back as `change`.
 - **One fluency grammar on every continuous control** (U7, knob + fader):
   Shift = fine drag/wheel/arrow (10×, Alt keeps 4×), double-click = default,
-  a live LCD-grammar readout while touching ONLY (never on hover — mouse
-  travel must not sprout chrome; it lingers ~1.2 s after the gesture),
-  click the lingering readout to
-  type (Enter commits, Escape cancels, blur commits), Tab focus + arrows
+  every gesture publishes to the transport strip's `<control-readout>` LCD
+  — the single value readout AND typing target (Enter commits, Escape
+  cancels, blur commits; mouse travel never sprouts chrome — the per-control
+  touch bubble is retired, and only U8's VEL-drag bubble remains),
+  Tab focus + arrows
   (focus-scoped, propagation-stopped — armed-KB shortcuts never see them).
   Declaring sites wire `.defaultValue` from the device's default state
   (`createXState()` no-arg IS the default patch — never hardcode it in a
@@ -441,6 +442,17 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   on pattern switch and never persists; grid edits are SAB writes — the
   `__pattern_applied` contract stays a pattern-SWITCH affair.
 
+- **Every pressable answers the hand** (U9): components that render a
+  `<button>` prepend the shared `pressable-styles.ts` sheet (hover brightens,
+  pressed shades + sinks, via the `--pressable-*-brightness` tokens —
+  `:where()`-wrapped, so any component rule overrides); non-button pressables
+  carry the same pair by hand. External writes (MIDI-learn, automation) FLASH
+  the knob/fader (`--control-flash-color`, hooked on silent `.value` sets in
+  the primitives — never on `change`). Every user gesture also publishes
+  {label, text, source} to the `control-readout` singleton; the transport
+  strip's `<control-readout>` LCD shows the last-touched control and types
+  back through the source's own parse. Arrangeable = grab/grabbing; a
+  velocity drag flips its grid ns-resize.
 - **Conditional relevance**: a control that does nothing in the current mode
   stays in place and GHOSTS — `?disabled` on `knob-element`/buttons, plus a
   title saying why; never remove it from the layout. The gate lives where
@@ -463,7 +475,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 
 - **Neutral charcoal panels + one Pantone accent per instrument** (monolog yellow, poly-ticks cyan, sequels green LCD, drumlin orange, dischord violet, rudiment magenta).
 - **Camaïeu**: a faint per-zone tint over the neutral base, distributed **by function** — same tonal weight, ~±5/channel.
-- **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits. **Color values live ONLY in `src/theme/tokens.css.ts`**, in EVERY theme sheet (guarded: no color literals outside `src/theme/`, sheet parity, no fallback-less `var()` nothing defines); components reference color tokens without fallbacks, canvas code reads them via `src/theme/read-token.ts`, and structural defaults (`var(--knob-size, 40px)`) keep their fallbacks.
+- **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits. **Color values live ONLY in `src/theme/tokens.css.ts`**, in EVERY theme sheet (guarded: no color literals outside `src/theme/`, sheet parity, no fallback-less `var()` nothing defines, and theme sheets are COLOR-ONLY — geometry, sizes, gaps, radii, border weights and fonts live in the shared `structuralTokens` block, identical for every skin; the `--pressable-*-brightness` factors are the one judged exception); components reference color tokens without fallbacks, canvas code reads them via `src/theme/read-token.ts`, and structural defaults (`var(--knob-size, 40px)`) keep their fallbacks.
 - **Compact-first**: dense, tidy layouts; borrow whitespace toward content.
 
 ## Lifecycle — non-negotiables

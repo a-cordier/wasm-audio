@@ -17,6 +17,7 @@ import { LitElement, html, css, TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { OscillatorMode } from "../../../types/oscillator-mode";
+import { pressableStyles } from "../../../../../components/common/controls/pressable-styles";
 
 import "../../../../../components/common/icons/sine-wave-icon";
 import "../../../../../components/common/icons/square-wave-icon";
@@ -72,7 +73,7 @@ export class WaveSelector extends LitElement {
 
   static get styles() {
     // noinspection CssUnresolvedCustomProperty
-    return css`
+    return [pressableStyles, css`
       :host {
         width: 100%;
       }
@@ -119,6 +120,6 @@ export class WaveSelector extends LitElement {
         --stroke-color: var(--button-active-label-color);
         border-color: var(--button-active-border-color, var(--lighter));
       }
-    `;
+    `];
   }
 }

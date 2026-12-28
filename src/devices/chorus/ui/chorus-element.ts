@@ -21,6 +21,7 @@ import { ControlID } from "../../../control/types";
 import { ChorusController } from "../chorus-controller";
 import { ChorusState, VOICE_COUNTS, createChorusState } from "../types/chorus-state";
 import { ChorusEvent } from "../types/chorus-event";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -121,7 +122,7 @@ export class ChorusElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -197,5 +198,5 @@ export class ChorusElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `;
+  `];
 }

@@ -20,6 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import type { Midi } from "../midi/api";
 import type { AccessState } from "../midi/device/manager";
 import type { PickerAnchor } from "./device-picker";
+import { pressableStyles } from "./common/controls/pressable-styles";
 import "./common/lcd/lcd-element";
 
 /** A port LED stays lit this long after its last message. */
@@ -206,7 +207,7 @@ export class MidiPanel extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: contents;
     }
@@ -332,5 +333,5 @@ export class MidiPanel extends LitElement {
       opacity: var(--transport-ghost-opacity, 0.35);
       cursor: default;
     }
-  `;
+  `];
 }

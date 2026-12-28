@@ -18,6 +18,7 @@ import { customElement, property, state, query } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 
 import { INIT_PRESET_ID, INIT_PRESET_NAME, PRESET_NAME_MAX } from "../core/preset-storage";
+import { pressableStyles } from "./common/controls/pressable-styles";
 
 import "./common/lcd/lcd-element";
 
@@ -341,7 +342,7 @@ export class PresetBar extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       --lcd-screen-width: var(--preset-lcd-width, 104px);
@@ -440,5 +441,5 @@ export class PresetBar extends LitElement {
       from { transform: scaleX(0); }
       to { transform: scaleX(1); }
     }
-  `;
+  `];
 }

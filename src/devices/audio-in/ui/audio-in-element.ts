@@ -20,6 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { AudioInController } from "../audio-in-controller";
 import { AudioInEvent, AudioInStatus } from "../types/audio-in-event";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "../../../components/common/lcd/lcd-element";
 
@@ -155,7 +156,7 @@ export class AudioInElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -272,5 +273,5 @@ export class AudioInElement extends LitElement {
       border-color: var(--audio-in-accent);
       color: var(--darker);
     }
-  `;
+  `];
 }

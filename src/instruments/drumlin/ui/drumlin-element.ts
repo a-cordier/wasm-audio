@@ -23,6 +23,7 @@ import { DrumlinController } from "../drumlin-controller";
 import { DrumlinState, createDrumlinState } from "../types/drumlin-state";
 import { DrumlinEvent } from "../types/drumlin-event";
 import { DrumVoice } from "../types/drumlin-notes";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -305,7 +306,7 @@ export class DrumlinElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       --control-cursor-color: var(--drumlin-accent);
@@ -452,5 +453,5 @@ export class DrumlinElement extends LitElement {
       border-color: var(--drumlin-accent);
       color: var(--darker);
     }
-  `;
+  `];
 }

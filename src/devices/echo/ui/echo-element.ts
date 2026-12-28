@@ -23,6 +23,7 @@ import { EchoController } from "../echo-controller";
 import { EchoState, createEchoState } from "../types/echo-state";
 import { EchoEvent } from "../types/echo-event";
 import { DIVISIONS, stepDivision } from "../../../core/divisions";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -141,7 +142,7 @@ export class EchoElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -237,5 +238,5 @@ export class EchoElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `;
+  `];
 }

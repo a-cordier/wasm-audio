@@ -23,6 +23,7 @@ import { GrainfieldController, WaveformPeaks, CapturePhase, CaptureMode } from "
 import { GrainfieldState, createGrainfieldState } from "../types/grainfield-state";
 import { GrainfieldEvent, SampleStatus } from "../types/grainfield-event";
 import { captureBus, CaptureSource, CaptureSourceId } from "../../../core/capture-bus";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -349,7 +350,7 @@ export class GrainfieldElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       --control-cursor-color: var(--grainfield-accent);
@@ -436,9 +437,11 @@ export class GrainfieldElement extends LitElement {
       color: var(--grainfield-accent);
     }
 
+    /* U9 LED audit: recording is RED everywhere — the sequencers' REC law.
+     * Armed keeps the accent (a wait, not a record). */
     .rec-btn.live {
-      background: var(--grainfield-accent);
-      border-color: var(--grainfield-accent);
+      background: var(--rec-color);
+      border-color: var(--rec-color);
       color: var(--darker);
     }
 
@@ -474,5 +477,5 @@ export class GrainfieldElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `;
+  `];
 }

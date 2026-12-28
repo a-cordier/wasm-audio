@@ -21,3 +21,11 @@ import "./components/daw-element";
 // in its session-load path, behind the power overlay. The THEME stepper in
 // the global menu is the picker.
 initTheme();
+
+// Dev handle (U9, eye decision — the __setTheme idiom): velocity→brightness
+// on sequels/dischord pads, parked behind a :root var until the owner's eye
+// picks a side. ON, a pad's depth is its velocity (the rudiment soft/mid/acc
+// idiom, continuous) and CHANCE moves from background to opacity. Never
+// persisted, never shipped as chrome.
+(window as unknown as { __setVelShade: (on: boolean) => void }).__setVelShade = (on) =>
+  document.documentElement.style.setProperty("--vel-shade", on ? "1" : "0");

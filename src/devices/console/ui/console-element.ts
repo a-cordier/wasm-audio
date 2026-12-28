@@ -24,6 +24,7 @@ import { ConsoleController } from "../console-controller";
 import "./channel-strip";
 import "../../../components/device-picker";
 import { DevicePicker, PickerAnchor } from "../../../components/device-picker";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 import "../../../components/common/lcd/lcd-element";
 
 /**
@@ -339,7 +340,7 @@ export class ConsoleElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
     }
@@ -445,5 +446,5 @@ export class ConsoleElement extends LitElement {
     .ghost-strip:hover .ghost-plus {
       opacity: 1;
     }
-  `;
+  `];
 }

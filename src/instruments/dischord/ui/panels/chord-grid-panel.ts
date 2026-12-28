@@ -20,6 +20,7 @@ import { SynthPanel } from "../../../../components/common/synth-panel";
 import { ChordStepData } from "../../pattern-buffer";
 import { chordLabel, QUALITY_NAMES, QUALITY_TAGS } from "../../chords";
 import { Quality } from "../../types";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 import {
   StepRange,
   capturePointer,
@@ -94,6 +95,11 @@ export class ChordGridPanel extends SynthPanel {
   @property({ attribute: false })
   selection: StepRange | null = null;
 
+  /** A velocity drag is in flight: the grid wears the ns-resize cursor so
+   * the hand sees the vertical-drag grammar it is in (U9). */
+  @state()
+  private velDragging = false;
+
   /** Live readout while a velocity drag is in flight (U7's bubble idiom). */
   @state()
   private bubble: { x: number; y: number; text: string } | null = null;
@@ -112,6 +118,7 @@ export class ChordGridPanel extends SynthPanel {
     const g = this.gesture;
     this.gesture = null;
     this.bubble = null;
+    this.velDragging = false;
     if (!g || g.select || g.mode !== "none") return;
     // The press never became a drag: it is the plain click it always was.
     this.onStepClick(g.index);
@@ -133,7 +140,11 @@ export class ChordGridPanel extends SynthPanel {
     return html`
       <div class="grid-container">
         <div
-          class=${classMap({ "step-grid": true, "tie-paint": this.tieMode || this.chanceMode })}
+          class=${classMap({
+            "step-grid": true,
+            "tie-paint": this.tieMode || this.chanceMode,
+            "vel-drag": this.velDragging,
+          })}
           @pointermove=${this.onGridMove}
         >
           ${Array.from({ length: this.steps }, (_, i) => this.renderStep(i))}
@@ -218,6 +229,7 @@ export class ChordGridPanel extends SynthPanel {
       const axis = classifyDrag(e.clientX - g.x, e.clientY - g.y);
       if (axis === "vertical") {
         g.mode = "velocity";
+        this.velDragging = true;
         const step = this.pattern[g.index];
         if (!step || step.degree <= 0) {
           // An empty pad under a velocity drag gets the brush chord first,
@@ -264,9 +276,13 @@ export class ChordGridPanel extends SynthPanel {
     const isBeat = index % 4 === 0;
     const chance = active ? step.chance : 0;
 
+    // The vel-shade eye toggle (U9): each active pad carries its velocity
+    // as a color-mix percentage; inert until :root sets --vel-shade to 1.
+    const velMix = active ? `--step-vel-mix: ${30 + Math.round((step.velocity / 127) * 70)}%` : nothing;
     return html`
       <button
         data-index=${index}
+        style=${velMix}
         class=${classMap({
           step: true,
           active,
@@ -378,7 +394,7 @@ export class ChordGridPanel extends SynthPanel {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
         --control-label-color: var(--light-secondary);
@@ -428,6 +444,12 @@ export class ChordGridPanel extends SynthPanel {
         cursor: crosshair;
       }
 
+      /* A velocity drag is in flight: the whole grid speaks the vertical
+         drag (U9's drag-cursor rule). */
+      .step-grid.vel-drag .step {
+        cursor: ns-resize;
+      }
+
       /* The tie shows as a folded corner in the bottom-right, its diagonal
          rising toward the next step — the same mark as sequels' slide. */
       .tie-mark {
@@ -446,23 +468,34 @@ export class ChordGridPanel extends SynthPanel {
         border-color: var(--lighter);
       }
 
+      /* Velocity -> brightness is an eye decision (U9), parked behind the
+         :root --vel-shade switch (the __setVelShade dev handle): OFF, the
+         pad is flat lit and chance owns the fade; ON, depth = velocity
+         (the rudiment idiom) and chance moves to opacity. */
       .step.active {
-        background: var(--dischord-accent);
+        --pad-mix: calc(100% - var(--vel-shade, 0) * (100% - var(--step-vel-mix, 100%)));
+        background: color-mix(in srgb, var(--dischord-accent) var(--pad-mix), var(--dark-secondary));
         border-color: var(--dischord-accent);
       }
 
       /* Probability tiers fade the pad: the dimmer the cell, the less likely
          the chord. The border keeps full strength so the step stays findable. */
       .step.active.chance-75 {
-        background: color-mix(in srgb, var(--dischord-accent) 70%, var(--dark-secondary));
+        background: color-mix(in srgb, var(--dischord-accent)
+          calc((1 - var(--vel-shade, 0)) * 70% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+        opacity: calc(1 - var(--vel-shade, 0) * 0.25);
       }
 
       .step.active.chance-50 {
-        background: color-mix(in srgb, var(--dischord-accent) 45%, var(--dark-secondary));
+        background: color-mix(in srgb, var(--dischord-accent)
+          calc((1 - var(--vel-shade, 0)) * 45% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+        opacity: calc(1 - var(--vel-shade, 0) * 0.5);
       }
 
       .step.active.chance-25 {
-        background: color-mix(in srgb, var(--dischord-accent) 25%, var(--dark-secondary));
+        background: color-mix(in srgb, var(--dischord-accent)
+          calc((1 - var(--vel-shade, 0)) * 25% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+        opacity: calc(1 - var(--vel-shade, 0) * 0.7);
       }
 
       .step.playhead {
@@ -547,10 +580,6 @@ export class ChordGridPanel extends SynthPanel {
         user-select: none;
       }
 
-      .step:hover {
-        opacity: 0.8;
-      }
-
       .brush-bar {
         display: flex;
         align-items: center;
@@ -618,7 +647,7 @@ export class ChordGridPanel extends SynthPanel {
           grid-template-columns: repeat(4, 1fr);
         }
       }
-    `;
+    `];
   }
 }
 

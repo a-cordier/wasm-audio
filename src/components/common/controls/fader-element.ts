@@ -13,9 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LitElement, html, css, nothing } from "lit";
-import { customElement, property, state, query } from "lit/decorators.js";
+import { LitElement, html, css, PropertyValues } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { classMap } from "lit/directives/class-map.js";
 import { clamp } from "./clamp";
+import { controlReadout, findAncestorSlotName } from "./control-readout";
 import type { FaderSkin } from "./skins/types";
 import { faderChannelStripSkin } from "./skins/fader-channel-strip-skin";
 
@@ -23,10 +25,15 @@ import { faderChannelStripSkin } from "./skins/fader-channel-strip-skin";
 const FINE_SHIFT = 0.1;
 // Keyboard step on the 0..127 throw; Shift+arrow divides it by ten.
 const KEY_STEP = 1;
-// How long the value readout lingers after a gesture ends — long enough
-// to read AND to click it to type. The readout is TOUCH-ONLY (the owner's
-// call): mere mouse travel across a panel must never sprout chrome.
+// The own-echo window after a gesture: a programmatic `.value` set inside
+// it is the panel echoing the gesture, not an external writer, so the
+// flash stays quiet. (The U7 touch bubble was RETIRED on the owner's call
+// once the central readout LCD landed, U9.)
 const LINGER_MS = 1200;
+
+// How long the external-write flash holds after the last write (U9) — a
+// sustained automation sweep keeps re-arming it (same law as knob-element).
+const FLASH_MS = 450;
 
 @customElement("fader-element")
 export class Fader extends LitElement {
@@ -54,20 +61,48 @@ export class Fader extends LitElement {
   @property({ attribute: false })
   public skin: FaderSkin = faderChannelStripSkin;
 
-  @state() private touching = false;
-  @state() private lingering = false;
-  @state() private editing = false;
+  /** Overrides the central readout's CONTEXT ("DRUMS" for a strip…);
+   * unset, the ancestor device-slot's name is the context. */
+  @property({ type: String, attribute: "readout-label" })
+  public readoutLabel?: string;
 
-  @query(".value-input")
-  private valueInput?: HTMLInputElement;
+  @state() private touching = false;
+  private lingering = false;
+
+  // External-write flash (U9): a programmatic `.value` move (MIDI-learn,
+  // strip automation) briefly rings the fader — same contract as the knob.
+  @state() private flashing = false;
 
   private lingerTimer: ReturnType<typeof setTimeout> | null = null;
-  private focusEditing = false;
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  private gestureWrite = false;
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.lingerTimer = null;
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.flashTimer = null;
+  }
+
+  // The flash hooks HERE, not on `change`: `change` fires only on user
+  // gestures, and external writers land as silent `.value` sets — exactly
+  // the ones to mark (see knob-element for the full law).
+  protected willUpdate(changed: PropertyValues) {
+    if (
+      changed.has("value") &&
+      this.hasUpdated &&
+      !this.gestureWrite &&
+      !this.touching &&
+      !this.lingering
+    ) {
+      this.flashing = true;
+      if (this.flashTimer) clearTimeout(this.flashTimer);
+      this.flashTimer = setTimeout(() => {
+        this.flashing = false;
+        this.flashTimer = null;
+      }, FLASH_MS);
+    }
   }
 
   toggleActive(event: MouseEvent) {
@@ -88,7 +123,6 @@ export class Fader extends LitElement {
 
     const destroy = () => {
       this.touching = false;
-      // The click-to-type window: the readout survives the release.
       this.linger();
       document.removeEventListener("mouseup", destroy);
       document.removeEventListener("mousemove", drag);
@@ -114,7 +148,6 @@ export class Fader extends LitElement {
   // scoped and propagation-stopped, so armed-device document shortcuts
   // never see these keys; every other key still bubbles as before.
   onKeyDown(event: KeyboardEvent) {
-    if (this.editing) return;
     const direction =
       event.key === "ArrowUp" || event.key === "ArrowRight" ? 1
       : event.key === "ArrowDown" || event.key === "ArrowLeft" ? -1
@@ -129,14 +162,40 @@ export class Fader extends LitElement {
   // The ONE place `change` fires: user gestures land here. A programmatic
   // `.value` set re-renders silently — same contract as knob-element.
   updateValue(value) {
+    this.gestureWrite = true;
     this.value = clamp({ min: 0, max: 127 }, value);
     this.dispatchEvent(
       new CustomEvent("change", { detail: { value: this.value } })
     );
+    this.publishReadout();
+  }
+
+  /** Commit display-unit text through `parse` (or as a plain number) —
+   * the central readout LCD's typed-entry path (U9). */
+  public applyTypedText(text: string): boolean {
+    const parsed = this.parse
+      ? this.parse(text)
+      : Number.parseFloat(text.replace(",", "."));
+    if (parsed == null || Number.isNaN(parsed)) return false;
+    this.updateValue(parsed);
+    this.linger();
+    return true;
+  }
+
+  // Every gesture tells the central readout LCD it is the last-touched
+  // control; context = ancestor device-slot name (or readout-label).
+  private publishReadout() {
+    controlReadout.publish({
+      context: this.readoutLabel ?? findAncestorSlotName(this),
+      name: this.label ?? "",
+      text: this.displayText,
+      source: this,
+    });
   }
 
   private linger() {
     this.lingering = true;
+    this.publishReadout();
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.lingerTimer = setTimeout(() => {
       this.lingering = false;
@@ -144,89 +203,20 @@ export class Fader extends LitElement {
     }, LINGER_MS);
   }
 
-  private get showReadout(): boolean {
-    return this.touching || this.lingering || this.editing;
-  }
-
   private get displayText(): string {
     if (this.format) return this.format(this.value);
     return String(Math.round(this.value));
   }
 
-  // --- Inline numeric entry: click the value to type it. -----------------
-
-  private startEdit(event: Event) {
-    event.stopPropagation();
-    this.editing = true;
-    this.focusEditing = true;
-  }
-
   updated() {
-    if (this.focusEditing && this.valueInput) {
-      this.focusEditing = false;
-      this.valueInput.focus();
-      this.valueInput.select();
-    }
-  }
-
-  private commitEdit() {
-    if (!this.editing) return;
-    const text = this.valueInput?.value ?? "";
-    this.editing = false;
-    const parsed = this.parse
-      ? this.parse(text)
-      : Number.parseFloat(text.replace(",", "."));
-    if (parsed == null || Number.isNaN(parsed)) return;
-    this.updateValue(parsed);
-    this.linger();
-  }
-
-  private cancelEdit() {
-    this.editing = false;
-  }
-
-  // Typing happens INSIDE the control: no key may leak to the armed
-  // device's document-level shortcuts, so every key event stops here.
-  private onInputKeyDown(event: KeyboardEvent) {
-    event.stopPropagation();
-    if (event.key === "Enter") this.commitEdit();
-    else if (event.key === "Escape") this.cancelEdit();
-  }
-
-  private stopKey(event: KeyboardEvent) {
-    event.stopPropagation();
-  }
-
-  private renderReadout() {
-    if (!this.showReadout) return nothing;
-    return html`
-      <div
-        class="value-bubble"
-        title=${this.editing ? nothing : "click to type a value"}
-        @mousedown=${(e: Event) => e.stopPropagation()}
-        @dblclick=${(e: Event) => e.stopPropagation()}
-        @click=${this.editing ? nothing : this.startEdit}
-      >
-        ${this.editing
-          ? html`<input
-              class="value-input"
-              .value=${this.displayText}
-              spellcheck="false"
-              @keydown=${this.onInputKeyDown}
-              @keyup=${this.stopKey}
-              @keypress=${this.stopKey}
-              @blur=${this.commitEdit}
-            />`
-          : html`<span class="value-text">${this.displayText}</span>`}
-      </div>
-    `;
+    this.gestureWrite = false;
   }
 
   render() {
     const normalizedValue = this.value / 127;
     return html`
       <div
-        class="fader"
+        class=${classMap({ fader: true, "ext-flash": this.flashing })}
         tabindex="0"
         @mousedown="${this.toggleActive}"
         @wheel="${this.onWheel}"
@@ -234,7 +224,6 @@ export class Fader extends LitElement {
         @keydown="${this.onKeyDown}"
       >
         ${this.skin.render({ value: normalizedValue, active: this.touching })}
-        ${this.renderReadout()}
         <label>${this.label}</label>
       </div>
     `;
@@ -268,38 +257,20 @@ export class Fader extends LitElement {
         outline: 1px solid var(--learn-outline-color, transparent);
         outline-offset: 2px;
         border-radius: 4px;
+        /* The external-write flash decays slowly; it strikes fast (below). */
+        transition: box-shadow 0.35s ease-out;
       }
 
-      /* The live readout: LCD-grammar status, floated clear of the fader.
-       * Click it to type (U7). */
-      .value-bubble {
-        position: absolute;
-        bottom: calc(100% + calc(2px * var(--density)));
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 30;
-        background: var(--lcd-screen-background);
-        color: var(--lcd-text-color);
-        border: 1px solid var(--lcd-screen-border-color);
-        border-radius: 2px;
-        padding: calc(1px * var(--density)) calc(4px * var(--density));
-        font-family: "Space Mono", monospace;
-        font-size: calc(9px * var(--density));
-        line-height: 1.4;
-        white-space: nowrap;
-        pointer-events: auto;
-        cursor: text;
+      /* U9: an external writer (MIDI-learn, strip automation) moved this
+       * fader — ring it in the lit color so the eye catches it. */
+      .fader.ext-flash .fader-svg {
+        box-shadow: 0 0 0 2px var(--control-flash-color);
+        transition: box-shadow 0.05s ease-in;
       }
 
-      .value-input {
-        width: 6ch;
-        background: transparent;
-        color: inherit;
-        border: none;
-        outline: none;
-        font: inherit;
-        text-align: center;
-        padding: 0;
+      /* U9: touchable answers the hover — the shared pressable delta. */
+      .fader:hover .fader-svg {
+        filter: brightness(var(--pressable-hover-brightness));
       }
 
       label {

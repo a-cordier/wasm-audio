@@ -24,8 +24,12 @@
  *      directions: no color literals outside src/theme/, and every sheet
  *      defines the same token names (parity — a new token lands everywhere
  *      or nowhere).
- *   2. STRUCTURAL tokens (sizes, widths, timing) are shared across themes
- *      via `structuralTokens` below. Primitive-level defaults
+ *   2. STRUCTURAL tokens (sizes, gaps, radii, borders' weight, fonts,
+ *      timing) are shared across themes via `structuralTokens` below —
+ *      geometry is theme-blind, so switching skins never moves or resizes
+ *      anything (check:conventions fails a sheet that declares a
+ *      non-color value; the --pressable-*-brightness factors are the one
+ *      judged exception). Primitive-level defaults
  *      (`var(--knob-size, 40px)`) stay in the components — the per-device
  *      configurability pattern — because they carry no color.
  *   3. RUNTIME channels (--in-level, --meter-level, --cols…) are data, not
@@ -65,6 +69,23 @@ const structuralTokens = `
     /* Legacy optional hook on selector buttons: nothing sets it today, so it
        must resolve to none (an unset var() would kill the declaration). */
     --box-shadow: none;
+    /* Geometry is theme-blind (owner's call, 2026-12-28, superseding the
+       U2-era per-skin tuck): a label's distance from its gear, a border's
+       weight, a bezel radius, a font stack — identical in every skin, or
+       devices resize and the desk re-packs when the theme steps. The sheets
+       below hold colors (plus the judged brightness factors) ONLY —
+       check:conventions enforces it. Border strokes split color out into
+       their own tokens (--button-border-stroke, --medium) so the shorthand
+       geometry lives here. */
+    --knob-label-gap: 2px;
+    /* For panels that opt out via the loose gap (tape): same value today;
+       the hook stays so a device can choose air if the default tightens. */
+    --knob-label-gap-loose: 2px;
+    --lcd-led-border-radius: 20%;
+    --lcd-screen-border-radius: 0;
+    --main-panel-label-font-family: "Bungee Outline", cursive;
+    --button-border: 1px solid var(--button-border-stroke);
+    --mixer-strip-border: 1px solid var(--medium);
 `;
 
 /* DARK: Catppuccin Mocha on the TE hardware grammar. The structure of
@@ -109,17 +130,12 @@ const darkColors = `
     --control-cursor-color: #cdd6f4;
     --control-top-color: #11111b;
     --control-label-color: var(--moonbeam);
-    --knob-label-gap: -5px;
-    /* For panels that opt out of the tuck (tape): the gear fills the
-       knob box at any size, so a -5px tuck grazes the teeth on small
-       knobs — the device chooses air, the theme supplies the value. */
-    --knob-label-gap-loose: -1px;
 
     --button-disposed-background-color: #313244;
     --button-disposed-label-color: #cdd6f4;
     --button-active-background-color: #11111b;
     --button-active-label-color: #cba6f7;
-    --button-border: 1px solid #45475a;
+    --button-border-stroke: #45475a;
 
     --key-sharp-color: #11111b;
     --key-whole-color: #f5e0dc;
@@ -129,9 +145,7 @@ const darkColors = `
        steps, solo, the play button. */
     --lcd-led-on-color: #cba6f7;
     --lcd-led-off-color: rgba(203, 166, 247, 0.1);
-    --lcd-led-border-radius: 20%;
     --lcd-screen-border-color: #45475a;
-    --lcd-screen-border-radius: 0;
     --lcd-screen-background: #11111b;
     --lcd-text-color: #cdd6f4;
 
@@ -145,9 +159,15 @@ const darkColors = `
      * and from learn's blue, on both sides of the panel value. */
     --grid-selection-color: #89dceb;
     --grid-selection-veil: rgba(137, 220, 235, 0.25);
+    /* Feedback pass (U9): the hover/pressed deltas every pressable rides
+       (filter: brightness — proportional, so lit and unlit states both
+       answer), and the flash a knob/fader shows when an EXTERNAL writer
+       (MIDI-learn, automation) moves it — the lit color, translucent. */
+    --pressable-hover-brightness: 1.25;
+    --pressable-active-brightness: 0.8;
+    --control-flash-color: rgba(203, 166, 247, 0.85);
 
     --main-panel-color: #181825;
-    --main-panel-label-font-family: "Bungee Outline", cursive;
     --main-panel-label-color: var(--lighter);
 
     /* Poly-ticks: Mocha-base panels with a faint per-section tint,
@@ -247,7 +267,6 @@ const darkColors = `
 
     --mixer-bg: #11111b;
     --mixer-strip-bg: #1e1e2e;
-    --mixer-strip-border: 1px solid #313244;
     --mixer-label-color: var(--light-secondary);
     --mixer-fader-track: #313244;
     --mixer-fader-thumb: #cdd6f4;
@@ -354,16 +373,12 @@ const lightColors = `
     --control-cursor-color: #f2f1ec;
     --control-top-color: #17181a;
     --control-label-color: var(--moonbeam);
-    /* The gear ring is visible on light panels (dark knob on light
-       ground), so labels need real clearance. */
-    --knob-label-gap: 2px;
-    --knob-label-gap-loose: 2px;
 
     --button-disposed-background-color: #2e3034;
     --button-disposed-label-color: #f2f1ec;
     --button-active-background-color: #141517;
     --button-active-label-color: #ff4d00;
-    --button-border: 1px solid var(--light-secondary);
+    --button-border-stroke: var(--light-secondary);
 
     --key-sharp-color: #1a1c1e;
     --key-whole-color: #f7f6f2;
@@ -373,9 +388,7 @@ const lightColors = `
        signature orange — steps, solo, the play button. */
     --lcd-led-on-color: #ff4d00;
     --lcd-led-off-color: rgba(255, 77, 0, 0.12);
-    --lcd-led-border-radius: 20%;
     --lcd-screen-border-color: #3a3c3e;
-    --lcd-screen-border-radius: 0;
     --lcd-screen-background: #141517;
     --lcd-text-color: #f2f1ec;
 
@@ -388,9 +401,13 @@ const lightColors = `
      * blue and every device accent, dark enough to read on aluminum. */
     --grid-selection-color: #00829b;
     --grid-selection-veil: rgba(0, 130, 155, 0.22);
+    /* Feedback pass (U9): aluminum hardware shades DOWN under the hand —
+       hover dims a touch, pressed dims more; the flash is the lit orange. */
+    --pressable-hover-brightness: 0.92;
+    --pressable-active-brightness: 0.84;
+    --control-flash-color: rgba(255, 77, 0, 0.8);
 
     --main-panel-color: #e9e8e4;
-    --main-panel-label-font-family: "Bungee Outline", cursive;
     --main-panel-label-color: var(--lighter);
 
     --poly-accent: #008f99;
@@ -477,7 +494,6 @@ const lightColors = `
 
     --mixer-bg: #d6d5d1;
     --mixer-strip-bg: #e5e4e0;
-    --mixer-strip-border: 1px solid #c3c1bb;
     --mixer-label-color: #33353a;
     --mixer-fader-track: #b5b4b0;
     --mixer-fader-thumb: #202225;

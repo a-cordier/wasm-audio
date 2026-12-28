@@ -31,6 +31,7 @@ import { getBindingManager } from "../../control/binding-manager";
 import { OutputStage, getRoutingService } from "../../mixer";
 import "../device-picker";
 import { DevicePicker, PickerAnchor } from "../device-picker";
+import { pressableStyles } from "../common/controls/pressable-styles";
 
 /** Label for the synthetic slot holding the user's own working state. */
 const USER_PRESET = "USER";
@@ -1219,7 +1220,7 @@ export class DeviceSlot extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       width: 100%;
@@ -1352,6 +1353,12 @@ export class DeviceSlot extends LitElement {
       padding: var(--slot-header-pad, 4px 0.75em);
       background: var(--main-panel-color);
       border-radius: 0.5rem 0.5rem 0 0;
+    }
+
+    /* Arrangeable speaks grab; the press flips to grabbing (U9). The HTML5
+     * drag itself shows the browser's move cursor — this covers the press. */
+    .slot-label:active {
+      cursor: grabbing;
     }
 
     .slot-label {
@@ -1572,5 +1579,5 @@ export class DeviceSlot extends LitElement {
       outline: 2px solid var(--led-veil-strong);
       box-shadow: inset 0 0 20px var(--lcd-led-off-color);
     }
-  `;
+  `];
 }

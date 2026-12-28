@@ -20,6 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { LearnOptions } from "../../../../../control/types";
 import { MenuMode } from "../../../types/menu-mode";
 import { PresetOptions } from "../../../presets";
+import { pressableStyles } from "../../../../../components/common/controls/pressable-styles";
 
 @customElement("menu-element")
 export class Menu extends LitElement {
@@ -106,7 +107,7 @@ export class Menu extends LitElement {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
       }
@@ -158,6 +159,6 @@ export class Menu extends LitElement {
         background-color: var(--button-active-background-color);
         color: var(--button-active-label-color);
       }
-    `;
+    `];
   }
 }

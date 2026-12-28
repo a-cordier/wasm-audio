@@ -20,6 +20,7 @@ import { customElement, property } from "lit/decorators.js";
 import "./common/lcd/lcd-element";
 import { themes, ThemeId } from "../theme/tokens.css";
 import { DENSITY_STEPS } from "../theme/theme-controller";
+import { pressableStyles } from "./common/controls/pressable-styles";
 
 const THEME_IDS = Object.keys(themes) as ThemeId[];
 
@@ -79,7 +80,7 @@ export class ThemeBar extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: flex;
       align-items: center;
@@ -131,7 +132,7 @@ export class ThemeBar extends LitElement {
       opacity: var(--preset-ghost-opacity, 0.35);
       cursor: default;
     }
-  `;
+  `];
 }
 
 declare global {

@@ -17,6 +17,7 @@ import { LitElement, html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { OscRouting } from "../../../types/osc-routing";
+import { pressableStyles } from "../../../../../components/common/controls/pressable-styles";
 
 const ROUTING_OPTIONS = [
   { label: "MIX", value: OscRouting.MIX, title: "Crossfade osc1 and osc2" },
@@ -52,7 +53,7 @@ export class OscRoutingSelector extends LitElement {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
         width: 100%;
@@ -96,6 +97,6 @@ export class OscRoutingSelector extends LitElement {
         color: var(--button-active-label-color);
         border-color: var(--button-active-border-color, var(--button-active-label-color));
       }
-    `;
+    `];
   }
 }

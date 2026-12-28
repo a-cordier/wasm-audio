@@ -25,6 +25,7 @@ import { TemplateEvent } from "../types/template-event";
 import { TemplateWave } from "../types/template-params";
 
 import { DIVISIONS, stepDivision } from "../../../core/divisions";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -218,7 +219,7 @@ export class TemplateElement extends LitElement {
     this.controller.setLfoDiv(Math.max(0, Math.min(DIVISIONS.length - 1, next)));
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       /* One Pantone accent per instrument; tints the controls. */
@@ -336,5 +337,5 @@ export class TemplateElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `;
+  `];
 }

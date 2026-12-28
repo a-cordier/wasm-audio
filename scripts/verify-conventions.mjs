@@ -160,6 +160,38 @@ for (const [name, set] of tokenSets) {
 }
 if (tokenSets.size >= 2) notes.push(`  skins: ${tokenSets.size} theme sheets define the same ${refSet.size} color tokens (parity)`);
 
+// 2b. Theme sheets are COLOR-ONLY (owner's rule, 2026-12-28): geometry —
+//     px/em/rem/%/time units, bare numbers, font stacks, border shorthands —
+//     lives in the shared structuralTokens block, identical for every theme,
+//     so layout can never drift per skin again (the dark -5px / light 2px
+//     --knob-label-gap bug: labels moved and devices resized on a theme
+//     switch). One judged exception: *-brightness tokens (U9) — unitless
+//     factors feeding filter: brightness(), a per-skin call like a color.
+const SKIN_COLOR_VALUE =
+  /^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|hsla?\([^)]*\)|color-mix\(.+\)|var\(--[a-z0-9-]+\)|transparent|currentColor)$/;
+let skinValuesChecked = 0;
+for (const name of sheetNames) {
+  const start = tokensSrc.indexOf(`const ${name} = \``);
+  const body = tokensSrc.slice(start, tokensSrc.indexOf("`;", start));
+  for (const m of body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    const [, token, rawValue] = m;
+    const value = rawValue.replace(/\s+/g, " ").trim();
+    skinValuesChecked++;
+    if (/-brightness$/.test(token)) {
+      if (!/^\d+(\.\d+)?$/.test(value)) {
+        failures.push(`theme sheet: ${name} ${token}: ${value} — brightness tokens hold a bare factor, nothing else`);
+      }
+      continue;
+    }
+    if (!SKIN_COLOR_VALUE.test(value)) {
+      failures.push(
+        `theme sheet geometry: ${name} declares ${token}: ${value} — sheets hold colors only; sizes, gaps, radii, borders and fonts go in structuralTokens (shared by every theme)`,
+      );
+    }
+  }
+}
+notes.push(`  skins: ${skinValuesChecked} sheet values are color-only (geometry lives in structuralTokens)`);
+
 // 3. Every var(--x) read WITHOUT a fallback resolves somewhere: a theme sheet,
 //    the structural block, or a component-level definition (catches the next
 //    dead var like the old --light-color).

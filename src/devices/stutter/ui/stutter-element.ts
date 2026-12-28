@@ -23,6 +23,7 @@ import { DIVISIONS, stepDivision } from "../../../core/divisions";
 import { StutterController } from "../stutter-controller";
 import { StutterState, createStutterState } from "../types/stutter-state";
 import { StutterEvent } from "../types/stutter-event";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
@@ -157,7 +158,7 @@ export class StutterElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -290,5 +291,5 @@ export class StutterElement extends LitElement {
       background: var(--stutter-accent);
       color: var(--darker);
     }
-  `;
+  `];
 }

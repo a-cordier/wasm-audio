@@ -21,6 +21,7 @@ import "../../../components/common/panel-wrapper-element";
 import "../../../components/common/row-element";
 import "../../poly-ticks/ui/panels/oscillator/wave-selector-element";
 import { OscillatorMode } from "../../poly-ticks/types/oscillator-mode";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 import "./filter-model-selector-element";
 
 // Control defaults (U7: double-click resets to them) come from the
@@ -407,7 +408,7 @@ export class MonologElement extends LitElement {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       .monolog {
         width: 100%;
         background-color: var(--monolog-panel-color);
@@ -704,6 +705,6 @@ export class MonologElement extends LitElement {
           grid-template-columns: 1fr;
         }
       }
-    `;
+    `];
   }
 }

@@ -20,6 +20,7 @@ import { ControlID } from "../../../../control/types";
 import { ChangeDetail } from "../../../../types/events";
 import { KEY_NAMES, SCALE_NAMES } from "../../chords";
 import { EmitOrder, MAX_STRUM_MS, Voicing } from "../../types";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 import "../../../../components/common/controls/knob-element";
 
 export const enum HarmonyEvent {
@@ -137,7 +138,7 @@ export class HarmonyPanel extends LitElement {
     );
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       container-type: inline-size;
@@ -227,5 +228,5 @@ export class HarmonyPanel extends LitElement {
       color: var(--darker);
       border-color: var(--dischord-accent);
     }
-  `;
+  `];
 }

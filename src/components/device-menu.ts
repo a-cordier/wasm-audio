@@ -19,6 +19,7 @@ import { styleMap } from "lit/directives/style-map.js";
 
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
 import type { DeviceKind } from "../core/types";
+import { pressableStyles } from "./common/controls/pressable-styles";
 
 /** Section order + short labels — the device UI speaks hardware. */
 export const KIND_SECTIONS: Array<{ kind: DeviceKind; label: string }> = [
@@ -91,7 +92,7 @@ export class DeviceMenu extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -123,9 +124,9 @@ export class DeviceMenu extends LitElement {
     }
 
     /* Entries speak the device language: panel-title font in the device's
-     * own accent, on its accent-tinted strip. */
+     * own accent, on its accent-tinted strip. Draggable onto the rack, so
+     * the cursor speaks grab (U9 — click-to-mount still works). */
     .device-btn {
-      cursor: grab;
       display: flex;
       align-items: center;
       min-height: 38px;
@@ -134,8 +135,12 @@ export class DeviceMenu extends LitElement {
       border: none;
       border-left: 3px solid var(--device-accent);
       border-radius: 3px;
-      cursor: pointer;
+      cursor: grab;
       transition: background 0.15s;
+    }
+
+    .device-btn:active {
+      cursor: grabbing;
     }
 
     .device-btn:hover {
@@ -148,5 +153,5 @@ export class DeviceMenu extends LitElement {
       text-align: left;
       color: var(--device-accent);
     }
-  `;
+  `];
 }

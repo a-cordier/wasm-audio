@@ -13,12 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LitElement, html, css, nothing } from "lit";
-import { customElement, property, state, query } from "lit/decorators.js";
+import { LitElement, html, css, PropertyValues } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { clamp } from "./clamp";
 import type { KnobSkin } from "./skins/types";
 import { knobDefaultSkin } from "./skins/knob-default-skin";
+import { controlReadout, findAncestorSlotName } from "./control-readout";
 
 const MIDI_RANGE = {
   min: 0,
@@ -30,11 +31,16 @@ const MIDI_RANGE = {
 const FINE_SHIFT = 0.1;
 const FINE_ALT = 0.25;
 
-// How long the value readout lingers after a gesture ends — long enough
-// to read AND to click it to type, short enough to never feel parked.
-// The readout is TOUCH-ONLY (the owner's call): mere mouse travel across
-// a panel must never sprout chrome.
+// The window after a gesture in which a programmatic `.value` set is the
+// panel's own echo of that gesture, not an external writer — the flash
+// stays quiet inside it. (The U7 touch bubble that used to show here was
+// RETIRED on the owner's call once the central readout LCD landed, U9.)
 const LINGER_MS = 1200;
+
+// How long the external-write flash holds after the last write (U9): long
+// enough to catch the eye, short enough to read as an event — a sustained
+// automation sweep keeps re-arming it, so a moving control stays marked.
+const FLASH_MS = 450;
 
 export interface ValueRange {
   min: number;
@@ -81,22 +87,53 @@ export class Knob extends LitElement {
   @property({ type: Boolean, reflect: true })
   public disabled = false;
 
-  // Readout visibility: touching (drag in progress), a linger window after
-  // any gesture (also the click-to-type window), and inline editing.
-  @state() private touching = false;
-  @state() private lingering = false;
-  @state() private editing = false;
+  /** Overrides the central readout's CONTEXT ("DRUMS" for a strip…);
+   * unset, the ancestor device-slot's name is the context. */
+  @property({ type: String, attribute: "readout-label" })
+  public readoutLabel?: string;
 
-  @query(".value-input")
-  private valueInput?: HTMLInputElement;
+  // touching = drag in progress (skin feedback); lingering = the own-echo
+  // window after any gesture (see LINGER_MS).
+  @state() private touching = false;
+  private lingering = false;
+
+  // External-write flash (U9): a programmatic `.value` move (MIDI-learn,
+  // automation) briefly rings the knob so the eye catches what the hand
+  // didn't do. Gesture writes set `gestureWrite` first, so they never flash.
+  @state() private flashing = false;
 
   private lingerTimer: ReturnType<typeof setTimeout> | null = null;
-  private focusEditing = false;
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  private gestureWrite = false;
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.lingerTimer = null;
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.flashTimer = null;
+  }
+
+  // The flash hooks HERE, not on `change`: knob-element fires `change` only
+  // on user gestures, and external writers (controller setters, the
+  // ParamDirectory) land as silent `.value` sets — exactly the ones to mark.
+  // The first binding (mount/preset restore) is not an event: hasUpdated
+  // gates it out; a write during the user's own gesture window stays quiet.
+  protected willUpdate(changed: PropertyValues) {
+    if (
+      changed.has("value") &&
+      this.hasUpdated &&
+      !this.gestureWrite &&
+      !this.touching &&
+      !this.lingering
+    ) {
+      this.flashing = true;
+      if (this.flashTimer) clearTimeout(this.flashTimer);
+      this.flashTimer = setTimeout(() => {
+        this.flashing = false;
+        this.flashTimer = null;
+      }, FLASH_MS);
+    }
   }
 
   toggleActive() {
@@ -109,7 +146,6 @@ export class Knob extends LitElement {
 
     const destroy = () => {
       this.touching = false;
-      // The click-to-type window: the readout survives the release.
       this.linger();
       document.removeEventListener("mouseup", destroy);
       document.removeEventListener("mousemove", drag);
@@ -137,7 +173,7 @@ export class Knob extends LitElement {
   // propagation, so armed-device document shortcuts never see these keys —
   // every other key still bubbles to the armed KB as before.
   onKeyDown(event: KeyboardEvent) {
-    if (this.disabled || this.editing) return;
+    if (this.disabled) return;
     const direction =
       event.key === "ArrowUp" || event.key === "ArrowRight" ? 1
       : event.key === "ArrowDown" || event.key === "ArrowLeft" ? -1
@@ -161,8 +197,33 @@ export class Knob extends LitElement {
   private setFromGesture(raw: number) {
     const next = clamp(this.range, raw);
     if (next === this.value) return;
+    this.gestureWrite = true;
     this.value = next;
     this.dispatchEvent(new CustomEvent("change", { detail: { value: next } }));
+    this.publishReadout();
+  }
+
+  /** Commit display-unit text through `parse` (or as a plain number) —
+   * the central readout LCD's typed-entry path (U9). */
+  public applyTypedText(text: string): boolean {
+    const parsed = this.parse
+      ? this.parse(text)
+      : Number.parseFloat(text.replace(",", "."));
+    if (parsed == null || Number.isNaN(parsed)) return false;
+    this.setFromGesture(parsed);
+    this.linger();
+    return true;
+  }
+
+  // Every gesture tells the central readout LCD it is the last-touched
+  // control; context = ancestor device-slot name (or readout-label).
+  private publishReadout() {
+    controlReadout.publish({
+      context: this.readoutLabel ?? findAncestorSlotName(this),
+      name: this.label ?? "",
+      text: this.displayText,
+      source: this,
+    });
   }
 
   computeStep(increment, event?: { shiftKey?: boolean; altKey?: boolean }) {
@@ -178,15 +239,12 @@ export class Knob extends LitElement {
 
   private linger() {
     this.lingering = true;
+    this.publishReadout();
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.lingerTimer = setTimeout(() => {
       this.lingering = false;
       this.lingerTimer = null;
     }, LINGER_MS);
-  }
-
-  private get showReadout(): boolean {
-    return !this.disabled && (this.touching || this.lingering || this.editing);
   }
 
   private get displayText(): string {
@@ -196,77 +254,8 @@ export class Knob extends LitElement {
     return this.value.toFixed(decimals);
   }
 
-  // --- Inline numeric entry: click the value to type it. -----------------
-
-  private startEdit(event: Event) {
-    if (this.disabled) return;
-    event.stopPropagation();
-    this.editing = true;
-    this.focusEditing = true;
-  }
-
   updated() {
-    if (this.focusEditing && this.valueInput) {
-      this.focusEditing = false;
-      this.valueInput.focus();
-      this.valueInput.select();
-    }
-  }
-
-  private commitEdit() {
-    if (!this.editing) return;
-    const text = this.valueInput?.value ?? "";
-    this.editing = false;
-    const parsed = this.parse
-      ? this.parse(text)
-      : Number.parseFloat(text.replace(",", "."));
-    if (parsed == null || Number.isNaN(parsed)) return;
-    this.setFromGesture(parsed);
-    this.linger();
-  }
-
-  private cancelEdit() {
-    this.editing = false;
-  }
-
-  // Typing happens INSIDE the control: no key may leak to the armed
-  // device's document-level shortcuts (digits, space, letters are all
-  // meaningful there), so every key event stops here.
-  private onInputKeyDown(event: KeyboardEvent) {
-    event.stopPropagation();
-    if (event.key === "Enter") this.commitEdit();
-    else if (event.key === "Escape") this.cancelEdit();
-  }
-
-  private stopKey(event: KeyboardEvent) {
-    event.stopPropagation();
-  }
-
-  private renderReadout() {
-    if (!this.showReadout) return nothing;
-    // The WHOLE bubble is the click-to-type target — a two-character span
-    // is no target for a hand mid-travel.
-    return html`
-      <div
-        class="value-bubble"
-        title=${this.editing ? nothing : "click to type a value"}
-        @mousedown=${(e: Event) => e.stopPropagation()}
-        @dblclick=${(e: Event) => e.stopPropagation()}
-        @click=${this.editing ? nothing : this.startEdit}
-      >
-        ${this.editing
-          ? html`<input
-              class="value-input"
-              .value=${this.displayText}
-              spellcheck="false"
-              @keydown=${this.onInputKeyDown}
-              @keyup=${this.stopKey}
-              @keypress=${this.stopKey}
-              @blur=${this.commitEdit}
-            />`
-          : html`<span class="value-text">${this.displayText}</span>`}
-      </div>
-    `;
+    this.gestureWrite = false;
   }
 
   private get normalizedValue(): number {
@@ -283,7 +272,7 @@ export class Knob extends LitElement {
       <div class=${classMap(wrapperClasses)}>
         ${this.labelPosition === "left" ? html`<span class="label">${this.label}</span>` : ""}
         <div
-          class="knob-skin-wrapper"
+          class=${classMap({ "knob-skin-wrapper": true, "ext-flash": this.flashing })}
           tabindex=${this.disabled ? -1 : 0}
           @mousedown="${this.toggleActive}"
           @wheel="${this.onWheel}"
@@ -292,7 +281,6 @@ export class Knob extends LitElement {
         >
           ${this.skin.render({ value: this.normalizedValue, active: this.touching })}
         </div>
-        ${this.renderReadout()}
         ${this.labelPosition !== "left" ? html`<span class="label">${this.label}</span>` : ""}
       </div>
     `;
@@ -339,6 +327,25 @@ export class Knob extends LitElement {
         justify-content: center;
         outline: none;
         border-radius: 50%;
+        /* The external-write flash decays slowly; it strikes fast (below). */
+        transition: box-shadow 0.35s ease-out;
+      }
+
+      /* U9: an external writer (MIDI-learn, automation) moved this knob —
+       * ring it in the lit color so the eye catches the machine's hand. */
+      .knob-skin-wrapper.ext-flash {
+        box-shadow: 0 0 0 2px var(--control-flash-color);
+        transition: box-shadow 0.05s ease-in;
+      }
+
+      /* U9: touchable answers the hover — the same proportional delta every
+       * pressable rides; ghosted knobs stay inert. */
+      .knob-skin-wrapper:hover .knob-svg {
+        filter: brightness(var(--pressable-hover-brightness));
+      }
+
+      :host([disabled]) .knob-skin-wrapper:hover .knob-svg {
+        filter: none;
       }
 
       /* Keyboard focus only — a mouse grab never draws the ring. */
@@ -356,50 +363,12 @@ export class Knob extends LitElement {
         border-radius: 50%;
       }
 
-      /* The live readout: LCD-grammar status, floated clear of the knob so
-       * it never shifts the layout. Click it to type (U7). */
-      .value-bubble {
-        position: absolute;
-        bottom: calc(100% + calc(2px * var(--density)));
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 30;
-        background: var(--lcd-screen-background);
-        color: var(--lcd-text-color);
-        border: 1px solid var(--lcd-screen-border-color);
-        border-radius: 2px;
-        padding: calc(1px * var(--density)) calc(4px * var(--density));
-        font-family: "Space Mono", monospace;
-        font-size: calc(9px * var(--density));
-        line-height: 1.4;
-        white-space: nowrap;
-        pointer-events: auto;
-        cursor: text;
-      }
-
-      .label-left .value-bubble {
-        left: auto;
-        right: 0;
-        transform: none;
-      }
-
-      .value-input {
-        width: 6ch;
-        background: transparent;
-        color: inherit;
-        border: none;
-        outline: none;
-        font: inherit;
-        text-align: center;
-        padding: 0;
-      }
-
       .label {
         font-size: var(--control-label-font-size);
         color: var(--control-label-color);
         display: flex;
         justify-content: center;
-        margin-top: var(--knob-label-gap, -5px);
+        margin-top: var(--knob-label-gap, 2px);
       }
 
       .label-left .label {

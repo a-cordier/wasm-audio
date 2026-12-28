@@ -24,6 +24,7 @@ import { ControlID } from "../../../../../control/types";
 import { DIVISIONS, stepDivision } from "../../../../../core/divisions";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
 import { classMap } from "lit/directives/class-map.js";
+import { pressableStyles } from "../../../../../components/common/controls/pressable-styles";
 
 import "../../../../../components/common/lcd/lcd-element";
 
@@ -118,7 +119,7 @@ export class Lfo extends SynthPanel {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         --panel-wrapper-background-color: var(--lfo-panel-color);
         /* Narrow panel: shrink the wave buttons so their gap matches the wider
@@ -235,6 +236,6 @@ export class Lfo extends SynthPanel {
         color: var(--control-label-color);
         font-size: 0.8em;
       }
-    `;
+    `];
   }
 }

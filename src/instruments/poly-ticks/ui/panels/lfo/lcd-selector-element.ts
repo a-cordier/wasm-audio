@@ -19,6 +19,7 @@ import { classMap } from "lit/directives/class-map.js";
 
 import "../../../../../components/common/lcd/lcd-element";
 import { SelectOptions } from "../../../../../types/select-option";
+import { pressableStyles } from "../../../../../components/common/controls/pressable-styles";
 
 @customElement("lcd-selector-element")
 export class LCDSelector extends LitElement {
@@ -80,7 +81,7 @@ export class LCDSelector extends LitElement {
 
   static get styles() {
     // noinspection CssUnresolvedCustomProperty
-    return css`
+    return [pressableStyles, css`
       .lcd-selector {
         display: flex;
         flex-direction: column;
@@ -127,6 +128,6 @@ export class LCDSelector extends LitElement {
 
         cursor: auto;
       }
-    `;
+    `];
   }
 }

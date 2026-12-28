@@ -23,6 +23,7 @@ import { AutomationController } from "../automation-controller";
 import { AutomationState, createAutomationState, SHAPES, DIVISIONS } from "../types/automation-state";
 import { stepDivision } from "../../../core/divisions";
 import { AutomationEvent } from "../types/automation-event";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 import {
   PatternClipboard,
   capturePointer,
@@ -522,7 +523,7 @@ export class AutomationElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -716,5 +717,5 @@ export class AutomationElement extends LitElement {
       border-color: var(--automation-accent);
       color: var(--darker);
     }
-  `;
+  `];
 }

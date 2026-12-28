@@ -330,12 +330,66 @@ clears on pattern switch; worklet pattern-switch contract untouched
 (edits are SAB writes, as before). **Parked for U9**: velocity→pad
 brightness (collides with the chance dim tiers — needs the eye).
 
-### U9. [ ] Feedback pass — every element answers the hand
+### U9. [x] Feedback pass — done 2026-12-28
 Hover states, active/pressed states, drag cursors, value flashes on
 external writes (MIDI-learn, automation park/release), and the
 record/burst LEDs audit: nothing you can touch should look inert, nothing
 inert should look touchable (ghosting already carries the second half —
 finish the first). Cheap, wide, last — it polishes whatever B/C/D built.
+
+**As built (uncommitted — the eye is the QA):** one shared sheet,
+`src/components/common/controls/pressable-styles.ts`, prepended to every
+button-bearing component (43): hover brightens, pressed shades and sinks
+0.5px — `filter: brightness()` on the new `--pressable-hover/-active-
+brightness` tokens (dark lifts 1.25/0.8, light aluminum shades 0.92/0.84),
+`:where()`-wrapped so any component rule overrides; disabled stays inert.
+Knob/fader svgs answer hover the same way; the OUTPUT pill (a div) carries
+the pair by hand; rudiment's div cells get the hover explicitly.
+**External-write flash**: a silent `.value` set on knob/fader (controller
+setters — MIDI-learn, automation, strip automation; `change` never fires
+there by contract) rings the control in `--control-flash-color` for 450 ms,
+re-armed per write so a MOTION sweep stays marked; gated by hasUpdated
+(mount/preset bindings never flash) and by the gesture/linger window.
+**Central control readout** (the U7 hand-over sketch): knob/fader publish
+{context, name, text, source} on every gesture through the
+`control-readout` singleton (context = ancestor device-slot name, or
+`readout-label`); a `<control-readout>` LCD docks in the transport menu
+beside OUTPUT, speaking the menu row's voice — 11px Silkscreen at full
+`--lcd-text-color`, uppercase; when the glass runs out the CONTEXT
+ellipsizes first (dimmed 0.7 for hierarchy) and the control's NAME and
+value never give way — and doubles as click-to-type (writes back through
+the source's own parse/clamp; proven: typed "2.5" → strip EQ +2.5 dB).
+Empty state = "TOUCH A CONTROL" at full glow (the owner's call: a
+ghosted screen read as broken gear; a deliberate LCD-voice exception to
+the no-explainer rule). The U7 touch bubble is RETIRED (the owner's
+call, eye decision B settled): the LCD is the one value readout and the
+one typing target; `linger` survives in the primitives only as the
+own-echo flash gate. Cost noticed: at a 1024px window the 140px LCD
+wraps OUTPUT onto a third menu line (two lines again at SIZE 90/80 or
+wider windows).
+**Drag cursors**: slot label and rail entries grab/grabbing (entries were
+pointer), velocity drags flip all three sequencer grids to ns-resize for
+the gesture (MOTION's lane and SONG cells already spoke it).
+**LED audit**: one physical idiom everywhere (dark well, colored fill +
+glow — MIDI ports, GR, burst, AUDIO IN); the one outlier fixed —
+grainfield's RECORDING state was accent-green, now `--rec-color` red (the
+sequencers' REC law; ARMED keeps the accent as a wait). Red-lit states
+letter like every lit button — `color: var(--darker)`, the chassis color
+(light-on-red in the light skin, where `--lighter` was reading as black
+ink): the three sequencer RECs, grainfield live, strip MUTE.
+`lcd-element`'s two pre-guard literal fallbacks (`gray`/`darkslategray`)
+dropped.
+**Velocity→brightness on pads** (the U8 collision): built behind the
+`__setVelShade(true)` dev handle (`--vel-shade` on :root, never
+persisted) — ON, sequels/dischord pads take depth = velocity (rudiment's
+soft/mid/acc idiom, continuous: 30–100% accent mix) and CHANCE moves from
+background to opacity, the rudiment separation; OFF is bit-identical to
+the shipped look. Screenshots both ways, both themes — the eye picks.
+`midi-control-wrapper.ts` (zero consumers) removed. Verified: npm run
+check green (177-token parity), live on a scratch :5177 — flash, readout
+round-trip, hold-repeat (9 steps/s), cursors, both themes, SIZE
+100/90/80, zero console errors; scratch state restored, server + launch
+entry removed.
 
 ## Phase E — small screens (bonus, not mandatory)
 

@@ -18,6 +18,7 @@ import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { OutputStage, DEFAULT_OUTPUT_GAIN, faderToGain, gainToFader } from "../mixer";
+import { pressableStyles } from "./common/controls/pressable-styles";
 import "./common/controls/knob-element";
 
 /** GR LED threshold: light once the limiter actually bites. */
@@ -230,7 +231,7 @@ export class OutputStrip extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       user-select: none;
@@ -252,6 +253,17 @@ export class OutputStrip extends LitElement {
 
     .status.active {
       border-color: var(--transport-active-color);
+    }
+
+    /* U9: the pill is a button in all but tag — it answers like one (the
+     * shared sheet only reaches <button>s). */
+    .status:hover {
+      filter: brightness(var(--pressable-hover-brightness));
+    }
+
+    .status:active {
+      filter: brightness(var(--pressable-active-brightness));
+      transform: translateY(0.5px);
     }
 
     .meter {
@@ -340,5 +352,5 @@ export class OutputStrip extends LitElement {
       color: var(--mixer-db-color);
       white-space: nowrap;
     }
-  `;
+  `];
 }

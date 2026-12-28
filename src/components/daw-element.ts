@@ -70,6 +70,7 @@ import { setTheme, setDensity, sanitizeThemeId, sanitizeDensity } from "../theme
 import type { ThemeId } from "../theme/tokens.css";
 import type { PresetBar } from "./preset-bar";
 import "./output-strip";
+import "./control-readout-element";
 import "../instruments/poly-ticks/register";
 import "../instruments/monolog/register";
 import "../instruments/sequels/register";
@@ -1768,6 +1769,7 @@ export class Daw extends LitElement {
           @preset-export=${this.onPresetExport}
           @preset-import=${this.onPresetImport}
         ></preset-bar>
+        <control-readout slot="menu"></control-readout>
         <output-strip
           slot="menu"
           .output=${this.outputStage}

@@ -36,6 +36,7 @@ import { PatternEvent } from "./panels/pattern-selector-panel";
 import { StepData } from "./panels/step-grid-panel";
 import { SynthChangeEvent } from "../../../types/events";
 import type { Plugin } from "../../../core/types";
+import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 import {
   PatternClipboard,
   StepRange,
@@ -788,7 +789,7 @@ export class SequencerElement extends LitElement {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         display: block;
         width: 100%;
@@ -864,7 +865,7 @@ export class SequencerElement extends LitElement {
         background: var(--medium);
       }
 
-    `;
+    `];
   }
 }
 

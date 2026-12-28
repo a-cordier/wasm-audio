@@ -19,6 +19,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { LANE_LABEL_MAX, MAX_RATCHET, VELOCITY_LEVELS } from "../../types";
 import { capturePointer, classifyDrag, dragVelocity } from "../../../../components/common/grid/step-gestures";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 
 /** A selected run of steps on one lane (the lane the sweep started on). */
 export interface LaneSelection {
@@ -119,6 +120,11 @@ export class DrumGridPanel extends LitElement {
   @state()
   private bubble: { x: number; y: number; text: string } | null = null;
 
+  /** A velocity drag is in flight: the grid wears the ns-resize cursor so
+   * the hand sees the vertical-drag grammar it is in (U9). */
+  @state()
+  private velDragging = false;
+
   private drag: {
     lane: number;
     kind: GridMode | "select" | "velocity";
@@ -137,6 +143,7 @@ export class DrumGridPanel extends LitElement {
   private onPointerUp = () => {
     this.drag = null;
     this.bubble = null;
+    this.velDragging = false;
   };
 
   connectedCallback() {
@@ -154,7 +161,7 @@ export class DrumGridPanel extends LitElement {
   render() {
     const first = this.page * PAGE_STEPS;
     return html`
-      <div class="grid" @pointermove=${this.onPointerMove}>
+      <div class=${classMap({ grid: true, "vel-drag": this.velDragging })} @pointermove=${this.onPointerMove}>
         ${this.pattern.map((row, lane) => this.renderLane(row, lane, first))}
         ${this.bubble
           ? html`<div class="value-bubble" style="left: ${this.bubble.x}px; top: ${this.bubble.y}px">${this.bubble.text}</div>`
@@ -330,6 +337,7 @@ export class DrumGridPanel extends LitElement {
         // Vertical drag on a pad = velocity (U8): the down cell rides the
         // drag — continuous 1..127, past the three brush tiers.
         d.kind = "velocity";
+        this.velDragging = true;
         d.pending = false;
       } else if (axis === "horizontal") {
         d.pending = false;
@@ -381,7 +389,7 @@ export class DrumGridPanel extends LitElement {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       --cell-height: var(--rudiment-cell-height, 16px);
@@ -475,6 +483,18 @@ export class DrumGridPanel extends LitElement {
       background: var(--rudiment-cell-color, var(--dark-secondary));
       cursor: pointer;
       position: relative;
+    }
+
+    /* U9: touchable answers the hover — the shared pressable delta (cells
+       are divs, so the shared button sheet can't carry it here). */
+    .cell:not(.ghost):hover {
+      filter: brightness(var(--pressable-hover-brightness));
+    }
+
+    /* A velocity drag is in flight: the whole grid speaks the vertical
+       drag (U9's drag-cursor rule). */
+    .grid.vel-drag .cell {
+      cursor: ns-resize;
     }
 
     .cell.alt {
@@ -575,5 +595,5 @@ export class DrumGridPanel extends LitElement {
     .lane.muted .cell.ghost {
       opacity: 0.15;
     }
-  `;
+  `];
 }

@@ -17,6 +17,7 @@ import { LitElement, html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { FilterMode } from "../../../types/filter-mode";
+import { pressableStyles } from "../../../../../components/common/controls/pressable-styles";
 
 @customElement("filter-selector-element")
 export class FilterSelector extends LitElement {
@@ -88,7 +89,7 @@ export class FilterSelector extends LitElement {
 
   static get styles() {
     // noinspection CssUnresolvedCustomProperty
-    return css`
+    return [pressableStyles, css`
       :host {
         width: 100%;
         font-size: 0.5em;
@@ -131,6 +132,6 @@ export class FilterSelector extends LitElement {
         border-color: var(--button-active-label-color);
         color: var(--button-active-label-color);
       }
-    `;
+    `];
   }
 }

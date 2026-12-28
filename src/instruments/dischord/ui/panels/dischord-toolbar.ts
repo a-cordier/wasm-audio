@@ -19,6 +19,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { ControlID } from "../../../../control/types";
 import { ChangeDetail } from "../../../../types/events";
 import { SUBDIVISIONS, SUBDIVISION_NAMES, TransportState } from "../../types";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 
 export const enum ToolbarEvent {
   PLAY_PAUSE = "play-pause",
@@ -234,7 +235,7 @@ export class DischordToolbar extends LitElement {
     );
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     .ghosted {
       opacity: 0.45;
     }
@@ -324,10 +325,11 @@ export class DischordToolbar extends LitElement {
       --rec-color: var(--dischord-miss-color);
     }
 
+    /* Lit-button legend (U9): the chassis color, like every lit state. */
     .rec-btn.active {
       background: var(--rec-color);
       border-color: var(--rec-color);
-      color: var(--lighter);
+      color: var(--darker);
     }
 
     .rec-btn.flash {
@@ -385,5 +387,5 @@ export class DischordToolbar extends LitElement {
       color: var(--darker);
       border-color: var(--dischord-accent);
     }
-  `;
+  `];
 }

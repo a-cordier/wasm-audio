@@ -6,6 +6,7 @@ import { VoiceConfigState, createVoiceState } from "../../../types/voice";
 import { VoiceMode } from "../../../types/voice-mode";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+import { pressableStyles } from "../../../../../components/common/controls/pressable-styles";
 
 // Control defaults (U7: double-click resets to them) come from the
 // instrument's default voice state — the no-arg factory IS the default patch.
@@ -62,7 +63,7 @@ export class VoiceConfigElement extends SynthPanel {
   }
 
   static get styles() {
-    return css`
+    return [pressableStyles, css`
       :host {
         --panel-wrapper-background-color: var(--voice-config-panel-color, var(--filter-mod-panel-color));
         --knob-size: var(--control-size-sm, 30px);
@@ -137,6 +138,6 @@ export class VoiceConfigElement extends SynthPanel {
         }
         :host { --knob-size: var(--control-size-md, 40px); }
       }
-    `;
+    `];
   }
 }

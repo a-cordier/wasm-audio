@@ -18,6 +18,7 @@ import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { ChangeDetail } from "../../../../types/events";
 import { BANK_COUNT, BANK_NAMES, BANK_SIZE, SwitchMode } from "../../types";
+import { pressableStyles } from "../../../../components/common/controls/pressable-styles";
 
 export const enum PatternEvent {
   SELECT_SLOT = "select-slot",
@@ -121,7 +122,7 @@ export class DrumSelectorPanel extends LitElement {
     );
   }
 
-  static styles = css`
+  static styles = [pressableStyles, css`
     :host {
       display: block;
       container-type: inline-size;
@@ -260,5 +261,5 @@ export class DrumSelectorPanel extends LitElement {
           "slots";
       }
     }
-  `;
+  `];
 }
