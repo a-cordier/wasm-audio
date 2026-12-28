@@ -160,6 +160,24 @@ export class DrumPatternBuffer {
     this.ratchets.copyWithin(to * PATTERN_BYTES, from * PATTERN_BYTES, (from + 1) * PATTERN_BYTES);
   }
 
+  /**
+   * Rotates every lane `delta` steps to the right (negative = left), each
+   * within its OWN effective length — the polymeter rule: a lane cycling 5
+   * steps rotates over those 5, so the groove's internal offsets survive.
+   * Hits, chance and ratchet travel together.
+   */
+  rotate(pattern: number, delta: number): void {
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      const length = this.effectiveLaneLength(pattern, lane);
+      const d = ((delta % length) + length) % length;
+      if (d === 0) continue;
+      const start = this.offset(pattern, lane, 0);
+      rotateRegion(this.hits, start, length, d);
+      rotateRegion(this.chances, start, length, d);
+      rotateRegion(this.ratchets, start, length, d);
+    }
+  }
+
   /** Clears the hits and their feel; lengths are the pattern's shape and stay. */
   clear(pattern: number): void {
     this.hits.fill(0, pattern * PATTERN_BYTES, (pattern + 1) * PATTERN_BYTES);
@@ -173,5 +191,13 @@ export class DrumPatternBuffer {
     this.laneLengths.fill(0);
     this.chances.fill(0);
     this.ratchets.fill(0);
+  }
+}
+
+/** Shifts view[start..start+length) by d to the right, wrapping. */
+function rotateRegion(view: Uint8Array, start: number, length: number, d: number): void {
+  const src = view.slice(start, start + length);
+  for (let i = 0; i < length; i++) {
+    view[start + i] = src[(((i - d) % length) + length) % length];
   }
 }

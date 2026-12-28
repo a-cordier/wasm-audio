@@ -565,6 +565,13 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index: to } }));
   }
 
+  /** Rotates the pattern ±1 step (or more) within its length, feel included. */
+  rotatePattern(delta: number, index = this.selectedPattern): void {
+    this.node?.pattern.rotate(index, delta);
+    this.scheduleAutosave();
+    this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index } }));
+  }
+
   get scale(): number {
     return this._scale;
   }

@@ -142,6 +142,27 @@ export class PatternBuffer {
     this.chances.copyWithin(to * MAX_STEPS, from * MAX_STEPS, (from + 1) * MAX_STEPS);
   }
 
+  /**
+   * Rotates the pattern `delta` steps to the right (negative = left) within
+   * its own length, notes and chances together — the U8 nudge. Steps past
+   * the length are untouched: they are outside the cycle.
+   */
+  rotate(pattern: number, delta: number): void {
+    const length = this.getLength(pattern);
+    const d = ((delta % length) + length) % length;
+    if (d === 0) return;
+    const base = pattern * PATTERN_BYTES;
+    const chanceBase = pattern * MAX_STEPS;
+    const slots = this.view.slice(base, base + length * STEP_SLOT_SIZE);
+    const chances = this.chances.slice(chanceBase, chanceBase + length);
+    for (let i = 0; i < length; i++) {
+      const from = (((i - d) % length) + length) % length;
+      this.view[base + i * STEP_SLOT_SIZE] = slots[from * STEP_SLOT_SIZE];
+      this.view[base + i * STEP_SLOT_SIZE + 1] = slots[from * STEP_SLOT_SIZE + 1];
+      this.chances[chanceBase + i] = chances[from];
+    }
+  }
+
   clear(pattern: number): void {
     this.view.fill(0, pattern * PATTERN_BYTES, (pattern + 1) * PATTERN_BYTES);
     this.chances.fill(0, pattern * MAX_STEPS, (pattern + 1) * MAX_STEPS);

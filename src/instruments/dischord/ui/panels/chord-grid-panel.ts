@@ -14,12 +14,19 @@
  * limitations under the License.
  */
 import { html, css, nothing } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { SynthPanel } from "../../../../components/common/synth-panel";
 import { ChordStepData } from "../../pattern-buffer";
 import { chordLabel, QUALITY_NAMES, QUALITY_TAGS } from "../../chords";
 import { Quality } from "../../types";
+import {
+  StepRange,
+  capturePointer,
+  classifyDrag,
+  dragVelocity,
+  inRange,
+} from "../../../../components/common/grid/step-gestures";
 
 export interface ChordBrush {
   degree: number;
@@ -83,12 +90,57 @@ export class ChordGridPanel extends SynthPanel {
   @property({ type: Number })
   voices = 3;
 
+  /** The selected step range (element-owned; Shift+drag/click/arrows). */
+  @property({ attribute: false })
+  selection: StepRange | null = null;
+
+  /** Live readout while a velocity drag is in flight (U7's bubble idiom). */
+  @state()
+  private bubble: { x: number; y: number; text: string } | null = null;
+
+  private gesture: {
+    index: number;
+    x: number;
+    y: number;
+    select: boolean;
+    mode: "none" | "velocity" | "inert";
+    startVelocity: number;
+    rect: DOMRect;
+  } | null = null;
+
+  private onWindowUp = () => {
+    const g = this.gesture;
+    this.gesture = null;
+    this.bubble = null;
+    if (!g || g.select || g.mode !== "none") return;
+    // The press never became a drag: it is the plain click it always was.
+    this.onStepClick(g.index);
+  };
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("pointerup", this.onWindowUp);
+    window.addEventListener("pointercancel", this.onWindowUp);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener("pointerup", this.onWindowUp);
+    window.removeEventListener("pointercancel", this.onWindowUp);
+  }
+
   render() {
     return html`
       <div class="grid-container">
-        <div class=${classMap({ "step-grid": true, "tie-paint": this.tieMode || this.chanceMode })}>
+        <div
+          class=${classMap({ "step-grid": true, "tie-paint": this.tieMode || this.chanceMode })}
+          @pointermove=${this.onGridMove}
+        >
           ${Array.from({ length: this.steps }, (_, i) => this.renderStep(i))}
         </div>
+        ${this.bubble
+          ? html`<div class="value-bubble" style="left: ${this.bubble.x}px; top: ${this.bubble.y}px">${this.bubble.text}</div>`
+          : nothing}
         <div class="brush-bar">
           <button
             class=${classMap({ "note-btn": true, "tie-btn": true, active: this.tieMode })}
@@ -117,9 +169,79 @@ export class ChordGridPanel extends SynthPanel {
               <button class="note-btn" @click=${() => this.adjustBrush({ velocity: clamp(this.brush.velocity + 10, 1, 127) })}>+10</button>
             </div>
           </div>
+          <div class="brush-group">
+            <label class="brush-label">ROT</label>
+            <div class="note-controls">
+              <button class="note-btn" title="Rotate the pattern one step left (wraps)" @click=${() => this.emit("pattern-rotate", { delta: -1 })}>◀</button>
+              <button class="note-btn" title="Rotate the pattern one step right (wraps)" @click=${() => this.emit("pattern-rotate", { delta: 1 })}>▶</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
+  }
+
+  // --- The U8 gesture pack: Shift+drag selects, vertical drag = velocity,
+  // --- a plain press that never crosses the slop stays the brush click.
+
+  private onStepDown(e: PointerEvent, index: number) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    capturePointer(e.currentTarget as HTMLElement, e);
+    const rect = (this.shadowRoot!.querySelector(".grid-container") as HTMLElement).getBoundingClientRect();
+    const step = this.pattern[index];
+    this.gesture = {
+      index,
+      x: e.clientX,
+      y: e.clientY,
+      select: e.shiftKey,
+      mode: "none",
+      startVelocity: step && step.degree > 0 ? step.velocity : this.brush.velocity,
+      rect,
+    };
+    this.emit("step-press", { index, select: e.shiftKey });
+  }
+
+  private onGridMove = (e: PointerEvent) => {
+    const g = this.gesture;
+    if (!g || (e.buttons & 1) === 0) return;
+
+    if (g.select) {
+      const hit = this.shadowRoot?.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      if (hit?.dataset.index !== undefined) {
+        this.emit("step-sweep", { index: Number(hit.dataset.index) });
+      }
+      return;
+    }
+
+    if (g.mode === "none") {
+      const axis = classifyDrag(e.clientX - g.x, e.clientY - g.y);
+      if (axis === "vertical") {
+        g.mode = "velocity";
+        const step = this.pattern[g.index];
+        if (!step || step.degree <= 0) {
+          // An empty pad under a velocity drag gets the brush chord first,
+          // then rides the drag — paint and ride in one gesture.
+          this.emit("step-toggle", { index: g.index, ...this.brush, action: "on", tie: this.tieMode });
+        }
+      } else if (axis === "horizontal") {
+        g.mode = "inert";
+      }
+    }
+
+    if (g.mode === "velocity") {
+      const velocity = dragVelocity(g.startVelocity, g.y, e.clientY, e.shiftKey);
+      this.emit("step-velocity", { index: g.index, velocity });
+      this.bubble = {
+        x: e.clientX - g.rect.left,
+        y: e.clientY - g.rect.top - 18,
+        text: `VEL ${velocity}`,
+      };
+    }
+  };
+
+  private emit(type: string, detail: object) {
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
   private brushStepper(label: string, value: string, adjust: (delta: number) => void) {
@@ -144,6 +266,7 @@ export class ChordGridPanel extends SynthPanel {
 
     return html`
       <button
+        data-index=${index}
         class=${classMap({
           step: true,
           active,
@@ -154,10 +277,11 @@ export class ChordGridPanel extends SynthPanel {
           beat: isBeat,
           cursor: index === this.editCursor,
           miss: index === this.missStep,
+          selected: inRange(this.selection, index),
         })}
-        @click=${() => this.onStepClick(index)}
+        @pointerdown=${(e: PointerEvent) => this.onStepDown(e, index)}
         title=${active
-          ? `${chordLabel(step.degree, step.octave, step.quality, this.keyRoot, this.scale, this.voices)}${step.tie ? " (tie)" : ""}${chance > 0 ? ` · ${chance}%` : ""}`
+          ? `${chordLabel(step.degree, step.octave, step.quality, this.keyRoot, this.scale, this.voices)} · v${step.velocity}${step.tie ? " (tie)" : ""}${chance > 0 ? ` · ${chance}%` : ""}`
           : ""}
       >
         ${active && step.octave !== 0 ? html`<span class="oct-mark">${octaveLabel(step.octave)}</span>` : nothing}
@@ -262,6 +386,7 @@ export class ChordGridPanel extends SynthPanel {
       }
 
       .grid-container {
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -278,6 +403,8 @@ export class ChordGridPanel extends SynthPanel {
         grid-template-columns: repeat(16, 1fr);
         gap: 3px;
         width: 100%;
+        touch-action: none;
+        user-select: none;
       }
 
       .step {
@@ -345,6 +472,39 @@ export class ChordGridPanel extends SynthPanel {
 
       .step.playhead:not(.active) {
         background: color-mix(in srgb, var(--dischord-accent) 30%, transparent);
+      }
+
+      /* The selection: an inset ring in the selection hue (its own token —
+         apart from the lit state, learn and every accent), with a veil fill
+         where the pad is empty. Playhead glow stacks on top. */
+      .step.selected {
+        box-shadow: inset 0 0 0 2px var(--grid-selection-color);
+        border-color: var(--grid-selection-color);
+      }
+
+      .step.selected:not(.active) {
+        background: var(--grid-selection-veil);
+      }
+
+      .step.playhead.selected {
+        box-shadow: 0 0 6px 2px var(--dischord-accent), inset 0 0 0 2px var(--grid-selection-color);
+      }
+
+      /* The velocity drag's live readout — U7's touch-only bubble, grid-sized. */
+      .value-bubble {
+        position: absolute;
+        z-index: 30;
+        transform: translate(-50%, -100%);
+        background: var(--lcd-screen-background);
+        color: var(--lcd-text-color);
+        border: 1px solid var(--lcd-screen-border-color);
+        border-radius: 2px;
+        padding: calc(1px * var(--density)) calc(4px * var(--density));
+        font-family: "Space Mono", monospace;
+        font-size: calc(9px * var(--density));
+        line-height: 1.4;
+        white-space: nowrap;
+        pointer-events: none;
       }
 
       /* Step-record cursor: where the next captured chord lands. */

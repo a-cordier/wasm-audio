@@ -23,9 +23,23 @@ import { AutomationController } from "../automation-controller";
 import { AutomationState, createAutomationState, SHAPES, DIVISIONS } from "../types/automation-state";
 import { stepDivision } from "../../../core/divisions";
 import { AutomationEvent } from "../types/automation-event";
+import {
+  PatternClipboard,
+  capturePointer,
+  inRange,
+  normalizedRange,
+  releasePointer,
+  rotatedFrom,
+  StepRange,
+} from "../../../components/common/grid/step-gestures";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/lcd/lcd-element";
+
+/** What Ctrl/Cmd+C puts on the device-kind clipboard: the selected bars'
+ * values, or the whole lane. Module-scoped, so a copy pastes across MOTION
+ * instances. U8's grammar on the module's one grid. */
+const stepClipboard = new PatternClipboard<number[]>();
 
 /**
  * The MOTION panel: TARGET picks the automated address (device + param LCD
@@ -55,6 +69,19 @@ export class AutomationElement extends LitElement {
 
   /** True between lane pointer-down and up — one session save per gesture. */
   private painting = false;
+
+  /** True while a Shift+drag sweeps a bar selection. */
+  private selecting = false;
+
+  /** Selection anchor/head (bar indices); head < 0 = no selection. */
+  @state() private selAnchor = -1;
+  @state() private selHead = -1;
+
+  private get selection(): StepRange | null {
+    return this.selAnchor >= 0 && this.selHead >= 0
+      ? normalizedRange(this.selAnchor, this.selHead)
+      : null;
+  }
 
   // rAF indicator (playhead + output meter) — mixer-meter idiom: direct,
   // value-quantized DOM writes outside Lit's render loop. The browser
@@ -202,20 +229,152 @@ export class AutomationElement extends LitElement {
 
   private onLaneDown(e: PointerEvent) {
     if (!this.stepMode) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    capturePointer(e.currentTarget as HTMLElement, e);
+    const index = this.laneIndex(e);
+    // Shift+drag/click = select a bar range — U8's one grammar; a plain
+    // press re-anchors and paints as it always has.
+    if (e.shiftKey) {
+      this.selecting = true;
+      if (this.selAnchor < 0) this.selAnchor = index;
+      this.selHead = index;
+      return;
+    }
+    this.selAnchor = index;
+    this.selHead = -1;
     this.painting = true;
     this.lastPaint = null;
     this.paintStep(e);
   }
 
   private onLaneMove(e: PointerEvent) {
-    if (this.painting) this.paintStep(e);
+    if (this.selecting) this.selHead = this.laneIndex(e);
+    else if (this.painting) this.paintStep(e);
   }
 
   private onLaneUp(e: PointerEvent) {
+    if (this.selecting) {
+      this.selecting = false;
+      releasePointer(e.currentTarget as HTMLElement, e);
+      return;
+    }
     if (!this.painting) return;
     this.painting = false;
-    (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    releasePointer(e.currentTarget as HTMLElement, e);
+    this.notifyChanged();
+  }
+
+  /** Bar index under the pointer, clamped to the lane. */
+  private laneIndex(e: PointerEvent): number {
+    const count = this.steps?.count ?? 1;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return Math.max(0, Math.min(count - 1,
+      Math.floor(((e.clientX - rect.left) / rect.width) * count)));
+  }
+
+  // --- U8 keyboard path: focus-scoped on the lane (MOTION has no KB
+  // --- arming; the focused-control grammar is U7's) — handled keys never
+  // --- reach armed devices' document-level shortcuts.
+
+  private onLaneKey = (e: KeyboardEvent) => {
+    if (!this.stepMode || !this.steps) return;
+    const accel = e.ctrlKey || e.metaKey;
+    let handled = true;
+    if (e.altKey) {
+      if (!accel && e.code === "ArrowLeft") this.rotateSteps(-1);
+      else if (!accel && e.code === "ArrowRight") this.rotateSteps(1);
+      else handled = false;
+    } else if (accel && e.code === "KeyC") {
+      this.copySteps();
+    } else if (accel && e.code === "KeyV") {
+      this.pasteSteps();
+    } else {
+      switch (e.code) {
+        case "ArrowLeft":
+          if (e.shiftKey) this.extendSelection(-1);
+          else this.moveSelection(-1);
+          break;
+        case "ArrowRight":
+          if (e.shiftKey) this.extendSelection(1);
+          else this.moveSelection(1);
+          break;
+        case "ArrowUp":
+          this.adjustSelected(e.shiftKey ? 1 : 5);
+          break;
+        case "ArrowDown":
+          this.adjustSelected(e.shiftKey ? -1 : -5);
+          break;
+        case "Escape":
+          this.clearSelection();
+          break;
+        default:
+          handled = false;
+      }
+    }
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  /** ←/→: a one-bar selection walks the lane (a caret for the keyboard). */
+  private moveSelection(delta: number) {
+    if (!this.steps) return;
+    const count = this.steps.count;
+    const head = this.selHead >= 0 ? this.selHead : Math.max(0, this.selAnchor);
+    const next = Math.max(0, Math.min(count - 1, head + delta));
+    this.selAnchor = next;
+    this.selHead = next;
+  }
+
+  private extendSelection(delta: number) {
+    if (!this.steps) return;
+    if (this.selAnchor < 0) this.selAnchor = 0;
+    const head = this.selHead >= 0 ? this.selHead : this.selAnchor;
+    this.selHead = Math.max(0, Math.min(this.steps.count - 1, head + delta));
+  }
+
+  private clearSelection() {
+    this.selAnchor = -1;
+    this.selHead = -1;
+  }
+
+  /** ↑/↓: the selected bars' values ±5 (Shift = fine — the U7 modifier). */
+  private adjustSelected(delta: number) {
+    const sel = this.selection;
+    if (!sel || !this.steps) return;
+    for (let i = sel.start; i <= sel.end; i++) {
+      this.controller.setStep(i, this.steps.values[i] + delta);
+    }
+    this.notifyChanged();
+  }
+
+  /** Copy the selected bars, else the whole lane. */
+  private copySteps() {
+    if (!this.steps) return;
+    const sel = this.selection;
+    const values = this.steps.values.slice(0, this.steps.count);
+    stepClipboard.set(sel ? values.slice(sel.start, sel.end + 1) : values);
+  }
+
+  /** Paste lands at the selection start (else bar 0). */
+  private pasteSteps() {
+    const clip = stepClipboard.get();
+    if (!clip || !this.steps) return;
+    const at = this.selection?.start ?? 0;
+    clip.forEach((v, i) => {
+      if (at + i < this.steps!.count) this.controller.setStep(at + i, v);
+    });
+    this.notifyChanged();
+  }
+
+  /** Alt+←/→: rotate the lane one bar (wraps within COUNT). */
+  private rotateSteps(delta: number) {
+    if (!this.steps) return;
+    const count = this.steps.count;
+    const values = this.steps.values.slice(0, count);
+    for (let i = 0; i < count; i++) {
+      this.controller.setStep(i, values[rotatedFrom(i, delta, count)]);
+    }
     this.notifyChanged();
   }
 
@@ -299,15 +458,19 @@ export class AutomationElement extends LitElement {
           )}
           <div
             class=${classMap({ lane: true, inactive: !stepMode })}
-            title=${stepMode ? "Draw step values — drag paints across" : "Steps play when SHAPE is STEP"}
+            title=${stepMode
+              ? "Draw step values — drag paints across; Shift+drag selects; arrows, ↑/↓, Ctrl/Cmd+C/V and Alt+←/→ work while focused"
+              : "Steps play when SHAPE is STEP"}
+            tabindex=${stepMode ? "0" : "-1"}
             @pointerdown=${this.onLaneDown}
             @pointermove=${this.onLaneMove}
             @pointerup=${this.onLaneUp}
             @pointercancel=${this.onLaneUp}
+            @keydown=${this.onLaneKey}
           >
             ${this.steps.values.slice(0, this.steps.count).map(
-              (v) => html`
-                <div class="bar">
+              (v, i) => html`
+                <div class=${classMap({ bar: true, sel: inRange(this.selection, i) })}>
                   <div class="fill" style="height: ${Math.round((v / 127) * 100)}%"></div>
                 </div>
               `
@@ -422,6 +585,12 @@ export class AutomationElement extends LitElement {
       cursor: default;
     }
 
+    /* Keyboard home for the U8 grammar — the U7 focus ring, lane-shaped. */
+    .lane:focus-visible {
+      outline: 2px solid var(--control-focus-ring);
+      outline-offset: 2px;
+    }
+
     .bar {
       display: flex;
       align-items: flex-end;
@@ -441,6 +610,12 @@ export class AutomationElement extends LitElement {
 
     .bar.playing {
       background: var(--medium);
+    }
+
+    /* The selection: the shared grid-selection hue — ring plus veil. */
+    .bar.sel {
+      box-shadow: inset 0 0 0 1px var(--grid-selection-color);
+      background: var(--grid-selection-veil);
     }
 
     .out-meter {

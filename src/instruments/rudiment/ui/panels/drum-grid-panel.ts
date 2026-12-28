@@ -14,10 +14,18 @@
  * limitations under the License.
  */
 
-import { LitElement, html, css } from "lit";
+import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { LANE_LABEL_MAX, MAX_RATCHET, VELOCITY_LEVELS } from "../../types";
+import { capturePointer, classifyDrag, dragVelocity } from "../../../../components/common/grid/step-gestures";
+
+/** A selected run of steps on one lane (the lane the sweep started on). */
+export interface LaneSelection {
+  lane: number;
+  start: number;
+  end: number;
+}
 
 /** Steps on screen at once; longer patterns page through. */
 export const PAGE_STEPS = 16;
@@ -103,10 +111,32 @@ export class DrumGridPanel extends LitElement {
   @property({ attribute: false })
   ratchet: number[][] = [];
 
-  private drag: { lane: number; kind: GridMode; value: number; lastStep: number } | null = null;
+  /** The selected step range (element-owned; Shift+drag/click/arrows). */
+  @property({ attribute: false })
+  selection: LaneSelection | null = null;
+
+  /** Live readout while a velocity drag is in flight (U7's bubble idiom). */
+  @state()
+  private bubble: { x: number; y: number; text: string } | null = null;
+
+  private drag: {
+    lane: number;
+    kind: GridMode | "select" | "velocity";
+    value: number;
+    lastStep: number;
+    /** Down point and cell, for the axis classifier (paint mode only). */
+    x: number;
+    y: number;
+    step: number;
+    /** True until the gesture commits to painting or velocity. */
+    pending: boolean;
+    startVelocity: number;
+    rect: DOMRect;
+  } | null = null;
 
   private onPointerUp = () => {
     this.drag = null;
+    this.bubble = null;
   };
 
   connectedCallback() {
@@ -126,6 +156,9 @@ export class DrumGridPanel extends LitElement {
     return html`
       <div class="grid" @pointermove=${this.onPointerMove}>
         ${this.pattern.map((row, lane) => this.renderLane(row, lane, first))}
+        ${this.bubble
+          ? html`<div class="value-bubble" style="left: ${this.bubble.x}px; top: ${this.bubble.y}px">${this.bubble.text}</div>`
+          : nothing}
       </div>
     `;
   }
@@ -135,10 +168,12 @@ export class DrumGridPanel extends LitElement {
     const muted = this.laneMutes[lane] === true;
     const head = this.grid >= 0 ? this.grid % length : -1;
     const cursorStep = this.cursor >= 0 ? this.cursor % length : -1;
+    const sel = this.selection;
     const cells = [];
     for (let i = 0; i < PAGE_STEPS; i++) {
       const step = first + i;
       const velocity = row[step] ?? 0;
+      const selected = sel !== null && sel.lane === lane && step >= sel.start && step <= sel.end;
       const ch = velocity > 0 ? (this.chance[lane]?.[step] ?? 0) : 0;
       const rat = velocity > 0 ? (this.ratchet[lane]?.[step] ?? 0) : 0;
       const feel: string[] = [];
@@ -163,6 +198,7 @@ export class DrumGridPanel extends LitElement {
             "rat-2": rat === 2,
             "rat-3": rat === 3,
             "rat-4": rat >= 4,
+            sel: selected,
           })}
           title=${feel.length > 0 ? feel.join(" ") : ""}
           @pointerdown=${(e: PointerEvent) => this.onCellDown(e, lane, step, velocity)}
@@ -226,10 +262,32 @@ export class DrumGridPanel extends LitElement {
   private onCellDown(e: PointerEvent, lane: number, step: number, velocity: number) {
     if (e.button !== 0) return;
     e.preventDefault();
+    // Capture on the cell: moves keep flowing (and bubbling through the
+    // grid) even once the pointer leaves it — a velocity drag can run long.
+    capturePointer(e.currentTarget as HTMLElement, e);
+    const rect = (this.shadowRoot!.querySelector(".grid") as HTMLElement).getBoundingClientRect();
+    const base = {
+      x: e.clientX,
+      y: e.clientY,
+      step,
+      pending: false,
+      startVelocity: velocity > 0 ? velocity : this.brush,
+      rect,
+    };
+
+    // Shift+press: a selection sweep on this lane, whatever the mode —
+    // U8's one grammar. The element anchors/extends on the press itself.
+    if (e.shiftKey) {
+      this.drag = { lane, kind: "select", value: 0, lastStep: step, ...base };
+      this.emit("cell-press", { lane, step, select: true });
+      return;
+    }
+    this.emit("cell-press", { lane, step, select: false });
+
     if (this.mode === "chance") {
       if (velocity === 0) return; // feel belongs to a hit
       const next = nextChance(this.chance[lane]?.[step] ?? 0);
-      this.drag = { lane, kind: "chance", value: next, lastStep: step };
+      this.drag = { lane, kind: "chance", value: next, lastStep: step, ...base };
       this.applyFeel(lane, step, next);
       return;
     }
@@ -237,12 +295,14 @@ export class DrumGridPanel extends LitElement {
       if (velocity === 0) return;
       const current = this.ratchet[lane]?.[step] ?? 0;
       const next = current >= MAX_RATCHET ? 0 : Math.max(current, 1) + 1;
-      this.drag = { lane, kind: "ratchet", value: next, lastStep: step };
+      this.drag = { lane, kind: "ratchet", value: next, lastStep: step, ...base };
       this.applyFeel(lane, step, next);
       return;
     }
     const next = velocity === this.brush ? 0 : this.brush;
-    this.drag = { lane, kind: "paint", value: next, lastStep: step };
+    // pending: the gesture may still become a vertical velocity drag — the
+    // first axis past the slop decides (crossing cells keeps it a paint).
+    this.drag = { lane, kind: "paint", value: next, lastStep: step, ...base, pending: true };
     this.setHit(lane, step, next);
   }
 
@@ -253,17 +313,51 @@ export class DrumGridPanel extends LitElement {
    * moves — the run is filled in between, along the dragged lane only.
    */
   private onPointerMove = (e: PointerEvent) => {
-    if (!this.drag || (e.buttons & 1) === 0) return;
+    const d = this.drag;
+    if (!d || (e.buttons & 1) === 0) return;
+
+    if (d.kind === "select") {
+      const hit = this.shadowRoot?.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      if (hit?.dataset.step && Number(hit.dataset.lane) === d.lane) {
+        this.emit("cell-sweep", { lane: d.lane, step: Number(hit.dataset.step) });
+      }
+      return;
+    }
+
+    if (d.pending) {
+      const axis = classifyDrag(e.clientX - d.x, e.clientY - d.y);
+      if (axis === "vertical") {
+        // Vertical drag on a pad = velocity (U8): the down cell rides the
+        // drag — continuous 1..127, past the three brush tiers.
+        d.kind = "velocity";
+        d.pending = false;
+      } else if (axis === "horizontal") {
+        d.pending = false;
+      }
+    }
+
+    if (d.kind === "velocity") {
+      const velocity = dragVelocity(d.startVelocity, d.y, e.clientY, e.shiftKey);
+      this.emit("hit-velocity", { lane: d.lane, step: d.step, velocity });
+      this.bubble = {
+        x: e.clientX - d.rect.left,
+        y: e.clientY - d.rect.top - 18,
+        text: `VEL ${velocity}`,
+      };
+      return;
+    }
+
     const hit = this.shadowRoot?.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-    if (!hit?.dataset.step || Number(hit.dataset.lane) !== this.drag.lane) return;
+    if (!hit?.dataset.step || Number(hit.dataset.lane) !== d.lane) return;
     const step = Number(hit.dataset.step);
-    const from = this.drag.lastStep;
+    if (step !== d.lastStep) d.pending = false; // crossing cells = a paint
+    const from = d.lastStep;
     const dir = step >= from ? 1 : -1;
     for (let i = from + dir; dir > 0 ? i <= step : i >= step; i += dir) {
-      if (this.drag.kind === "paint") this.setHit(this.drag.lane, i, this.drag.value);
-      else this.applyFeel(this.drag.lane, i, this.drag.value);
+      if (d.kind === "paint") this.setHit(d.lane, i, d.value);
+      else this.applyFeel(d.lane, i, d.value);
     }
-    this.drag.lastStep = step;
+    d.lastStep = step;
   };
 
   private setHit(lane: number, step: number, velocity: number) {
@@ -295,11 +389,29 @@ export class DrumGridPanel extends LitElement {
     }
 
     .grid {
+      position: relative;
       display: flex;
       flex-direction: column;
       gap: var(--cell-gap);
       touch-action: none;
       user-select: none;
+    }
+
+    /* The velocity drag's live readout — U7's touch-only bubble, grid-sized. */
+    .value-bubble {
+      position: absolute;
+      z-index: 30;
+      transform: translate(-50%, -100%);
+      background: var(--lcd-screen-background);
+      color: var(--lcd-text-color);
+      border: 1px solid var(--lcd-screen-border-color);
+      border-radius: 2px;
+      padding: calc(1px * var(--density)) calc(4px * var(--density));
+      font-family: "Space Mono", monospace;
+      font-size: calc(9px * var(--density));
+      line-height: 1.4;
+      white-space: nowrap;
+      pointer-events: none;
     }
 
     .lane {
@@ -424,6 +536,17 @@ export class DrumGridPanel extends LitElement {
 
     .cell.ghost {
       opacity: 0.25;
+    }
+
+    /* The selection: an inset ring in the selection hue (its own token —
+       apart from the accent, the mute grey and the feel dims), with a veil
+       fill where the cell is empty. */
+    .cell.sel {
+      box-shadow: inset 0 0 0 1px var(--grid-selection-color);
+    }
+
+    .cell.sel:not(.soft):not(.mid):not(.acc) {
+      background: var(--grid-selection-veil);
     }
 
     .cell.head {

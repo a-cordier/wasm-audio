@@ -565,6 +565,14 @@ export class RudimentController
     return out;
   }
 
+  /** Rotates ±1 step (or more): every lane within its own effective length —
+   * the polymeter rule — hits, chance and ratchet together. */
+  rotatePattern(delta: number, index = this.selectedPattern): void {
+    this.node?.pattern.rotate(index, delta);
+    this.scheduleAutosave();
+    this.dispatchEvent(new CustomEvent("pattern-change", { detail: { index } }));
+  }
+
   copyPattern(from: number, to: number): void {
     this.node?.pattern.copy(from, to);
     this.scheduleAutosave();

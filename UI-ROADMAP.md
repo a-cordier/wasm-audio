@@ -295,7 +295,7 @@ CLAUDE.md + add-synth. **Parked for U9**: the `control-readout` service
 — one transport-strip LCD showing the last-touched control (then the
 touch bubble can retire if the eye prefers).
 
-### U8. [ ] Pattern fluency pack
+### U8. [x] Pattern fluency pack — built 2026-12-28, awaiting the eye
 The three sequencer grids + MOTION's step lane converge on one editing
 grammar: drag-paint (already), brush cycling (already) — add **selection**
 (drag a range), **copy/paste** (steps, lanes, whole patterns, across
@@ -304,6 +304,31 @@ lanes rotate per lane), **vertical drag on a pad = velocity**, and the
 keyboard-first path generalized from sequels (cursor + digits/arrows work
 on every grid, gated by KB arming as always). Feel data (CHANCE/RATCHET)
 travels with copied steps.
+
+**As built (uncommitted — the eye is the QA):** one shared gesture module
+(`src/components/common/grid/step-gestures.ts`: slop-4 axis classifier,
+velocity-per-pixel map, `PatternClipboard`, `rotatedFrom`, safe pointer
+capture) feeds all four grids. **Shift+press/drag = selection**
+everywhere (plain press re-anchors; shift+click extends from last touch;
+tokenized ring + veil, `--grid-selection-color`/`--grid-selection-veil`
+in both sheets). **Vertical drag on a pad = velocity** (1 MIDI/px, Shift
+fine ×0.1, touch-only `VEL n` bubble in the U7 LCD grammar; an empty pad
+paints with the brush first, then rides). **Copy/paste** is one
+module-scope clipboard per device kind (volatile, spans instances and
+pattern slots): selection → steps clip, none → whole-pattern snapshot
+(length included), rudiment lane strip gets CPY/PST (lane clip carries
+per-lane LEN); copy reads the CONTROLLER, never the render mirror, and
+feel bytes travel (chance, ratchet, slide/tie bits). **Rotate** =
+buffer-level `rotate(pattern, ±1)` on all three sequencers — rudiment
+rotates each lane within its own effective length (polymeter-true) —
+exposed as ROT ◀/▶ panel buttons (idiom classes, hold-repeat free) and
+Alt+←/→. **Keyboard**: Shift+←/→ extend, ↑/↓ velocity ±5 (Shift ±1),
+Escape clears, Backspace/CLEAR and Ctrl/Cmd+C/V are selection-aware —
+armed-KB gated on the sequencers; MOTION's lane is focus-scoped
+(tabindex in STEP shape) since modules have no KB arming. Selection
+clears on pattern switch; worklet pattern-switch contract untouched
+(edits are SAB writes, as before). **Parked for U9**: velocity→pad
+brightness (collides with the chance dim tiers — needs the eye).
 
 ### U9. [ ] Feedback pass — every element answers the hand
 Hover states, active/pressed states, drag cursors, value flashes on

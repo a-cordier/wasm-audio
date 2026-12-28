@@ -38,13 +38,32 @@ import { ControlID } from "../../../control/types";
 import { ToolbarEvent } from "./panels/rudiment-toolbar";
 import { PatternEvent } from "./panels/drum-selector-panel";
 import { PAGE_STEPS } from "./panels/drum-grid-panel";
-import type { DrumGridPanel, GridMode } from "./panels/drum-grid-panel";
+import type { DrumGridPanel, GridMode, LaneSelection } from "./panels/drum-grid-panel";
 import { SynthChangeEvent } from "../../../types/events";
 import type { Plugin } from "../../../core/types";
+import { PatternClipboard } from "../../../components/common/grid/step-gestures";
 
 import "./panels/rudiment-toolbar";
 import "./panels/drum-grid-panel";
 import "./panels/drum-selector-panel";
+
+/** One cell's worth of groove: the hit and the feel that rides it. */
+interface DrumCell {
+  velocity: number;
+  chance: number;
+  ratchet: number;
+}
+
+/** What Ctrl/Cmd+C (or the lane strip's CPY) puts on the device-kind
+ * clipboard: a selection's cells, one whole lane (its polymeter length
+ * included), or a whole pattern. Module-scoped, so a copy pastes across
+ * pattern slots and across RUDIMENT instances; feel travels. */
+type RudimentClip =
+  | { kind: "steps"; cells: DrumCell[] }
+  | { kind: "lane"; cells: DrumCell[]; laneLength: number }
+  | { kind: "pattern"; lanes: DrumCell[][]; length: number; laneLengths: number[] };
+
+const stepClipboard = new PatternClipboard<RudimentClip>();
 
 const PAGE_COUNT = MAX_STEPS / PAGE_STEPS;
 
@@ -103,7 +122,20 @@ export class RudimentElement extends LitElement {
   /** Lane header flashing for an unmapped note (−1 = none). */
   @state() private missLane = -1;
 
-  private clipboard: number | null = null;
+  /** Selection lane + anchor/head (grid indices); head < 0 = no selection. */
+  @state() private selLane = 0;
+  @state() private selAnchor = -1;
+  @state() private selHead = -1;
+
+  private get selection(): LaneSelection | null {
+    if (this.selAnchor < 0 || this.selHead < 0) return null;
+    return {
+      lane: this.selLane,
+      start: Math.min(this.selAnchor, this.selHead),
+      end: Math.max(this.selAnchor, this.selHead),
+    };
+  }
+
   private readonly keys = new TransportKeys();
   private recordFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private missFlashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -192,6 +224,10 @@ export class RudimentElement extends LitElement {
       pastePattern: () => this.pastePattern(),
       toggleRecord: () => this.setRecording(!this.recording),
       moveCursor: (delta) => this.moveCursor(delta),
+      extendSelection: (delta) => this.extendSelection(delta),
+      clearSelection: () => this.clearSelection(),
+      rotatePattern: (delta) => this.sequencer.rotatePattern(delta),
+      adjustVelocity: (delta) => this.adjustSelectedVelocity(delta),
     }, () => this.kbArmed);
   }
 
@@ -231,6 +267,8 @@ export class RudimentElement extends LitElement {
   }
 
   private syncPattern() {
+    // A pattern switch drops the selection: its indices meant the old slot.
+    if (this.sequencer.selectedPattern !== this.selectedPattern) this.clearSelection();
     this.selectedPattern = this.sequencer.selectedPattern;
     this.bank = this.sequencer.bank;
     this.steps = this.sequencer.getPatternSteps();
@@ -294,20 +332,152 @@ export class RudimentElement extends LitElement {
     this.bank = this.sequencer.bank;
   }
 
+  /** With a selection, CLEAR/Backspace empty just it; else the pattern. */
   private clearPattern() {
-    this.sequencer.clearPattern();
+    const sel = this.selection;
+    if (sel) {
+      for (let i = sel.start; i <= sel.end; i++) this.sequencer.setHit(sel.lane, i, 0);
+    } else {
+      this.sequencer.clearPattern();
+    }
     this.syncPattern();
   }
 
+  /** One cell read from the controller (the source of truth), feel included. */
+  private readCell(lane: number, step: number): DrumCell {
+    return {
+      velocity: this.sequencer.getHit(lane, step),
+      chance: this.sequencer.getChance(lane, step),
+      ratchet: this.sequencer.getRatchet(lane, step),
+    };
+  }
+
+  /** Copy the selection's cells, else the whole pattern — feel included. */
   private copyPattern() {
-    this.clipboard = this.selectedPattern;
+    const sel = this.selection;
+    if (sel) {
+      const cells: DrumCell[] = [];
+      for (let i = sel.start; i <= sel.end; i++) cells.push(this.readCell(sel.lane, i));
+      stepClipboard.set({ kind: "steps", cells });
+    } else {
+      stepClipboard.set({
+        kind: "pattern",
+        lanes: this.pattern.map((_, lane) =>
+          Array.from({ length: MAX_STEPS }, (_, i) => this.readCell(lane, i))
+        ),
+        length: this.steps,
+        laneLengths: [...this.laneLengthsRaw],
+      });
+    }
     this.requestUpdate();
   }
 
+  /** The lane strip's CPY: the selected lane whole, polymeter length too. */
+  private copyLane() {
+    const lane = this.selectedLane;
+    stepClipboard.set({
+      kind: "lane",
+      cells: Array.from({ length: MAX_STEPS }, (_, i) => this.readCell(lane, i)),
+      laneLength: this.laneLengthsRaw[lane] ?? 0,
+    });
+    this.requestUpdate();
+  }
+
+  /** A steps clip lands on its lane at the selection start (else the
+   * selected lane at the cursor); a lane clip replaces the selected lane,
+   * length included; a pattern clip replaces the whole pattern. */
   private pastePattern() {
-    if (this.clipboard === null || this.clipboard === this.selectedPattern) return;
-    this.sequencer.copyPattern(this.clipboard, this.selectedPattern);
+    const clip = stepClipboard.get();
+    if (!clip) return;
+    if (clip.kind === "pattern") {
+      this.sequencer.setPatternSteps(clip.length);
+      clip.lanes.forEach((cells, lane) => {
+        this.sequencer.setLaneLength(lane, clip.laneLengths[lane] ?? 0);
+        cells.forEach((cell, i) => this.writeCell(lane, i, cell));
+      });
+    } else if (clip.kind === "lane") {
+      // Onto the lane the strip names — the strip's PST is the affordance.
+      const lane = this.selectedLane;
+      this.sequencer.setLaneLength(lane, clip.laneLength);
+      clip.cells.forEach((cell, i) => this.writeCell(lane, i, cell));
+    } else {
+      const lane = this.selection?.lane ?? this.selectedLane;
+      const at = this.selection?.start ?? (this.editCursor >= 0 ? this.editCursor : 0);
+      clip.cells.forEach((cell, i) => {
+        if (at + i < MAX_STEPS) this.writeCell(lane, at + i, cell);
+      });
+    }
     this.syncPattern();
+  }
+
+  /** One pasted cell, feel and all; an empty source cell erases the target. */
+  private writeCell(lane: number, step: number, cell: DrumCell) {
+    this.sequencer.setHit(lane, step, cell.velocity);
+    if (cell.velocity > 0) {
+      this.sequencer.setChance(lane, step, cell.chance);
+      this.sequencer.setRatchet(lane, step, cell.ratchet);
+    }
+  }
+
+  // --- Selection (Shift+drag/click on the grid, Shift+arrows on the keys) ---
+
+  private extendSelection(delta: number) {
+    if (this.selAnchor < 0) {
+      this.selLane = this.selectedLane;
+      const laneLen = this.laneLengths[this.selLane] || this.steps;
+      this.selAnchor = this.editCursor >= 0 ? this.editCursor % laneLen : 0;
+    }
+    const max = (this.laneLengths[this.selLane] || this.steps) - 1;
+    const head = this.selHead >= 0 ? this.selHead : this.selAnchor;
+    this.selHead = Math.max(0, Math.min(max, head + delta));
+  }
+
+  private clearSelection() {
+    this.selAnchor = -1;
+    this.selHead = -1;
+  }
+
+  /** ↑/↓: velocity of every selected hit (Shift = fine — the U7 modifier). */
+  private adjustSelectedVelocity(delta: number) {
+    const sel = this.selection;
+    if (!sel) return;
+    for (let i = sel.start; i <= sel.end; i++) {
+      const cur = this.sequencer.getHit(sel.lane, i);
+      if (cur <= 0) continue;
+      this.sequencer.setHit(sel.lane, i, Math.max(1, Math.min(127, cur + delta)));
+    }
+    this.syncPattern();
+  }
+
+  /** A press re-anchors; Shift makes it a selection at once (click-extend). */
+  private onCellPress(e: CustomEvent) {
+    const { lane, step, select } = e.detail;
+    if (select) {
+      if (this.selAnchor < 0 || this.selLane !== lane) {
+        this.selLane = lane;
+        this.selAnchor = step;
+      }
+      this.selHead = step;
+    } else {
+      this.selLane = lane;
+      this.selAnchor = step;
+      this.selHead = -1;
+    }
+  }
+
+  private onCellSweep(e: CustomEvent) {
+    this.selHead = e.detail.step;
+  }
+
+  /** Live velocity drag on a cell: write-through, the feel untouched. */
+  private onHitVelocity(e: CustomEvent) {
+    const { lane, step, velocity } = e.detail;
+    this.sequencer.setHit(lane, step, velocity);
+    const next = [...this.pattern];
+    next[lane] = [...next[lane]];
+    next[lane][step] = velocity;
+    this.pattern = next;
+    this.refreshFilled();
   }
 
   // --- Record ---
@@ -336,7 +506,7 @@ export class RudimentElement extends LitElement {
             .recordFlash=${this.recordFlash}
             .dub=${this.dub}
             .metronome=${this.metronome}
-            .hasClipboard=${this.clipboard !== null}
+            .hasClipboard=${stepClipboard.has}
             @change=${this.onToolbarChange}
           ></rudiment-toolbar>
         </row-element>
@@ -369,6 +539,8 @@ export class RudimentElement extends LitElement {
                     @click=${() => (this.page = i)}
                   >${i + 1}</button>
                 `)}
+                <button class="page-btn rot-btn" title="Rotate the pattern one step left — every lane within its own length" @click=${() => this.sequencer.rotatePattern(-1)}>◀</button>
+                <button class="page-btn rot-btn" title="Rotate the pattern one step right — every lane within its own length" @click=${() => this.sequencer.rotatePattern(1)}>▶</button>
               </div>
               <control-learn-wrapper .controlID=${ControlID.RUD_SWING}>
                 <knob-element
@@ -443,9 +615,13 @@ export class RudimentElement extends LitElement {
               .missLane=${this.missLane}
               .page=${this.page}
               .brush=${this.brush}
+              .selection=${this.selection}
               @hit-change=${this.onHitChange}
               @chance-change=${this.onChanceChange}
               @ratchet-change=${this.onRatchetChange}
+              @cell-press=${this.onCellPress}
+              @cell-sweep=${this.onCellSweep}
+              @hit-velocity=${this.onHitVelocity}
               @lane-select=${(e: CustomEvent) => (this.selectedLane = e.detail.lane)}
               @lane-mute=${this.onLaneMute}
               @lane-label=${(e: CustomEvent) => this.sequencer.setLaneLabel(e.detail.lane, e.detail.label)}
@@ -488,6 +664,13 @@ export class RudimentElement extends LitElement {
           </div>
         </div>
         <button class="toggle-btn" title="clear this lane in this pattern" @click=${() => this.sequencer.clearLane(lane)}>CLR</button>
+        <button class="toggle-btn" title="copy this lane — hits, feel and LEN" @click=${() => this.copyLane()}>CPY</button>
+        <button
+          class="toggle-btn"
+          ?disabled=${stepClipboard.get()?.kind !== "lane"}
+          title=${stepClipboard.get()?.kind === "lane" ? "paste the copied lane here — hits, feel and LEN" : "copy a lane first"}
+          @click=${() => this.pastePattern()}
+        >PST</button>
       </div>
     `;
   }
@@ -757,6 +940,19 @@ export class RudimentElement extends LitElement {
       .page-btn:disabled {
         opacity: 0.3;
         cursor: default;
+      }
+
+      /* The rotate pair reads as its own group beside the pages. */
+      .rot-btn {
+        min-width: 1.8em;
+      }
+
+      .page-btn + .rot-btn {
+        margin-left: 0.5em;
+      }
+
+      .rot-btn + .rot-btn {
+        margin-left: 0;
       }
 
       .brush {

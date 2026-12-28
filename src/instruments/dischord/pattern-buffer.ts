@@ -186,6 +186,25 @@ export class ChordPatternBuffer {
     this.lengths[to] = this.lengths[from];
   }
 
+  /**
+   * Rotates the pattern `delta` steps to the right (negative = left) within
+   * its own length — all four bytes travel, so quality, tie and chance ride
+   * along. Steps past the length are outside the cycle and stay put.
+   */
+  rotate(pattern: number, delta: number): void {
+    const length = this.getLength(pattern);
+    const d = ((delta % length) + length) % length;
+    if (d === 0) return;
+    const base = pattern * PATTERN_BYTES;
+    const slots = this.view.slice(base, base + length * STEP_SLOT_SIZE);
+    for (let i = 0; i < length; i++) {
+      const from = (((i - d) % length) + length) % length;
+      for (let b = 0; b < STEP_SLOT_SIZE; b++) {
+        this.view[base + i * STEP_SLOT_SIZE + b] = slots[from * STEP_SLOT_SIZE + b];
+      }
+    }
+  }
+
   clear(pattern: number): void {
     this.view.fill(0, pattern * PATTERN_BYTES, (pattern + 1) * PATTERN_BYTES);
   }

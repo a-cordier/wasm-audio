@@ -32,6 +32,13 @@ export interface TransportKeyHandlers {
   tieStep(): void;
   /** Rest: clear the cursor step and advance (step-write). */
   restStep(): void;
+  /** Shift+←/→: grow/shrink the selection from its anchor (U8). */
+  extendSelection(delta: number): void;
+  clearSelection(): void;
+  /** Alt+←/→: rotate the pattern one step (wraps within its length). */
+  rotatePattern(delta: number): void;
+  /** ↑/↓: velocity of the selected steps (Shift = fine). */
+  adjustVelocity(delta: number): void;
 }
 
 /**
@@ -47,6 +54,10 @@ export interface TransportKeyHandlers {
  *   Shift+Space    stop
  *   Enter          arm / disarm record
  *   ← / →          move the edit cursor (step-record)
+ *   Shift+← / →    extend the selection (U8 — the pattern fluency pack)
+ *   Alt+← / →      rotate the pattern one step
+ *   ↑ / ↓          velocity of the selected steps ±5 (Shift = ±1)
+ *   Escape         clear the selection
  *   , (Comma)      tie — hold the previous chord through the step (step-write)
  *   . (Period)     rest — clear the step and advance (step-write)
  *   0-9            select pattern within the bank
@@ -78,11 +89,24 @@ export class TransportKeys {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     const handlers = this.handlers;
-    if (!handlers || e.repeat || e.altKey) return;
+    if (!handlers || e.repeat) return;
     if (this.isEnabled && !this.isEnabled()) return;
     if (isEditable(e.composedPath()[0] ?? e.target)) return;
 
     const accel = e.ctrlKey || e.metaKey;
+
+    // Alt claims exactly the rotate pair; every other Alt combo stays with
+    // the browser/OS (and Alt typing special characters never lands here).
+    if (e.altKey) {
+      if (!accel && e.code === "ArrowLeft") {
+        e.preventDefault();
+        handlers.rotatePattern(-1);
+      } else if (!accel && e.code === "ArrowRight") {
+        e.preventDefault();
+        handlers.rotatePattern(1);
+      }
+      return;
+    }
 
     if (accel) {
       // No preventDefault: an unhandled copy/paste of an empty selection is a
@@ -122,11 +146,24 @@ export class TransportKeys {
         break;
       case "ArrowLeft":
         e.preventDefault();
-        handlers.moveCursor(-1);
+        if (e.shiftKey) handlers.extendSelection(-1);
+        else handlers.moveCursor(-1);
         break;
       case "ArrowRight":
         e.preventDefault();
-        handlers.moveCursor(1);
+        if (e.shiftKey) handlers.extendSelection(1);
+        else handlers.moveCursor(1);
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        handlers.adjustVelocity(e.shiftKey ? 1 : 5);
+        break;
+      case "ArrowDown":
+        e.preventDefault();
+        handlers.adjustVelocity(e.shiftKey ? -1 : -5);
+        break;
+      case "Escape":
+        handlers.clearSelection();
         break;
       case "Comma":
         e.preventDefault();

@@ -141,6 +141,10 @@ const darkColors = `
     /* Learn is Catppuccin blue: mauve is the lit state. */
     --learn-pending: rgba(137, 180, 250, 0.7);
     --learn-pending-dim: rgba(137, 180, 250, 0.3);
+    /* Pattern-grid selection is Mocha sky: apart from every device accent
+     * and from learn's blue, on both sides of the panel value. */
+    --grid-selection-color: #89dceb;
+    --grid-selection-veil: rgba(137, 220, 235, 0.25);
 
     --main-panel-color: #181825;
     --main-panel-label-font-family: "Bungee Outline", cursive;
@@ -380,6 +384,10 @@ const lightColors = `
     /* Learn shifts to TE blue here: orange is the lit state. */
     --learn-pending: rgba(15, 107, 255, 0.65);
     --learn-pending-dim: rgba(15, 107, 255, 0.3);
+    /* Pattern-grid selection: a teal apart from the lit orange, learn's
+     * blue and every device accent, dark enough to read on aluminum. */
+    --grid-selection-color: #00829b;
+    --grid-selection-veil: rgba(0, 130, 155, 0.22);
 
     --main-panel-color: #e9e8e4;
     --main-panel-label-font-family: "Bungee Outline", cursive;

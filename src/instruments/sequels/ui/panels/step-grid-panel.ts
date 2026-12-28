@@ -1,12 +1,12 @@
 /*
  * Copyright (C) 2020 Antoine CORDIER
- * 
+ *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
- * 
+ *
  *         http://www.apache.org/licenses/LICENSE-2.0
- * 
+ *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -14,9 +14,16 @@
  * limitations under the License.
  */
 import { html, css, nothing } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { SynthPanel } from "../../../../components/common/synth-panel";
+import {
+  StepRange,
+  capturePointer,
+  classifyDrag,
+  dragVelocity,
+  inRange,
+} from "../../../../components/common/grid/step-gestures";
 
 export const enum StepGridEvent {
   TOGGLE_STEP = "toggle-step",
@@ -36,6 +43,21 @@ const CHANCE_CYCLE = [0, 75, 50, 25];
 export function nextChance(current: number): number {
   const i = CHANCE_CYCLE.indexOf(current);
   return CHANCE_CYCLE[(i + 1) % CHANCE_CYCLE.length] ?? 0;
+}
+
+/** A press-in-flight: what it becomes depends on how the pointer moves. */
+interface StepGesture {
+  index: number;
+  x: number;
+  y: number;
+  /** Shift held at the press: the gesture is a selection sweep. */
+  select: boolean;
+  /** "none" until the slop is crossed, then locked to one meaning. */
+  mode: "none" | "velocity" | "inert";
+  /** Velocity at the press (brush velocity on a pad painted by the drag). */
+  startVelocity: number;
+  /** Grid-container rect at the press, for the readout bubble's position. */
+  rect: DOMRect;
 }
 
 @customElement("step-grid-panel")
@@ -67,12 +89,49 @@ export class StepGridPanel extends SynthPanel {
   @property({ type: Boolean })
   chanceMode = false;
 
+  /** The selected step range (element-owned; Shift+drag/click/arrows). */
+  @property({ attribute: false })
+  selection: StepRange | null = null;
+
+  /** Live readout while a velocity drag is in flight (U7's bubble idiom). */
+  @state()
+  private bubble: { x: number; y: number; text: string } | null = null;
+
+  private gesture: StepGesture | null = null;
+
+  private onWindowUp = () => {
+    const g = this.gesture;
+    this.gesture = null;
+    this.bubble = null;
+    if (!g || g.select || g.mode !== "none") return;
+    // The press never became a drag: it is the plain click it always was.
+    this.onStepClick(g.index);
+  };
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("pointerup", this.onWindowUp);
+    window.addEventListener("pointercancel", this.onWindowUp);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener("pointerup", this.onWindowUp);
+    window.removeEventListener("pointercancel", this.onWindowUp);
+  }
+
   render() {
     return html`
       <div class="grid-container">
-        <div class=${classMap({ "step-grid": true, "slide-paint": this.slideMode || this.chanceMode })}>
+        <div
+          class=${classMap({ "step-grid": true, "slide-paint": this.slideMode || this.chanceMode })}
+          @pointermove=${this.onGridMove}
+        >
           ${Array.from({ length: this.steps }, (_, i) => this.renderStep(i))}
         </div>
+        ${this.bubble
+          ? html`<div class="value-bubble" style="left: ${this.bubble.x}px; top: ${this.bubble.y}px">${this.bubble.text}</div>`
+          : nothing}
         <div class="brush-bar">
           <button
             class=${classMap({ "note-btn": true, "slide-btn": true, active: this.slideMode })}
@@ -108,6 +167,13 @@ export class StepGridPanel extends SynthPanel {
               <button class="note-btn" @click=${() => this.adjustVelocity(10)}>+10</button>
             </div>
           </div>
+          <div class="brush-group">
+            <label class="brush-label">ROT</label>
+            <div class="note-controls">
+              <button class="note-btn" title="Rotate the pattern one step left (wraps)" @click=${() => this.emitRotate(-1)}>◀</button>
+              <button class="note-btn" title="Rotate the pattern one step right (wraps)" @click=${() => this.emitRotate(1)}>▶</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -123,6 +189,7 @@ export class StepGridPanel extends SynthPanel {
 
     return html`
       <button
+        data-index=${index}
         class=${classMap({
           step: true,
           active,
@@ -133,16 +200,100 @@ export class StepGridPanel extends SynthPanel {
           playhead: isPlayhead,
           cursor: isCursor,
           beat: isBeat,
+          selected: inRange(this.selection, index),
         })}
-        @click=${() => this.onStepClick(index)}
+        @pointerdown=${(e: PointerEvent) => this.onStepDown(e, index)}
         title=${active
-          ? `${this.noteName(step.note)}${step.slide ? " (slide)" : ""}${chance > 0 ? ` · ${chance}%` : ""}`
+          ? `${this.noteName(step.note)} · v${step.velocity}${step.slide ? " (slide)" : ""}${chance > 0 ? ` · ${chance}%` : ""}`
           : ""}
       >
         ${active ? html`<span class="step-note">${this.noteName(step.note)}</span>` : nothing}
         ${active && step.slide ? html`<span class="slide-mark"></span>` : nothing}
       </button>
     `;
+  }
+
+  // --- The U8 gesture pack: Shift+drag selects, vertical drag = velocity,
+  // --- a plain press that never crosses the slop stays the brush click.
+
+  private onStepDown(e: PointerEvent, index: number) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    // Capture on the pad: moves keep flowing (and bubbling through the grid)
+    // even once the pointer leaves it — a velocity drag can run long.
+    capturePointer(e.currentTarget as HTMLElement, e);
+    const rect = (this.shadowRoot!.querySelector(".grid-container") as HTMLElement).getBoundingClientRect();
+    const step = this.pattern[index];
+    this.gesture = {
+      index,
+      x: e.clientX,
+      y: e.clientY,
+      select: e.shiftKey,
+      mode: "none",
+      startVelocity: step && step.note > 0 ? step.velocity : this.selectedVelocity,
+      rect,
+    };
+    // Shift+press: anchor/extend at once — a bare Shift+click is already a
+    // selection gesture. Plain press re-anchors (the element clears any
+    // selection); the brush action waits for the release.
+    this.emit("step-press", { index, select: e.shiftKey });
+  }
+
+  private onGridMove = (e: PointerEvent) => {
+    const g = this.gesture;
+    if (!g || (e.buttons & 1) === 0) return;
+
+    if (g.select) {
+      // Selection sweep: hit-test the pad under the pointer (touch pointers
+      // are implicitly captured by the pad they went down on, so enter
+      // events never reach the neighbours — the rudiment idiom).
+      const hit = this.shadowRoot?.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      if (hit?.dataset.index !== undefined) {
+        this.emit("step-sweep", { index: Number(hit.dataset.index) });
+      }
+      return;
+    }
+
+    if (g.mode === "none") {
+      const axis = classifyDrag(e.clientX - g.x, e.clientY - g.y);
+      if (axis === "vertical") {
+        g.mode = "velocity";
+        const step = this.pattern[g.index];
+        if (!step || step.note <= 0) {
+          // An empty pad under a velocity drag gets the brush note first,
+          // then rides the drag — paint and ride in one gesture.
+          this.emit("step-toggle", {
+            index: g.index,
+            note: this.selectedNote,
+            velocity: this.selectedVelocity,
+            action: "on",
+            slide: this.slideMode,
+          });
+        }
+      } else if (axis === "horizontal") {
+        // Locked and inert: a sideways drag is not a click, and selection
+        // asks for Shift — one grammar on every grid.
+        g.mode = "inert";
+      }
+    }
+
+    if (g.mode === "velocity") {
+      const velocity = dragVelocity(g.startVelocity, g.y, e.clientY, e.shiftKey);
+      this.emit("step-velocity", { index: g.index, velocity });
+      this.bubble = {
+        x: e.clientX - g.rect.left,
+        y: e.clientY - g.rect.top - 18,
+        text: `VEL ${velocity}`,
+      };
+    }
+  };
+
+  private emitRotate(delta: number) {
+    this.emit("pattern-rotate", { delta });
+  }
+
+  private emit(type: string, detail: object) {
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
   private toggleSlideMode() {
@@ -263,6 +414,7 @@ export class StepGridPanel extends SynthPanel {
       }
 
       .grid-container {
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -279,6 +431,8 @@ export class StepGridPanel extends SynthPanel {
         grid-template-columns: repeat(16, 1fr);
         gap: 3px;
         width: 100%;
+        touch-action: none;
+        user-select: none;
       }
 
       .step {
@@ -349,6 +503,22 @@ export class StepGridPanel extends SynthPanel {
         background: var(--led-veil);
       }
 
+      /* The selection: an inset ring in the selection hue (its own token —
+         apart from the lit state, learn and every accent), with a veil fill
+         where the pad is empty. Playhead glow stacks on top. */
+      .step.selected {
+        box-shadow: inset 0 0 0 2px var(--grid-selection-color);
+        border-color: var(--grid-selection-color);
+      }
+
+      .step.selected:not(.active) {
+        background: var(--grid-selection-veil);
+      }
+
+      .step.playhead.selected {
+        box-shadow: 0 0 6px 2px var(--lcd-led-on-color), inset 0 0 0 2px var(--grid-selection-color);
+      }
+
       /* Step-record write position — deliberately distinct from the playhead. */
       .step.cursor {
         border-color: var(--lighter);
@@ -368,6 +538,23 @@ export class StepGridPanel extends SynthPanel {
 
       .step:hover {
         opacity: 0.8;
+      }
+
+      /* The velocity drag's live readout — U7's touch-only bubble, grid-sized. */
+      .value-bubble {
+        position: absolute;
+        z-index: 30;
+        transform: translate(-50%, -100%);
+        background: var(--lcd-screen-background);
+        color: var(--lcd-text-color);
+        border: 1px solid var(--lcd-screen-border-color);
+        border-radius: 2px;
+        padding: calc(1px * var(--density)) calc(4px * var(--density));
+        font-family: "Space Mono", monospace;
+        font-size: calc(9px * var(--density));
+        line-height: 1.4;
+        white-space: nowrap;
+        pointer-events: none;
       }
 
       .brush-bar {

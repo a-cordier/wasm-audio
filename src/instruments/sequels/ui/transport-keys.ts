@@ -31,6 +31,13 @@ export interface TransportKeyHandlers {
   restStep(): void;
   copyPattern(): void;
   pastePattern(): void;
+  /** Shift+←/→: grow/shrink the selection from its anchor. */
+  extendSelection(delta: number): void;
+  clearSelection(): void;
+  /** Alt+←/→: rotate the pattern one step (wraps within its length). */
+  rotatePattern(delta: number): void;
+  /** ↑/↓: velocity of the selected steps (Shift = fine). */
+  adjustVelocity(delta: number): void;
 }
 
 /**
@@ -48,9 +55,14 @@ export interface TransportKeyHandlers {
  *   Enter          arm / disarm record
  *   Backspace      clear the current pattern
  *   Left / Right   move the edit cursor
+ *   Shift+← / →    extend the selection (U8 — the pattern fluency pack)
+ *   Alt+← / →      rotate the pattern one step
+ *   ↑ / ↓          velocity of the selected steps ±5 (Shift = ±1)
+ *   Escape         clear the selection
  *   , (Comma)      tie — repeat the previous note, slid (step-write)
  *   . (Period)     rest — clear the step and advance (step-write)
- *   Ctrl/Cmd+C,V   copy / paste pattern
+ *   Ctrl/Cmd+C,V   copy / paste — the selection when one exists, else the
+ *                  pattern; Backspace clears on the same rule
  *
  * Comma/Period are physical codes like the digits — on AZERTY they are the
  * two keys right of N's row, whatever they print.
@@ -79,11 +91,24 @@ export class TransportKeys {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     const handlers = this.handlers;
-    if (!handlers || e.repeat || e.altKey) return;
+    if (!handlers || e.repeat) return;
     if (this.isEnabled && !this.isEnabled()) return;
     if (isEditable(e.composedPath()[0] ?? e.target)) return;
 
     const accel = e.ctrlKey || e.metaKey;
+
+    // Alt claims exactly the rotate pair; every other Alt combo stays with
+    // the browser/OS (and Alt typing special characters never lands here).
+    if (e.altKey) {
+      if (!accel && e.code === "ArrowLeft") {
+        e.preventDefault();
+        handlers.rotatePattern(-1);
+      } else if (!accel && e.code === "ArrowRight") {
+        e.preventDefault();
+        handlers.rotatePattern(1);
+      }
+      return;
+    }
 
     if (accel) {
       // No preventDefault: an unhandled copy/paste of an empty selection is a
@@ -123,11 +148,24 @@ export class TransportKeys {
         break;
       case "ArrowLeft":
         e.preventDefault();
-        handlers.moveCursor(-1);
+        if (e.shiftKey) handlers.extendSelection(-1);
+        else handlers.moveCursor(-1);
         break;
       case "ArrowRight":
         e.preventDefault();
-        handlers.moveCursor(1);
+        if (e.shiftKey) handlers.extendSelection(1);
+        else handlers.moveCursor(1);
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        handlers.adjustVelocity(e.shiftKey ? 1 : 5);
+        break;
+      case "ArrowDown":
+        e.preventDefault();
+        handlers.adjustVelocity(e.shiftKey ? -1 : -5);
+        break;
+      case "Escape":
+        handlers.clearSelection();
         break;
       case "Comma":
         e.preventDefault();

@@ -424,6 +424,23 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   app-wide via `stepper-hold.ts` (one composed-path document listener): a
   stepper button IS one of the idiom classes `.inc-btn`/`.ch-btn`/`.note-btn`
   — use them and repeat comes free.
+- **One pattern grammar on every step grid** (U8, the three sequencer grids
+  + MOTION's step lane; shared helpers in
+  `src/components/common/grid/step-gestures.ts`): Shift+press/drag =
+  selection (plain press re-anchors, shift+click extends; ring + veil via
+  `--grid-selection-*` tokens), vertical drag on a pad = velocity (1 MIDI/px,
+  Shift fine, touch-only VEL bubble; an empty pad paints the brush first),
+  ROT ◀/▶ + Alt+←/→ rotate the pattern (rudiment per lane within its
+  effective length), Ctrl/Cmd+C/V copy/paste through ONE module-scope
+  clipboard per device kind (selection = steps clip, none = whole-pattern
+  snapshot; rudiment lane CPY/PST carries LEN) — copy reads the CONTROLLER,
+  never the element's render mirror, and feel bytes (chance/ratchet,
+  slide/tie) always travel; Shift+←/→ extend, ↑/↓ velocity, Escape clears,
+  Backspace/CLEAR selection-aware. All of it armed-KB gated on sequencers;
+  MOTION's lane is focus-scoped (no KB arming on modules). Selection clears
+  on pattern switch and never persists; grid edits are SAB writes — the
+  `__pattern_applied` contract stays a pattern-SWITCH affair.
+
 - **Conditional relevance**: a control that does nothing in the current mode
   stays in place and GHOSTS — `?disabled` on `knob-element`/buttons, plus a
   title saying why; never remove it from the layout. The gate lives where

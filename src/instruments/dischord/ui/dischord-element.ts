@@ -41,11 +41,25 @@ import { HarmonyEvent } from "./panels/harmony-panel";
 import { ChordBrush } from "./panels/chord-grid-panel";
 import { SynthChangeEvent } from "../../../types/events";
 import type { Plugin } from "../../../core/types";
+import {
+  PatternClipboard,
+  StepRange,
+  normalizedRange,
+} from "../../../components/common/grid/step-gestures";
 
 import "./panels/dischord-toolbar";
 import "./panels/chord-selector-panel";
 import "./panels/harmony-panel";
 import "./panels/chord-grid-panel";
+
+/** What Ctrl/Cmd+C puts on the device-kind clipboard: a selection's steps,
+ * or a whole pattern (steps + length). Module-scoped, so a copy pastes
+ * across pattern slots and across DISCHORD instances; feel travels. */
+type DischordClip =
+  | { kind: "steps"; steps: ChordStepData[] }
+  | { kind: "pattern"; steps: ChordStepData[]; length: number };
+
+const stepClipboard = new PatternClipboard<DischordClip>();
 
 @customElement("dischord-element")
 export class DischordElement extends LitElement {
@@ -163,7 +177,18 @@ export class DischordElement extends LitElement {
   @state()
   private missStep = -1;
 
-  private clipboard: number | null = null;
+  /** Selection anchor/head (grid indices); head < 0 = no selection. */
+  @state()
+  private selAnchor = -1;
+
+  @state()
+  private selHead = -1;
+
+  private get selection(): StepRange | null {
+    return this.selAnchor >= 0 && this.selHead >= 0
+      ? normalizedRange(this.selAnchor, this.selHead)
+      : null;
+  }
 
   private readonly keys = new TransportKeys();
 
@@ -267,6 +292,10 @@ export class DischordElement extends LitElement {
       moveCursor: (delta) => this.moveCursor(delta),
       tieStep: () => this.tieStep(),
       restStep: () => this.restStep(),
+      extendSelection: (delta) => this.extendSelection(delta),
+      clearSelection: () => this.clearSelection(),
+      rotatePattern: (delta) => this.sequencer.rotatePattern(delta),
+      adjustVelocity: (delta) => this.adjustSelectedVelocity(delta),
     }, () => this.kbArmed);
   }
 
@@ -311,6 +340,8 @@ export class DischordElement extends LitElement {
 
   /** Rebuilds the grid mirror from the shared buffer. */
   private syncPattern() {
+    // A pattern switch drops the selection: its indices meant the old slot.
+    if (this.sequencer.selectedPattern !== this.selectedPattern) this.clearSelection();
     this.selectedPattern = this.sequencer.selectedPattern;
     this.bank = this.sequencer.bank;
     this.steps = this.sequencer.getPatternSteps();
@@ -362,20 +393,114 @@ export class DischordElement extends LitElement {
     this.bank = this.sequencer.bank;
   }
 
+  /** With a selection, CLEAR/Backspace empty just it; else the pattern. */
   private clearPattern() {
-    this.sequencer.clearPattern();
+    const sel = this.selection;
+    if (sel) {
+      for (let i = sel.start; i <= sel.end; i++) this.sequencer.clearStep(i);
+    } else {
+      this.sequencer.clearPattern();
+    }
     this.syncPattern();
   }
 
+  /** Copy the selection's steps, else the whole pattern — feel included. */
   private copyPattern() {
-    this.clipboard = this.selectedPattern;
+    const sel = this.selection;
+    if (sel) {
+      // Read the controller, not the render mirror — the source of truth.
+      const steps: ChordStepData[] = [];
+      for (let i = sel.start; i <= sel.end; i++) steps.push({ ...this.sequencer.getStep(i) });
+      stepClipboard.set({ kind: "steps", steps });
+    } else {
+      stepClipboard.set({
+        kind: "pattern",
+        steps: this.sequencer.readPattern().map((s) => ({ ...s })),
+        length: this.steps,
+      });
+    }
     this.requestUpdate();
   }
 
+  /** A steps clip lands at the selection start (else the edit cursor, else
+   * step 0); a pattern clip replaces the whole pattern, length included. */
   private pastePattern() {
-    if (this.clipboard === null || this.clipboard === this.selectedPattern) return;
-    this.sequencer.copyPattern(this.clipboard, this.selectedPattern);
+    const clip = stepClipboard.get();
+    if (!clip) return;
+    if (clip.kind === "pattern") {
+      this.sequencer.setPatternSteps(clip.length);
+      clip.steps.forEach((s, i) => this.writeStep(i, s));
+    } else {
+      const at = this.selection?.start ?? (this.editCursor >= 0 ? this.editCursor : 0);
+      clip.steps.forEach((s, i) => {
+        if (at + i < MAX_STEPS) this.writeStep(at + i, s);
+      });
+    }
     this.syncPattern();
+  }
+
+  /** One pasted step, feel and all; an empty source step erases the target. */
+  private writeStep(index: number, s: ChordStepData) {
+    if (s.degree > 0) {
+      this.sequencer.setStep(index, s.degree, s.octave, s.velocity, s.tie, s.quality, s.chance);
+    } else {
+      this.sequencer.clearStep(index);
+    }
+  }
+
+  // --- Selection (Shift+drag/click on the grid, Shift+arrows on the keys) ---
+
+  private extendSelection(delta: number) {
+    if (this.selAnchor < 0) {
+      this.selAnchor = this.editCursor >= 0 ? this.editCursor : 0;
+    }
+    const head = this.selHead >= 0 ? this.selHead : this.selAnchor;
+    this.selHead = Math.max(0, Math.min(this.steps - 1, head + delta));
+  }
+
+  private clearSelection() {
+    this.selAnchor = -1;
+    this.selHead = -1;
+  }
+
+  /** ↑/↓: velocity of every selected step (Shift = fine — the U7 modifier). */
+  private adjustSelectedVelocity(delta: number) {
+    const sel = this.selection;
+    if (!sel) return;
+    for (let i = sel.start; i <= sel.end; i++) {
+      const cur = this.sequencer.getStep(i);
+      if (cur.degree <= 0) continue;
+      const velocity = Math.max(1, Math.min(127, cur.velocity + delta));
+      this.sequencer.setStep(i, cur.degree, cur.octave, velocity, cur.tie, cur.quality, cur.chance);
+    }
+    this.syncPattern();
+  }
+
+  /** A press re-anchors; Shift makes it a selection at once (click-extend). */
+  private onStepPress(e: CustomEvent) {
+    const { index, select } = e.detail;
+    if (select) {
+      if (this.selAnchor < 0) this.selAnchor = index;
+      this.selHead = index;
+    } else {
+      this.selAnchor = index;
+      this.selHead = -1;
+    }
+  }
+
+  private onStepSweep(e: CustomEvent) {
+    this.selHead = e.detail.index;
+  }
+
+  /** Live velocity drag on a pad: write-through, the chord untouched. */
+  private onStepVelocity(e: CustomEvent) {
+    const { index, velocity } = e.detail;
+    const cur = this.sequencer.getStep(index);
+    if (cur.degree <= 0) return;
+    this.sequencer.setStep(index, cur.degree, cur.octave, velocity, cur.tie, cur.quality, cur.chance);
+    const newPattern = [...this.pattern];
+    newPattern[index] = { ...cur, velocity };
+    this.pattern = newPattern;
   }
 
   // --- Record ---
@@ -418,7 +543,7 @@ export class DischordElement extends LitElement {
             .direction=${this.direction}
             .loop=${this.loop}
             .metronome=${this.metronome}
-            .hasClipboard=${this.clipboard !== null}
+            .hasClipboard=${stepClipboard.has}
             @change=${this.onToolbarChange}
           ></dischord-toolbar>
         </row-element>
@@ -500,9 +625,14 @@ export class DischordElement extends LitElement {
               .keyRoot=${this.keyRoot}
               .scale=${this.scale}
               .voices=${this.voices}
+              .selection=${this.selection}
               @step-toggle=${this.onStepToggle}
               @step-tie=${this.onStepTie}
               @step-chance=${this.onStepChance}
+              @step-press=${this.onStepPress}
+              @step-sweep=${this.onStepSweep}
+              @step-velocity=${this.onStepVelocity}
+              @pattern-rotate=${(e: CustomEvent) => this.sequencer.rotatePattern(e.detail.delta)}
               @tie-mode=${this.onTieMode}
               @chance-mode=${this.onChanceMode}
               @brush-change=${this.onBrushChange}
