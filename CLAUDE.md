@@ -140,9 +140,19 @@ as desk gear instead (see the mixer paragraph): strip nameplates still
 locate their device — scroll + pulse via the slot's `locate()` (aux
 `slot:voice` strips locate their parent). Sequencers never take a mixer
 channel: their metronomes sum into the shared CLICK bus (`routeToClick`). **The rack is ONE packed DESK of mixed-size gear**: the user's order is
-law and the packer is gravity — a skyline packer walks devices in order
-and rests each at the lowest spot that fits (ties go left), so short and
-narrow devices tuck in beside tall ones instead of leaving dead air;
+law and the packer racks gear like a person would — a free-rectangle
+packer (maximal rects, never a skyline: a pocket between placed units
+stays a real gap, so a device that fits a hole FILLS the hole) walks
+devices in order and sets each into the LEFTMOST gap that keeps the
+desk no taller than it already is (ties go to the top; only when no
+gap fits under that ceiling does a device grow the desk, by the
+least), so short units stack vertically beside tall gear instead of
+spreading along the floor; placed gear claims its gap halo on EVERY
+side (not just right/bottom — tucked devices keep their margin too);
+a folded `naturalWidth` device pins its expanded width via the
+`--folded-pin` var the `.leaf` reads (pinning only the host lets the
+fit-content panel shrink inside it — gear keeps its footprint when
+the lid closes);
 mount, eject, fold and density changes re-settle the desk (transform
 transitions; a ResizeObserver on the row and every child re-packs).
 Compact devices declare `naturalWidth: true` on their REGISTRATION

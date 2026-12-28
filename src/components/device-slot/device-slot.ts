@@ -698,9 +698,13 @@ export class DeviceSlot extends LitElement {
     });
   };
 
-  /** Lay the row out like a desk of mixed-size gear: walk children in the
-   * user's order and drop each at the lowest spot the skyline offers
-   * (ties go left) — a compact pedal tucks in beside a full-width synth.
+  /** Lay the row out like a desk of mixed-size gear, the way a person
+   * racks hardware: walk children in the user's order and set each into
+   * the leftmost gap that holds it without making the desk taller (ties
+   * go to the top). Free rectangles, not a skyline — a pocket between
+   * placed units stays a real gap, so a device that fits a hole fills
+   * the hole. Only when no gap fits under that ceiling does a device
+   * take the highest spot available, growing the desk the least.
    * Pure presentation — the stored order never changes here. The prepared
    * "+" bay packs last, so it sits exactly where the next mount lands. */
   private packRow() {
@@ -716,45 +720,63 @@ export class DeviceSlot extends LitElement {
     if (firstPack) branch.classList.add("no-anim");
     const gap = DeviceSlot.PACK_GAP;
     const rowW = branch.clientWidth;
-    // The skyline: x-sorted segments of (start, height). Placing an item
-    // rests it on the highest segment it spans, then flattens its span.
-    let skyline: { x: number; y: number }[] = [{ x: 0, y: 0 }];
-    const segEnd = (i: number) => (i + 1 < skyline.length ? skyline[i + 1].x : Infinity);
+    // Free rectangles over the open desk (maximal rects, unbounded below):
+    // placing an item splits every free rect it overlaps into the side
+    // remainders; rects contained in another prune away. Candidate spots
+    // are the free rects' top-left corners — exactly the corners of holes.
+    type Rect = { x: number; y: number; w: number; h: number };
+    let free: Rect[] = [{ x: 0, y: 0, w: rowW, h: Infinity }];
     const layout: NonNullable<typeof this.packLayout>["items"] = [];
+    let ceiling = 0; // height the desk already pays for (tallest placed bottom)
     items.forEach((el, idx) => {
       const w = Math.min(el.offsetWidth || 1, rowW);
       const h = el.offsetHeight;
-      let best = { x: 0, y: Infinity };
-      for (let i = 0; i < skyline.length; i++) {
-        const x = skyline[i].x;
-        if (x + w > rowW + 1) break;
-        let y = 0;
-        for (let k = i; k < skyline.length && skyline[k].x < x + w; k++) y = Math.max(y, skyline[k].y);
-        if (y < best.y - 0.5) best = { x, y };
+      let tuck: { x: number; y: number } | null = null; // leftmost gap under the ceiling
+      let grow: { x: number; y: number } | null = null; // least new height otherwise
+      for (const r of free) {
+        if (w > r.w + 0.5 || h > r.h) continue;
+        const { x, y } = r;
+        if (y + h <= ceiling + 0.5) {
+          if (!tuck || x < tuck.x - 0.5 || (x < tuck.x + 0.5 && y < tuck.y)) tuck = { x, y };
+        } else if (!grow || y < grow.y - 0.5 || (y < grow.y + 0.5 && x < grow.x)) {
+          grow = { x, y };
+        }
       }
-      if (best.y === Infinity) best = { x: 0, y: Math.max(...skyline.map((s) => s.y)) };
+      const best = tuck ?? grow ?? { x: 0, y: ceiling + (layout.length ? gap : 0) };
       el.style.transform = `translate(${best.x}px, ${best.y}px)`;
       layout.push({ el, idx, x: best.x, y: best.y, w, h });
-      // Flatten the span [x, x+w+gap) to the new height: keep segments
-      // fully outside, keep a straddler's left remainder, re-open the old
-      // height where the span ends.
-      const top = best.y + h + gap;
-      const right = Math.min(best.x + w + gap, rowW);
-      let hAtRight = 0;
-      for (const seg of skyline) {
-        if (seg.x < right) hAtRight = seg.y;
-        else break;
+      ceiling = Math.max(ceiling, best.y + h);
+      // Split: the placed footprint claims a gap halo on EVERY side (not
+      // just right/bottom — a later device tucked left of or above this one
+      // must keep its margin too); each overlapped free rect leaves its
+      // four side remainders.
+      const P = { x: best.x - gap, y: best.y - gap, w: w + 2 * gap, h: h + 2 * gap };
+      const split: Rect[] = [];
+      for (const r of free) {
+        const overlaps = P.x < r.x + r.w && P.x + P.w > r.x && P.y < r.y + r.h && P.y + P.h > r.y;
+        if (!overlaps) {
+          split.push(r);
+          continue;
+        }
+        if (P.x > r.x) split.push({ x: r.x, y: r.y, w: P.x - r.x, h: r.h });
+        if (P.x + P.w < r.x + r.w) split.push({ x: P.x + P.w, y: r.y, w: r.x + r.w - (P.x + P.w), h: r.h });
+        if (P.y > r.y) split.push({ x: r.x, y: r.y, w: r.w, h: P.y - r.y });
+        if (P.y + P.h < r.y + r.h) split.push({ x: r.x, y: P.y + P.h, w: r.w, h: r.y + r.h - (P.y + P.h) });
       }
-      const after: { x: number; y: number }[] = [];
-      for (let i = 0; i < skyline.length; i++) {
-        if (segEnd(i) <= best.x || skyline[i].x >= right) after.push(skyline[i]);
-        else if (skyline[i].x < best.x) after.push(skyline[i]);
-      }
-      after.push({ x: best.x, y: top });
-      if (right < rowW && !after.some((seg) => seg.x === right)) after.push({ x: right, y: hAtRight });
-      skyline = after
-        .sort((a, b) => a.x - b.x)
-        .filter((seg, i, arr) => i === 0 || seg.y !== arr[i - 1].y);
+      // Prune: drop degenerate slivers and any rect contained in another
+      // (exact duplicates keep their first copy).
+      free = split.filter((r, i) => {
+        if (r.w <= 1 || r.h <= 1) return false;
+        return !split.some((s, j) => {
+          if (j === i) return false;
+          const contains = s.x <= r.x + 0.5 && s.y <= r.y + 0.5 &&
+            s.x + s.w >= r.x + r.w - 0.5 && s.y + s.h >= r.y + r.h - 0.5;
+          if (!contains) return false;
+          const equal = Math.abs(s.x - r.x) <= 0.5 && Math.abs(s.y - r.y) <= 0.5 &&
+            Math.abs(s.w - r.w) <= 0.5 && (s.h === r.h || Math.abs(s.h - r.h) <= 0.5);
+          return equal ? j < i : true;
+        });
+      });
     });
     const usedW = Math.max(...layout.map((it) => it.x + it.w));
     const usedH = Math.max(...layout.map((it) => it.y + it.h));
@@ -1015,6 +1037,17 @@ export class DeviceSlot extends LitElement {
   }
 
   private onFoldToggle = () => {
+    // Folded gear keeps its footprint: pin a naturalWidth device's expanded
+    // width while the body hides, so the lid closing never shrinks the panel.
+    // The pin rides a CSS var the .leaf reads — pinning only the host left
+    // the fit-content leaf free to shrink and float inside it. A slot
+    // restored already-folded has no measurement yet; it stays natural until
+    // its first unfold. Fixed-width devices keep --rack-slot-width on their
+    // own.
+    if (this.isNaturalWidth()) {
+      if (this.collapsed) this.style.removeProperty("--folded-pin");
+      else this.style.setProperty("--folded-pin", `${this.offsetWidth}px`);
+    }
     this.collapsed = !this.collapsed;
     this.config.collapsed = this.collapsed;
     this.notifyConfigChanged();
@@ -1289,6 +1322,8 @@ export class DeviceSlot extends LitElement {
 
     .leaf.natural {
       width: fit-content;
+      /* Folded footprint pin — set by onFoldToggle on the host. */
+      min-width: var(--folded-pin, 0px);
     }
 
     .leaf.locating {
