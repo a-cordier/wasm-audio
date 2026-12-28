@@ -24,6 +24,15 @@ a mobile screen.
 
 Status: `[ ]` planned · `[~]` in progress · `[x]` done
 
+**Closed 2026-12-28, owner's call.** The mandatory track is done — U1–U4
+(skin foundation, space), U7–U9 (fluency, feedback), with U5/U6 dissolved
+into the mixer-becomes-gear rework (core item 29). The exit criteria hold:
+a skin is one color-only sheet (guarded), the desk packs itself, the hands
+have one grammar. Still open as starting points if the mood ever strikes:
+U10 (phone) and the U6 leftovers (rail drawer, focus mode, resizable
+splits) — plus the parked eye-toggles noted in U9 (velocity shade via
+`__setVelShade`, hover-delta brightness tokens).
+
 ---
 
 ## State of the ground (audited 2026-12-21)
