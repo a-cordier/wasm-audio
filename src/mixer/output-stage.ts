@@ -25,6 +25,9 @@ interface ClickNodes {
  * curtain, and the `master` capture tap (RESAMPLE) lives here for the app's
  * lifetime.
  */
+/** The buses' birth level — the level knobs' double-click default (U7). */
+export const DEFAULT_OUTPUT_GAIN = 0.8;
+
 export class OutputStage {
   readonly master: MasterNodes;
   /** One CLICK bus for every metronome — sequencers never take a channel. */
@@ -34,8 +37,8 @@ export class OutputStage {
   private clickRouting = new Map<string, AudioNode>();
   private readonly meter = new PeakMeter();
 
-  private _masterGain = 0.8;
-  private _clickGain = 0.8;
+  private _masterGain = DEFAULT_OUTPUT_GAIN;
+  private _clickGain = DEFAULT_OUTPUT_GAIN;
 
   constructor(ctx: AudioContext) {
     this.ctx = ctx;

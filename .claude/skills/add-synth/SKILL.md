@@ -45,7 +45,7 @@ Edit in this order; the ⚠ steps are the alignment trio.
 4. `types/<synth>-state.ts` — add the state field + default; it must flow through `mergeSection` (keeps old presets loading)
 5. `<synth>-controller.ts` — add the setter (writes `node.setParam(id, raw)`), send it in `syncParams()`, and for a **knob** add a `reg(ControlID.X, ParamId.X, Event, …)` + a `getLearnableParams()` entry (selectors need neither)
 6. `src/control/types.ts` — add the `ML_*` / control id
-7. `ui/<synth>-element.ts` — add the control per the **idioms** (knob = continuous, stepper = discrete, full-width buttons = mode)
+7. `ui/<synth>-element.ts` — add the control per the **idioms** (knob = continuous, stepper = discrete, full-width buttons = mode). A knob/fader also gets `.defaultValue` (U7: double-click resets to it) read from the device's default state — `createXState()` with no args IS the default patch; never hardcode the number in the panel. Optional `.format`/`.parse` put the touch readout and typed entry in real units where the panel knows the map.
 8. `<synth>-processor.js` — bump the hardcoded `PARAM_COUNT` to match ⚠
 
 Then: **C++ engine → `make build`** (Docker emscripten regenerates the

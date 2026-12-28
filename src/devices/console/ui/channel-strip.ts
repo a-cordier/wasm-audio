@@ -23,6 +23,28 @@ const FADER_MAX = 127;
 /** GR LED threshold: light once the limiter actually bites. */
 const GR_LIT_DB = -0.5;
 
+/** Unity gain's fader throw — the fader's double-click default (U7). */
+const UNITY_THROW = gainToFader(1) * FADER_MAX;
+
+/** Fader readout (U7): throw -> dB through the desk law, live while
+ * touching — the same figure the strip's bottom readout settles on. */
+function throwToDb(value: number): string {
+  const gain = faderToGain(value / FADER_MAX);
+  if (gain <= 0) return "-∞ dB";
+  const db = 20 * Math.log10(gain);
+  return `${db >= 0.05 ? "+" : ""}${db.toFixed(1)} dB`;
+}
+
+/** Typed entry on the fader: dB in, throw out ("-inf"/"-∞" is all the way
+ * down; the law clamps the rest). */
+function dbToThrow(text: string): number | null {
+  const cleaned = text.replace(/db/i, "").trim();
+  if (cleaned === "-∞" || /-inf/i.test(cleaned)) return 0;
+  const db = Number.parseFloat(cleaned.replace(",", "."));
+  if (Number.isNaN(db)) return null;
+  return gainToFader(Math.pow(10, db / 20)) * FADER_MAX;
+}
+
 /** One SEND knob's worth of strip data (one per mounted effect loop). */
 export interface StripSend {
   busId: string;
@@ -133,6 +155,12 @@ export class ChannelStrip extends LitElement {
     this.dispatchEvent(new CustomEvent("pan-change", { detail: { id: this.channelId, value } }));
   }
 
+  /** Double-click = default, the U7 grammar: pan recenters. */
+  private onPanReset() {
+    if (this.master) return;
+    this.dispatchEvent(new CustomEvent("pan-change", { detail: { id: this.channelId, value: 0 } }));
+  }
+
   private onMuteClick() {
     this.dispatchEvent(new CustomEvent("mute-change", { detail: { id: this.channelId, value: !this.mute } }));
   }
@@ -171,6 +199,12 @@ export class ChannelStrip extends LitElement {
         .range=${{ min: 0, max: 1 }}
         .step=${0.02}
         .value=${ghosted ? 0 : send.level}
+        .defaultValue=${0}
+        .format=${(v: number) => `${Math.round(v * 100)}%`}
+        .parse=${(text: string) => {
+          const pct = Number.parseFloat(text.replace("%", "").replace(",", "."));
+          return Number.isNaN(pct) ? null : pct / 100;
+        }}
         ?disabled=${ghosted}
         title=${title}
         @change=${(e: CustomEvent) => this.onSendChange(send.busId, e.detail.value)}
@@ -191,6 +225,19 @@ export class ChannelStrip extends LitElement {
         .range=${isFreq ? { min: 0, max: 1 } : { min: -EQ_GAIN_DB, max: EQ_GAIN_DB }}
         .step=${isFreq ? 0.02 : 0.5}
         .value=${isFreq ? freqToKnob(value) : value}
+        .defaultValue=${isFreq ? freqToKnob(EQ_MID_FREQ_DEFAULT) : 0}
+        .format=${isFreq
+          ? (v: number) => `${Math.round(knobToFreq(v))} Hz`
+          : (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)} dB`}
+        .parse=${isFreq
+          ? (text: string) => {
+              const hz = Number.parseFloat(text.replace(/hz/i, "").replace(",", "."));
+              return Number.isNaN(hz) ? null : freqToKnob(hz);
+            }
+          : (text: string) => {
+              const db = Number.parseFloat(text.replace(/db/i, "").replace(",", "."));
+              return Number.isNaN(db) ? null : db;
+            }}
         ?disabled=${this.master}
         title=${this.master ? busTitle : (isFreq ? `${Math.round(value)} Hz` : `${value.toFixed(1)} dB`)}
         @change=${(e: CustomEvent) =>
@@ -209,7 +256,10 @@ export class ChannelStrip extends LitElement {
   render() {
     const muteClasses = { "ctrl-btn": true, mute: true, active: this.mute };
     const soloClasses = { "ctrl-btn": true, solo: true, active: this.solo };
-    const faderValue = Math.round(gainToFader(this.gain) * FADER_MAX);
+    // Not rounded: the fader's own readout (U7 bubble) renders this throw,
+    // and rounding unity's throw would read "-0.1 dB" against the strip's
+    // "0.0 dB" bottom line.
+    const faderValue = gainToFader(this.gain) * FADER_MAX;
     // Conditional relevance: the fixed buses have no pan/mute/solo — the
     // controls stay in place and ghost rather than leave the layout.
     const busTitle = this.master ? "not available on this bus" : "";
@@ -240,6 +290,9 @@ export class ChannelStrip extends LitElement {
         <fader-element
           style="--meter-level: ${this.meterLevel}"
           .value=${faderValue}
+          .defaultValue=${UNITY_THROW}
+          .format=${throwToDb}
+          .parse=${dbToThrow}
           .skin=${faderMixerMeterSkin}
           @change=${this.onFaderChange}
         ></fader-element>`)}
@@ -251,6 +304,7 @@ export class ChannelStrip extends LitElement {
             ?disabled=${this.master}
             title=${busTitle}
             @input=${this.onPanInput}
+            @dblclick=${this.onPanReset}
           />`)}
         </div>
         <div class="btn-row">
@@ -425,10 +479,18 @@ export class ChannelStrip extends LitElement {
       gap: 2px;
     }
 
-    /* MIDI learn armed: the strip's controls are pick targets. */
+    /* MIDI learn armed: the strip's controls are pick targets. The blink
+     * matches the device slots' LEARN, so the affordance reads the same
+     * everywhere (U7). */
     .ctrl-btn.learn.active {
       background: var(--lcd-led-on-color);
       color: var(--mixer-bg);
+      animation: learn-blink 0.8s ease-in-out infinite alternate;
+    }
+
+    @keyframes learn-blink {
+      from { opacity: 1; }
+      to { opacity: 0.5; }
     }
 
     .ctrl-btn {

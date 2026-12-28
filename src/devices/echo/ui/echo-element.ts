@@ -20,7 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { EchoController } from "../echo-controller";
-import { EchoState } from "../types/echo-state";
+import { EchoState, createEchoState } from "../types/echo-state";
 import { EchoEvent } from "../types/echo-event";
 import { DIVISIONS, stepDivision } from "../../../core/divisions";
 
@@ -34,6 +34,10 @@ import "../../../components/common/lcd/lcd-element";
  * the mix lives on the mixer strips (per-channel SEND = amount, this
  * device's own strip = return level).
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createEchoState();
+
 @customElement("echo-element")
 export class EchoElement extends LitElement {
   @property({ attribute: false })
@@ -99,12 +103,13 @@ export class EchoElement extends LitElement {
               "TIME",
               ControlID.ECHO_TIME,
               this.delay.time.value,
+              DEFAULTS.delay.time.value,
               (v) => this.controller.setTime(v),
               synced,
               "Free delay time — the master clock sets it while SYNC is on"
             )}
-            ${this.knob("FDBK", ControlID.ECHO_FEEDBACK, this.delay.feedback.value, (v) => this.controller.setFeedback(v))}
-            ${this.knob("TONE", ControlID.ECHO_TONE, this.delay.tone.value, (v) => this.controller.setTone(v))}
+            ${this.knob("FDBK", ControlID.ECHO_FEEDBACK, this.delay.feedback.value, DEFAULTS.delay.feedback.value, (v) => this.controller.setFeedback(v))}
+            ${this.knob("TONE", ControlID.ECHO_TONE, this.delay.tone.value, DEFAULTS.delay.tone.value, (v) => this.controller.setTone(v))}
           </div>
         </div>
       </div>
@@ -115,6 +120,7 @@ export class EchoElement extends LitElement {
     label: string,
     controlID: ControlID,
     value: number,
+    defaultValue: number,
     onChange: (v: number) => void,
     disabled = false,
     title = ""
@@ -126,6 +132,7 @@ export class EchoElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           ?disabled=${disabled}
           title=${title}
           @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}

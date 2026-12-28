@@ -17,7 +17,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
-import { OutputStage, faderToGain, gainToFader } from "../mixer";
+import { OutputStage, DEFAULT_OUTPUT_GAIN, faderToGain, gainToFader } from "../mixer";
 import "./common/controls/knob-element";
 
 /** GR LED threshold: light once the limiter actually bites. */
@@ -156,6 +156,18 @@ export class OutputStrip extends LitElement {
     return db >= 0.05 ? `+${db.toFixed(1)}` : db.toFixed(1);
   }
 
+  /** Level-knob readout (U7): throw -> dB through the desk law. */
+  private throwDb = (v: number) => `${this.dbDisplay(faderToGain(v))} dB`;
+
+  /** Typed entry: dB -> throw ("-inf"/"-∞" is all the way down). */
+  private parseDb = (text: string): number | null => {
+    const cleaned = text.replace(/db/i, "").trim();
+    if (cleaned === "-∞" || /-inf/i.test(cleaned)) return 0;
+    const db = Number.parseFloat(cleaned.replace(",", "."));
+    if (Number.isNaN(db)) return null;
+    return gainToFader(Math.pow(10, db / 20));
+  };
+
   private renderPanel() {
     const output = this.output;
     const anchor = this.panelAnchor;
@@ -173,6 +185,9 @@ export class OutputStrip extends LitElement {
             .range=${{ min: 0, max: 1 }}
             .step=${0.01}
             .value=${gainToFader(output.masterGain)}
+            .defaultValue=${gainToFader(DEFAULT_OUTPUT_GAIN)}
+            .format=${this.throwDb}
+            .parse=${this.parseDb}
             @change=${this.onMasterKnob}
           ></knob-element>
           <span class="db">${this.dbDisplay(output.masterGain)} dB</span>
@@ -183,6 +198,9 @@ export class OutputStrip extends LitElement {
             .range=${{ min: 0, max: 1 }}
             .step=${0.01}
             .value=${gainToFader(output.clickGain)}
+            .defaultValue=${gainToFader(DEFAULT_OUTPUT_GAIN)}
+            .format=${this.throwDb}
+            .parse=${this.parseDb}
             @change=${this.onClickKnob}
           ></knob-element>
           <span class="db">${this.dbDisplay(output.clickGain)} dB</span>

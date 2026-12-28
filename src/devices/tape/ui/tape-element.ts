@@ -19,7 +19,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { TapeController } from "../tape-controller";
-import { TapeState } from "../types/tape-state";
+import { TapeState, createTapeState } from "../types/tape-state";
 import { TapeEvent } from "../types/tape-event";
 
 import "../../../components/common/controls/knob-element";
@@ -31,6 +31,10 @@ import "../../../components/common/controls/control-learn-wrapper";
  * strips (per-channel SEND = amount, this device's own strip = return
  * level).
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createTapeState();
+
 @customElement("tape-element")
 export class TapeElement extends LitElement {
   @property({ attribute: false })
@@ -74,30 +78,30 @@ export class TapeElement extends LitElement {
         <div class="zone motor">
           <label class="zone-label">MOTOR</label>
           <div class="knobs">
-            ${this.knob("WOW", ControlID.TAPE_WOW, this.deck.wow.value, (v) => this.controller.setWow(v))}
-            ${this.knob("FLUTTER", ControlID.TAPE_FLUTTER, this.deck.flutter.value, (v) => this.controller.setFlutter(v))}
+            ${this.knob("WOW", ControlID.TAPE_WOW, this.deck.wow.value, DEFAULTS.deck.wow.value, (v) => this.controller.setWow(v))}
+            ${this.knob("FLUTTER", ControlID.TAPE_FLUTTER, this.deck.flutter.value, DEFAULTS.deck.flutter.value, (v) => this.controller.setFlutter(v))}
           </div>
         </div>
         <div class="zone sampler">
           <label class="zone-label">SAMPLER</label>
           <div class="knobs">
-            ${this.knob("RATE", ControlID.TAPE_RATE, this.deck.rate.value, (v) => this.controller.setRate(v))}
-            ${this.knob("CRUSH", ControlID.TAPE_CRUSH, this.deck.crush.value, (v) => this.controller.setCrush(v))}
+            ${this.knob("RATE", ControlID.TAPE_RATE, this.deck.rate.value, DEFAULTS.deck.rate.value, (v) => this.controller.setRate(v))}
+            ${this.knob("CRUSH", ControlID.TAPE_CRUSH, this.deck.crush.value, DEFAULTS.deck.crush.value, (v) => this.controller.setCrush(v))}
           </div>
         </div>
         <div class="zone head">
           <label class="zone-label">HEAD</label>
           <div class="knobs">
-            ${this.knob("SAT", ControlID.TAPE_SAT, this.deck.sat.value, (v) => this.controller.setSat(v))}
-            ${this.knob("AGE", ControlID.TAPE_AGE, this.deck.age.value, (v) => this.controller.setAge(v))}
-            ${this.knob("HISS", ControlID.TAPE_HISS, this.deck.hiss.value, (v) => this.controller.setHiss(v))}
+            ${this.knob("SAT", ControlID.TAPE_SAT, this.deck.sat.value, DEFAULTS.deck.sat.value, (v) => this.controller.setSat(v))}
+            ${this.knob("AGE", ControlID.TAPE_AGE, this.deck.age.value, DEFAULTS.deck.age.value, (v) => this.controller.setAge(v))}
+            ${this.knob("HISS", ControlID.TAPE_HISS, this.deck.hiss.value, DEFAULTS.deck.hiss.value, (v) => this.controller.setHiss(v))}
           </div>
         </div>
       </div>
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, onChange: (v: number) => void) {
+  private knob(label: string, controlID: ControlID, value: number, defaultValue: number, onChange: (v: number) => void) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
         <knob-element
@@ -105,6 +109,7 @@ export class TapeElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}
         ></knob-element>
       </control-learn-wrapper>

@@ -1128,6 +1128,7 @@ export class DeviceSlot extends LitElement {
     return html`
       <button
         class=${classMap({ "learn-btn": true, active: this.learning })}
+        title="MIDI learn — click a control, then move a CC"
         @click=${this.toggleLearnMode}
       >LEARN</button>
     `;

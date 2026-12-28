@@ -16,9 +16,13 @@
 import { html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { OscillatorEnvelopeEvent } from "../../../types/oscillator-envelope-event";
-import { EnvelopeState } from "../../../types/voice";
+import { EnvelopeState, createVoiceState } from "../../../types/voice";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("envelope-element")
 export class Envelope extends SynthPanel {
@@ -31,21 +35,25 @@ export class Envelope extends SynthPanel {
         <div class="envelope-controls">
           <control-learn-wrapper .controlID=${ControlID.ATTACK}>
             <fader-element label="A" .value=${this.state.attack.value}
+              .defaultValue=${DEFAULTS.envelope.attack.value}
               @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEnvelopeEvent.ATTACK, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.DECAY}>
             <fader-element label="D" .value=${this.state.decay.value}
+              .defaultValue=${DEFAULTS.envelope.decay.value}
               @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEnvelopeEvent.DECAY, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.SUSTAIN}>
             <fader-element label="S" .value=${this.state.sustain.value}
+              .defaultValue=${DEFAULTS.envelope.sustain.value}
               @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEnvelopeEvent.SUSTAIN, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.RELEASE}>
             <fader-element label="R" .value=${this.state.release.value}
+              .defaultValue=${DEFAULTS.envelope.release.value}
               @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEnvelopeEvent.RELEASE, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>

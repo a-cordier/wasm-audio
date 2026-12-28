@@ -17,9 +17,13 @@ import { html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { OscillatorEvent } from "../../../types/oscillator-event";
 import { OscillatorMode } from "../../../types/oscillator-mode";
-import { OscillatorState } from "../../../types/voice";
+import { OscillatorState, createVoiceState } from "../../../types/voice";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("oscillator-element")
 export class Oscillator extends SynthPanel {
@@ -53,6 +57,7 @@ export class Oscillator extends SynthPanel {
                 <control-learn-wrapper controlID=${this.semiControlID}>
                   <knob-element
                     .value=${this.state.semiShift.value}
+                    .defaultValue=${DEFAULTS.osc1.semiShift.value}
                     @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEvent.SEMI_SHIFT, e.detail.value)}
                   ></knob-element>
                 </control-learn-wrapper>
@@ -64,6 +69,7 @@ export class Oscillator extends SynthPanel {
                 <control-learn-wrapper controlID=${this.centControlID}>
                   <knob-element
                     .value=${this.state.centShift.value}
+                    .defaultValue=${DEFAULTS.osc1.centShift.value}
                     @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEvent.CENT_SHIFT, e.detail.value)}
                   ></knob-element>
                 </control-learn-wrapper>
@@ -76,6 +82,7 @@ export class Oscillator extends SynthPanel {
                   <knob-element
                     .range=${this.cycleRange}
                     .value=${this.state.cycle.value}
+                    .defaultValue=${DEFAULTS.osc1.cycle.value}
                     ?disabled=${this.state.mode.value !== OscillatorMode.SQUARE}
                     @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEvent.CYCLE, e.detail.value)}
                   ></knob-element>

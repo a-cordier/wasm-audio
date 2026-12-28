@@ -103,6 +103,8 @@ const darkColors = `
     /* Dark gear knobs, Mocha: surface-grey ring, crust cap, text notch —
        ring and cap a clear value step apart, or the cap vanishes. */
     --control-hander-color-focused: #585b70;
+    /* Keyboard focus ring on continuous controls (U7) — the lit color. */
+    --control-focus-ring: #cba6f7;
     --control-handle-color: #45475a;
     --control-cursor-color: #cdd6f4;
     --control-top-color: #11111b;
@@ -342,6 +344,8 @@ const lightColors = `
        step apart in value — too close and the cap vanishes, leaving the
        rotating gear silhouette to read as misalignment. */
     --control-hander-color-focused: #5a5e65;
+    /* Keyboard focus ring on continuous controls (U7) — the lit color. */
+    --control-focus-ring: #ff4d00;
     --control-handle-color: #4a4e55;
     --control-cursor-color: #f2f1ec;
     --control-top-color: #17181a;

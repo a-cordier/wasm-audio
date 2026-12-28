@@ -18,7 +18,7 @@ import { customElement, property } from "lit/decorators.js";
 import { LfoEvent } from "../../../types/lfo-event";
 import { OscillatorMode } from "../../../types/oscillator-mode";
 import { LfoDestination } from "../../../types/lfo-destination";
-import { LFOState } from "../../../types/voice";
+import { LFOState, createVoiceState } from "../../../types/voice";
 import { SelectOptions } from "../../../../../types/select-option";
 import { ControlID } from "../../../../../control/types";
 import { DIVISIONS, stepDivision } from "../../../../../core/divisions";
@@ -26,6 +26,10 @@ import { SynthPanel } from "../../../../../components/common/synth-panel";
 import { classMap } from "lit/directives/class-map.js";
 
 import "../../../../../components/common/lcd/lcd-element";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("lfo-element")
 export class Lfo extends SynthPanel {
@@ -86,6 +90,7 @@ export class Lfo extends SynthPanel {
                 <control-learn-wrapper controlID=${this.frequencyControlID}>
                   <knob-element
                     .value=${this.state.frequency.value as number}
+                    .defaultValue=${DEFAULTS.lfo1.frequency.value}
                     ?disabled=${synced}
                     title=${synced ? "Free-run speed — the master clock sets the rate while SYNC is on" : ""}
                     @change=${(e: CustomEvent) => this.dispatchChange(LfoEvent.FREQUENCY, e.detail.value)}
@@ -99,6 +104,7 @@ export class Lfo extends SynthPanel {
                 <control-learn-wrapper controlID=${this.modAmountControlID}>
                   <knob-element
                     .value=${this.state.modAmount.value as number}
+                    .defaultValue=${DEFAULTS.lfo1.modAmount.value}
                     @change=${(e: CustomEvent) => this.dispatchChange(LfoEvent.MOD_AMOUNT, e.detail.value)}
                   ></knob-element>
                 </control-learn-wrapper>

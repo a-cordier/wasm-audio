@@ -56,6 +56,7 @@ import { TransportController } from "../midi/transport/transport-controller";
 import { ClockFollower } from "../midi/transport/clock-follower";
 import { MidiOutSender, ClockOutSender } from "../midi/transport/midi-out";
 import { DevicePicker, PickerAnchor } from "./device-picker";
+import { installStepperHold } from "./common/controls/stepper-hold";
 import "./midi-panel";
 import { addWorkletModuleOnce } from "../runtime/worklet-modules";
 
@@ -299,6 +300,9 @@ export class Daw extends LitElement {
   // any of them means device state moved, so the session snapshot is stale.
   private onAnyControlChange = () => this.scheduleSessionSave();
 
+  /** Teardown for the app-wide stepper hold-repeat listeners (U7). */
+  private uninstallStepperHold: (() => void) | null = null;
+
   // MIDI-learn dispatch for mixer strips: device bindings are delivered by
   // the device's own slot element, but strips have no slot — their learned
   // CCs land here, routed to the strip's directory entry (a USER edit, so
@@ -414,6 +418,9 @@ export class Daw extends LitElement {
     window.addEventListener("pagehide", this.onPageHide);
     window.addEventListener("pointerdown", this.unlockAudio);
     window.addEventListener("keydown", this.unlockAudio);
+    // U7: press-and-hold auto-repeat for every stepper button, app-wide —
+    // one composed-path listener covers the whole idiom (see stepper-hold).
+    this.uninstallStepperHold = installStepperHold();
     // A cancelled device drag fires no dragleave on the viewport — dragend
     // on the source is the only reliable "it's over" signal.
     window.addEventListener("dragend", this.onAnyDragEnd);
@@ -448,6 +455,8 @@ export class Daw extends LitElement {
     window.removeEventListener("pagehide", this.onPageHide);
     window.removeEventListener("pointerdown", this.unlockAudio);
     window.removeEventListener("keydown", this.unlockAudio);
+    this.uninstallStepperHold?.();
+    this.uninstallStepperHold = null;
     window.removeEventListener("dragend", this.onAnyDragEnd);
     this.removeEventListener("change", this.onAnyControlChange);
     this.transport.removeEventListener("transport-tempo", this.onAnyControlChange);

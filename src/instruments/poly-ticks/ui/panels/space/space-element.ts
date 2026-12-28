@@ -16,9 +16,13 @@
 import { html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { SpaceEvent } from "../../../types/routing-event";
-import { SpaceState } from "../../../types/voice";
+import { SpaceState, createVoiceState } from "../../../types/voice";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("space-element")
 export class Space extends SynthPanel {
@@ -34,6 +38,7 @@ export class Space extends SynthPanel {
               <control-learn-wrapper controlID=${ControlID.STEREO_SPREAD}>
                 <knob-element
                   .value=${this.state.spread.value as number}
+                  .defaultValue=${DEFAULTS.space.spread.value}
                   @change=${(e: CustomEvent) => this.dispatchChange(SpaceEvent.SPREAD, e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>
@@ -45,6 +50,7 @@ export class Space extends SynthPanel {
               <control-learn-wrapper controlID=${ControlID.STEREO_WIDTH}>
                 <knob-element
                   .value=${this.state.width.value as number}
+                  .defaultValue=${DEFAULTS.space.width.value}
                   @change=${(e: CustomEvent) => this.dispatchChange(SpaceEvent.WIDTH, e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>
@@ -56,6 +62,7 @@ export class Space extends SynthPanel {
               <control-learn-wrapper controlID=${ControlID.PHASE_DRIFT}>
                 <knob-element
                   .value=${this.state.drift.value as number}
+                  .defaultValue=${DEFAULTS.space.drift.value}
                   @change=${(e: CustomEvent) => this.dispatchChange(SpaceEvent.DRIFT, e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>
@@ -67,6 +74,7 @@ export class Space extends SynthPanel {
               <control-learn-wrapper controlID=${ControlID.PITCH_DRIFT}>
                 <knob-element
                   .value=${this.state.pitchDrift.value as number}
+                  .defaultValue=${DEFAULTS.space.pitchDrift.value}
                   @change=${(e: CustomEvent) => this.dispatchChange(SpaceEvent.PITCH_DRIFT, e.detail.value)}
                 ></knob-element>
               </control-learn-wrapper>

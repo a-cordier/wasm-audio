@@ -2,10 +2,14 @@ import { html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { VoiceConfigEvent } from "../../../types/voice-config-event";
-import { VoiceConfigState } from "../../../types/voice";
+import { VoiceConfigState, createVoiceState } from "../../../types/voice";
 import { VoiceMode } from "../../../types/voice-mode";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("voice-config-element")
 export class VoiceConfigElement extends SynthPanel {
@@ -42,6 +46,7 @@ export class VoiceConfigElement extends SynthPanel {
             <div class="glide-control">
               <control-learn-wrapper controlID=${ControlID.GLIDE_TIME}>
                 <knob-element label="glide" .value=${this.state.glideTime.value as number * 127}
+                  .defaultValue=${DEFAULTS.voiceConfig.glideTime.value * 127}
                   @change=${(e: CustomEvent) => this.dispatchChange(VoiceConfigEvent.GLIDE_TIME, e.detail.value / 127)}
                 ></knob-element>
               </control-learn-wrapper>

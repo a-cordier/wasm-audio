@@ -2,7 +2,7 @@ export { MixerCore } from "./mixer-core";
 export type { MixerChannel, EqBand } from "./mixer-core";
 export { RoutingService, getRoutingService } from "./routing-graph";
 export type { SendBus } from "./routing-graph";
-export { OutputStage } from "./output-stage";
+export { OutputStage, DEFAULT_OUTPUT_GAIN } from "./output-stage";
 export {
   MAX_CHANNELS,
   MASTER_ID,

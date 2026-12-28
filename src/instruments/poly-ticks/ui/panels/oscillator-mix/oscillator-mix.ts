@@ -19,9 +19,13 @@ import { OscillatorEvent } from "../../../types/oscillator-event";
 import { RoutingEvent } from "../../../types/routing-event";
 import { OscRouting } from "../../../types/osc-routing";
 import { Control } from "../../../types/control";
-import { RoutingState } from "../../../types/voice";
+import { RoutingState, createVoiceState } from "../../../types/voice";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("oscillator-mix-element")
 export class OscillatorMix extends SynthPanel {
@@ -48,18 +52,21 @@ export class OscillatorMix extends SynthPanel {
             <control-learn-wrapper .controlID=${ControlID.OSC_MIX}>
               <knob-element class="mix" label="mix"
                 .value=${this.mix.value as number}
+                .defaultValue=${DEFAULTS.osc2Amplitude.value}
                 @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEvent.MIX, e.detail.value)}
               ></knob-element>
             </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.SUB_LEVEL}>
               <knob-element class="sub" label="sub"
                 .value=${this.routing.subLevel.value as number}
+                .defaultValue=${DEFAULTS.routing.subLevel.value}
                 @change=${(e: CustomEvent) => this.dispatchChange(RoutingEvent.SUB_LEVEL, e.detail.value)}
               ></knob-element>
             </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.NOISE}>
               <knob-element class="noise" label="noise"
                 .value=${this.noise.value as number}
+                .defaultValue=${DEFAULTS.noiseLevel.value}
                 @change=${(e: CustomEvent) => this.dispatchChange(OscillatorEvent.NOISE, e.detail.value)}
               ></knob-element>
             </control-learn-wrapper>
@@ -67,6 +74,7 @@ export class OscillatorMix extends SynthPanel {
               <knob-element class="fm" label="fm"
                 ?disabled=${routing !== OscRouting.FM}
                 .value=${this.routing.fmIndex.value as number}
+                .defaultValue=${DEFAULTS.routing.fmIndex.value}
                 @change=${(e: CustomEvent) => this.dispatchChange(RoutingEvent.FM_INDEX, e.detail.value)}
               ></knob-element>
             </control-learn-wrapper>

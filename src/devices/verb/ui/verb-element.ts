@@ -19,7 +19,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { VerbController } from "../verb-controller";
-import { VerbState } from "../types/verb-state";
+import { VerbState, createVerbState } from "../types/verb-state";
 import { VerbEvent } from "../types/verb-event";
 
 import "../../../components/common/controls/knob-element";
@@ -30,6 +30,10 @@ import "../../../components/common/controls/control-learn-wrapper";
  * the mix lives on the mixer strips (per-channel SEND = amount, this
  * device's own strip = return level).
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createVerbState();
+
 @customElement("verb-element")
 export class VerbElement extends LitElement {
   @property({ attribute: false })
@@ -73,16 +77,16 @@ export class VerbElement extends LitElement {
         <div class="zone">
           <label class="zone-label">TANK</label>
           <div class="knobs">
-            ${this.knob("SIZE", ControlID.VERB_SIZE, this.tank.size.value, (v) => this.controller.setSize(v))}
-            ${this.knob("DECAY", ControlID.VERB_DECAY, this.tank.decay.value, (v) => this.controller.setDecay(v))}
-            ${this.knob("DAMP", ControlID.VERB_DAMP, this.tank.damp.value, (v) => this.controller.setDamp(v))}
+            ${this.knob("SIZE", ControlID.VERB_SIZE, this.tank.size.value, DEFAULTS.tank.size.value, (v) => this.controller.setSize(v))}
+            ${this.knob("DECAY", ControlID.VERB_DECAY, this.tank.decay.value, DEFAULTS.tank.decay.value, (v) => this.controller.setDecay(v))}
+            ${this.knob("DAMP", ControlID.VERB_DAMP, this.tank.damp.value, DEFAULTS.tank.damp.value, (v) => this.controller.setDamp(v))}
           </div>
         </div>
       </div>
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, onChange: (v: number) => void) {
+  private knob(label: string, controlID: ControlID, value: number, defaultValue: number, onChange: (v: number) => void) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
         <knob-element
@@ -90,6 +94,7 @@ export class VerbElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}
         ></knob-element>
       </control-learn-wrapper>

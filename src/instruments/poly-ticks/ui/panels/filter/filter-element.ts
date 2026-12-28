@@ -14,11 +14,16 @@
  * limitations under the License.
  */
 import { html, css } from "lit";
+import { createVoiceState } from "../../../types/voice";
 import { customElement, property } from "lit/decorators.js";
 import { FilterEvent } from "../../../types/filter-event";
 import { FilterState } from "../../../types/filter-state";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("filter-element")
 export class Filter extends SynthPanel {
@@ -41,6 +46,7 @@ export class Filter extends SynthPanel {
                 <control-learn-wrapper controlID=${ControlID.CUTOFF}>
                   <knob-element
                     .value=${this.state.cutoff.value}
+                    .defaultValue=${DEFAULTS.filter.cutoff.value}
                     @change=${(e: CustomEvent) => this.dispatchChange(FilterEvent.CUTOFF, e.detail.value)}
                   ></knob-element>
                 </control-learn-wrapper>
@@ -52,6 +58,7 @@ export class Filter extends SynthPanel {
                 <control-learn-wrapper controlID=${ControlID.RESONANCE}>
                   <knob-element
                     .value=${this.state.resonance.value}
+                    .defaultValue=${DEFAULTS.filter.resonance.value}
                     @change=${(e: CustomEvent) => this.dispatchChange(FilterEvent.RESONANCE, e.detail.value)}
                   ></knob-element>
                 </control-learn-wrapper>
@@ -63,6 +70,7 @@ export class Filter extends SynthPanel {
                 <control-learn-wrapper controlID=${ControlID.DRIVE}>
                   <knob-element
                     .value=${this.state.drive.value}
+                    .defaultValue=${DEFAULTS.filter.drive.value}
                     @change=${(e: CustomEvent) => this.dispatchChange(FilterEvent.DRIVE, e.detail.value)}
                   ></knob-element>
                 </control-learn-wrapper>

@@ -16,9 +16,13 @@
 import { html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { FilterEnvelopeEvent } from "../../../types/filter-envelope-event";
-import { CutoffModState } from "../../../types/voice";
+import { CutoffModState, createVoiceState } from "../../../types/voice";
 import { ControlID } from "../../../../../control/types";
 import { SynthPanel } from "../../../../../components/common/synth-panel";
+
+// Control defaults (U7: double-click resets to them) come from the
+// instrument's default voice state — the no-arg factory IS the default patch.
+const DEFAULTS = createVoiceState();
 
 @customElement("filter-envelope-element")
 export class FilterEnvelope extends SynthPanel {
@@ -31,21 +35,25 @@ export class FilterEnvelope extends SynthPanel {
         <div class="mod-controls">
           <control-learn-wrapper controlID=${ControlID.CUT_ATTACK}>
             <fader-element label="A" .value=${this.state.attack.value as number}
+              .defaultValue=${DEFAULTS.cutoffMod.attack.value}
               @change=${(e: CustomEvent) => this.dispatchChange(FilterEnvelopeEvent.ATTACK, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper controlID=${ControlID.CUT_DECAY}>
             <fader-element label="D" .value=${this.state.decay.value as number}
+              .defaultValue=${DEFAULTS.cutoffMod.decay.value}
               @change=${(e: CustomEvent) => this.dispatchChange(FilterEnvelopeEvent.DECAY, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper controlID=${ControlID.CUT_MOD}>
             <fader-element label="AMT" .value=${this.state.amount.value as number}
+              .defaultValue=${DEFAULTS.cutoffMod.amount.value}
               @change=${(e: CustomEvent) => this.dispatchChange(FilterEnvelopeEvent.AMOUNT, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper controlID=${ControlID.CUT_VEL}>
             <fader-element label="VEL" .value=${this.state.velocity.value as number}
+              .defaultValue=${DEFAULTS.cutoffMod.velocity.value}
               @change=${(e: CustomEvent) => this.dispatchChange(FilterEnvelopeEvent.VELOCITY, e.detail.value)}
             ></fader-element>
           </control-learn-wrapper>

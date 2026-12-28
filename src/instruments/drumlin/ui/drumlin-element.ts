@@ -20,7 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { DrumlinController } from "../drumlin-controller";
-import { DrumlinState } from "../types/drumlin-state";
+import { DrumlinState, createDrumlinState } from "../types/drumlin-state";
 import { DrumlinEvent } from "../types/drumlin-event";
 import { DrumVoice } from "../types/drumlin-notes";
 
@@ -39,6 +39,10 @@ const noteName = (midi: number) => `${NOTE_NAMES[midi % 12]}${Math.floor(midi / 
  * each headed by its trigger pad — the pad is the zone label AND the mouse
  * audition path, flashing on every trigger from any source.
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createDrumlinState();
+
 @customElement("drumlin-element")
 export class DrumlinElement extends LitElement {
   @property({ attribute: false })
@@ -136,10 +140,10 @@ export class DrumlinElement extends LitElement {
           ${this.pad("KICK", "kick")}
           ${this.noteSel("kick", this.kick.note.value)}
           <div class="knobs">
-            ${this.knob("TUN", ControlID.DRM_KICK_TUNE, this.kick.tune.value)}
-            ${this.knob("PCH", ControlID.DRM_KICK_PUNCH, this.kick.punch.value, "pitch sweep + click")}
-            ${this.knob("DEC", ControlID.DRM_KICK_DECAY, this.kick.decay.value)}
-            ${this.knob("LVL", ControlID.DRM_KICK_LEVEL, this.kick.level.value)}
+            ${this.knob("TUN", ControlID.DRM_KICK_TUNE, this.kick.tune.value, DEFAULTS.kick.tune.value)}
+            ${this.knob("PCH", ControlID.DRM_KICK_PUNCH, this.kick.punch.value, DEFAULTS.kick.punch.value, "pitch sweep + click")}
+            ${this.knob("DEC", ControlID.DRM_KICK_DECAY, this.kick.decay.value, DEFAULTS.kick.decay.value)}
+            ${this.knob("LVL", ControlID.DRM_KICK_LEVEL, this.kick.level.value, DEFAULTS.kick.level.value)}
           </div>
           ${this.routeBtn("kick", this.kick.route.value)}
         </div>
@@ -148,10 +152,10 @@ export class DrumlinElement extends LitElement {
           ${this.pad("SNARE", "snare")}
           ${this.noteSel("snare", this.snare.note.value)}
           <div class="knobs">
-            ${this.knob("TUN", ControlID.DRM_SNARE_TUNE, this.snare.tune.value)}
-            ${this.knob("SNP", ControlID.DRM_SNARE_SNAP, this.snare.snap.value, "noise / tone balance")}
-            ${this.knob("DEC", ControlID.DRM_SNARE_DECAY, this.snare.decay.value)}
-            ${this.knob("LVL", ControlID.DRM_SNARE_LEVEL, this.snare.level.value)}
+            ${this.knob("TUN", ControlID.DRM_SNARE_TUNE, this.snare.tune.value, DEFAULTS.snare.tune.value)}
+            ${this.knob("SNP", ControlID.DRM_SNARE_SNAP, this.snare.snap.value, DEFAULTS.snare.snap.value, "noise / tone balance")}
+            ${this.knob("DEC", ControlID.DRM_SNARE_DECAY, this.snare.decay.value, DEFAULTS.snare.decay.value)}
+            ${this.knob("LVL", ControlID.DRM_SNARE_LEVEL, this.snare.level.value, DEFAULTS.snare.level.value)}
           </div>
           ${this.routeBtn("snare", this.snare.route.value)}
         </div>
@@ -160,9 +164,9 @@ export class DrumlinElement extends LitElement {
           ${this.pad("CLAP", "clap")}
           ${this.noteSel("clap", this.clap.note.value)}
           <div class="knobs">
-            ${this.knob("TON", ControlID.DRM_CLAP_TONE, this.clap.tone.value)}
-            ${this.knob("DEC", ControlID.DRM_CLAP_DECAY, this.clap.decay.value)}
-            ${this.knob("LVL", ControlID.DRM_CLAP_LEVEL, this.clap.level.value)}
+            ${this.knob("TON", ControlID.DRM_CLAP_TONE, this.clap.tone.value, DEFAULTS.clap.tone.value)}
+            ${this.knob("DEC", ControlID.DRM_CLAP_DECAY, this.clap.decay.value, DEFAULTS.clap.decay.value)}
+            ${this.knob("LVL", ControlID.DRM_CLAP_LEVEL, this.clap.level.value, DEFAULTS.clap.level.value)}
           </div>
           ${this.routeBtn("clap", this.clap.route.value)}
         </div>
@@ -173,9 +177,9 @@ export class DrumlinElement extends LitElement {
               ${this.pad("CH", "ch")}
               ${this.noteSel("ch", this.hats.chNote.value)}
               <div class="knobs">
-                ${this.knob("TON", ControlID.DRM_CH_TONE, this.hats.tone.value, "metal bank tuning")}
-                ${this.knob("DEC", ControlID.DRM_CH_DECAY, this.hats.chDecay.value)}
-                ${this.knob("LVL", ControlID.DRM_CH_LEVEL, this.hats.chLevel.value)}
+                ${this.knob("TON", ControlID.DRM_CH_TONE, this.hats.tone.value, DEFAULTS.hats.tone.value, "metal bank tuning")}
+                ${this.knob("DEC", ControlID.DRM_CH_DECAY, this.hats.chDecay.value, DEFAULTS.hats.chDecay.value)}
+                ${this.knob("LVL", ControlID.DRM_CH_LEVEL, this.hats.chLevel.value, DEFAULTS.hats.chLevel.value)}
               </div>
               ${this.routeBtn("ch", this.hats.chRoute.value)}
             </div>
@@ -183,9 +187,9 @@ export class DrumlinElement extends LitElement {
               ${this.pad("OH", "oh")}
               ${this.noteSel("oh", this.hats.ohNote.value)}
               <div class="knobs">
-                ${this.knob("TON", ControlID.DRM_OH_TONE, this.hats.ohTone.value, "metal bank tuning")}
-                ${this.knob("DEC", ControlID.DRM_OH_DECAY, this.hats.ohDecay.value)}
-                ${this.knob("LVL", ControlID.DRM_OH_LEVEL, this.hats.ohLevel.value)}
+                ${this.knob("TON", ControlID.DRM_OH_TONE, this.hats.ohTone.value, DEFAULTS.hats.ohTone.value, "metal bank tuning")}
+                ${this.knob("DEC", ControlID.DRM_OH_DECAY, this.hats.ohDecay.value, DEFAULTS.hats.ohDecay.value)}
+                ${this.knob("LVL", ControlID.DRM_OH_LEVEL, this.hats.ohLevel.value, DEFAULTS.hats.ohLevel.value)}
               </div>
               ${this.routeBtn("oh", this.hats.ohRoute.value)}
             </div>
@@ -198,9 +202,9 @@ export class DrumlinElement extends LitElement {
           ${this.pad("TOM", "tom")}
           ${this.noteSel("tom", this.tom.note.value, "receive note — ±2 play low / high")}
           <div class="knobs">
-            ${this.knob("TUN", ControlID.DRM_TOM_TUNE, this.tom.tune.value)}
-            ${this.knob("DEC", ControlID.DRM_TOM_DECAY, this.tom.decay.value)}
-            ${this.knob("LVL", ControlID.DRM_TOM_LEVEL, this.tom.level.value)}
+            ${this.knob("TUN", ControlID.DRM_TOM_TUNE, this.tom.tune.value, DEFAULTS.tom.tune.value)}
+            ${this.knob("DEC", ControlID.DRM_TOM_DECAY, this.tom.decay.value, DEFAULTS.tom.decay.value)}
+            ${this.knob("LVL", ControlID.DRM_TOM_LEVEL, this.tom.level.value, DEFAULTS.tom.level.value)}
           </div>
           ${this.routeBtn("tom", this.tom.route.value)}
         </div>
@@ -209,9 +213,9 @@ export class DrumlinElement extends LitElement {
           ${this.pad("RIM", "rim")}
           ${this.noteSel("rim", this.rim.note.value)}
           <div class="knobs">
-            ${this.knob("TUN", ControlID.DRM_RIM_TUNE, this.rim.tune.value)}
-            ${this.knob("DEC", ControlID.DRM_RIM_DECAY, this.rim.decay.value)}
-            ${this.knob("LVL", ControlID.DRM_RIM_LEVEL, this.rim.level.value)}
+            ${this.knob("TUN", ControlID.DRM_RIM_TUNE, this.rim.tune.value, DEFAULTS.rim.tune.value)}
+            ${this.knob("DEC", ControlID.DRM_RIM_DECAY, this.rim.decay.value, DEFAULTS.rim.decay.value)}
+            ${this.knob("LVL", ControlID.DRM_RIM_LEVEL, this.rim.level.value, DEFAULTS.rim.level.value)}
           </div>
           ${this.routeBtn("rim", this.rim.route.value)}
         </div>
@@ -220,9 +224,9 @@ export class DrumlinElement extends LitElement {
           ${this.pad("RIDE", "ride")}
           ${this.noteSel("ride", this.ride.note.value)}
           <div class="knobs">
-            ${this.knob("TON", ControlID.DRM_RIDE_TONE, this.ride.tone.value)}
-            ${this.knob("DEC", ControlID.DRM_RIDE_DECAY, this.ride.decay.value)}
-            ${this.knob("LVL", ControlID.DRM_RIDE_LEVEL, this.ride.level.value)}
+            ${this.knob("TON", ControlID.DRM_RIDE_TONE, this.ride.tone.value, DEFAULTS.ride.tone.value)}
+            ${this.knob("DEC", ControlID.DRM_RIDE_DECAY, this.ride.decay.value, DEFAULTS.ride.decay.value)}
+            ${this.knob("LVL", ControlID.DRM_RIDE_LEVEL, this.ride.level.value, DEFAULTS.ride.level.value)}
           </div>
           ${this.routeBtn("ride", this.ride.route.value)}
         </div>
@@ -231,9 +235,9 @@ export class DrumlinElement extends LitElement {
           ${this.pad("CRASH", "crash")}
           ${this.noteSel("crash", this.crash.note.value)}
           <div class="knobs">
-            ${this.knob("TON", ControlID.DRM_CRASH_TONE, this.crash.tone.value)}
-            ${this.knob("DEC", ControlID.DRM_CRASH_DECAY, this.crash.decay.value)}
-            ${this.knob("LVL", ControlID.DRM_CRASH_LEVEL, this.crash.level.value)}
+            ${this.knob("TON", ControlID.DRM_CRASH_TONE, this.crash.tone.value, DEFAULTS.crash.tone.value)}
+            ${this.knob("DEC", ControlID.DRM_CRASH_DECAY, this.crash.decay.value, DEFAULTS.crash.decay.value)}
+            ${this.knob("LVL", ControlID.DRM_CRASH_LEVEL, this.crash.level.value, DEFAULTS.crash.level.value)}
           </div>
           ${this.routeBtn("crash", this.crash.route.value)}
         </div>
@@ -241,7 +245,7 @@ export class DrumlinElement extends LitElement {
         <div class="zone out">
           <label class="zone-label">OUT</label>
           <div class="knobs">
-            ${this.knob("ACC", ControlID.DRM_ACCENT, this.out.accent.value, "velocity sensitivity")}
+            ${this.knob("ACC", ControlID.DRM_ACCENT, this.out.accent.value, DEFAULTS.out.accent.value, "velocity sensitivity")}
           </div>
         </div>
         </div>
@@ -286,7 +290,7 @@ export class DrumlinElement extends LitElement {
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, title = "") {
+  private knob(label: string, controlID: ControlID, value: number, defaultValue: number, title = "") {
     return html`
       <control-learn-wrapper .controlID=${controlID} title=${title}>
         <knob-element
@@ -294,6 +298,7 @@ export class DrumlinElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           @change=${(e: CustomEvent) => this.controller.setControl(controlID, e.detail.value)}
         ></knob-element>
       </control-learn-wrapper>

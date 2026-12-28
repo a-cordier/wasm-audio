@@ -21,7 +21,7 @@ import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { DIVISIONS, stepDivision } from "../../../core/divisions";
 import { StutterController } from "../stutter-controller";
-import { StutterState } from "../types/stutter-state";
+import { StutterState, createStutterState } from "../types/stutter-state";
 import { StutterEvent } from "../types/stutter-event";
 
 import "../../../components/common/controls/knob-element";
@@ -35,6 +35,10 @@ import "../../../components/common/lcd/lcd-element";
  * drumlin-pad idiom) and never notifies a session change: a trigger isn't
  * a setting.
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createStutterState();
+
 @customElement("stutter-element")
 export class StutterElement extends LitElement {
   @property({ attribute: false })
@@ -105,7 +109,7 @@ export class StutterElement extends LitElement {
             <button class="inc-btn" @click=${() => stepDiv(1)}>+</button>
           </div>
           <div class="knobs">
-            ${this.knob("CHANCE", ControlID.ST_CHANCE, this.repeat.chance.value, (v) =>
+            ${this.knob("CHANCE", ControlID.ST_CHANCE, this.repeat.chance.value, DEFAULTS.repeat.chance.value, (v) =>
               this.controller.setChance(v)
             )}
           </div>
@@ -119,9 +123,9 @@ export class StutterElement extends LitElement {
             <button class="inc-btn" @click=${() => stepReps(1)}>+</button>
           </div>
           <div class="knobs">
-            ${this.knob("DECAY", ControlID.ST_DECAY, this.repeat.decay.value, (v) => this.controller.setDecay(v))}
-            ${this.knob("PITCH", ControlID.ST_PITCH, this.repeat.pitch.value, (v) => this.controller.setPitch(v))}
-            ${this.knob("REV", ControlID.ST_REV, this.repeat.rev.value, (v) => this.controller.setRev(v))}
+            ${this.knob("DECAY", ControlID.ST_DECAY, this.repeat.decay.value, DEFAULTS.repeat.decay.value, (v) => this.controller.setDecay(v))}
+            ${this.knob("PITCH", ControlID.ST_PITCH, this.repeat.pitch.value, DEFAULTS.repeat.pitch.value, (v) => this.controller.setPitch(v))}
+            ${this.knob("REV", ControlID.ST_REV, this.repeat.rev.value, DEFAULTS.repeat.rev.value, (v) => this.controller.setRev(v))}
           </div>
         </div>
         <div class="zone perform">
@@ -138,7 +142,7 @@ export class StutterElement extends LitElement {
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, onChange: (v: number) => void) {
+  private knob(label: string, controlID: ControlID, value: number, defaultValue: number, onChange: (v: number) => void) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
         <knob-element
@@ -146,6 +150,7 @@ export class StutterElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}
         ></knob-element>
       </control-learn-wrapper>

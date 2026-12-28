@@ -459,6 +459,7 @@ export class DischordElement extends LitElement {
                   .range=${{ min: 0, max: 100 }}
                   .step=${1}
                   .label=${"SWING"}
+                  .defaultValue=${DEFAULT_CONFIG.swing}
                   label-position="left"
                   @change=${(e: CustomEvent) => this.setSwing(e.detail.value)}
                 ></knob-element>
@@ -469,6 +470,7 @@ export class DischordElement extends LitElement {
                   .range=${{ min: 5, max: 100 }}
                   .step=${1}
                   .label=${"GATE"}
+                  .defaultValue=${DEFAULT_CONFIG.gate}
                   label-position="left"
                   @change=${(e: CustomEvent) => this.setGate(e.detail.value)}
                 ></knob-element>
@@ -479,6 +481,7 @@ export class DischordElement extends LitElement {
                   .range=${{ min: 0, max: 100 }}
                   .step=${1}
                   .label=${"HUMAN"}
+                  .defaultValue=${DEFAULT_CONFIG.human}
                   label-position="left"
                   title="Micro-timing: every chord lands a touch early or late"
                   @change=${(e: CustomEvent) => this.setHuman(e.detail.value)}

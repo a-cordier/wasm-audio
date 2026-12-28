@@ -101,6 +101,8 @@ export class HarmonyPanel extends LitElement {
               .range=${{ min: 0, max: MAX_STRUM_MS }}
               .step=${1}
               .label=${"STRUM"}
+              .defaultValue=${0}
+              .format=${(v: number) => `${Math.round(v)} ms`}
               label-position="left"
               title="Rake the chord: gap between consecutive notes, in milliseconds"
               @change=${(e: CustomEvent) => this.emit(HarmonyEvent.STRUM, e.detail.value)}

@@ -405,10 +405,25 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 - **Discrete choice → LCD stepper** (label + `[-] lcd [+]`): SCALE, SHAPE, EUCL, ROT…
 - **Mode selector → full-width name buttons** spanning the panel (MOOG｜ACID｜SCREAM｜KORG).
 - Labels sit on a shared baseline; knobs are centered in the band above them.
-- **knob-element fires `change` only on user gestures** (drag/wheel);
-  programmatic `.value` writes re-render silently. External writers
-  (MIDI-learn, automation) go through controller setters — never rely on a
-  knob echoing a programmatic set back as `change`.
+- **knob-element fires `change` only on user gestures** (drag/wheel/arrows/
+  double-click/typed entry); programmatic `.value` writes re-render silently.
+  External writers (MIDI-learn, automation) go through controller setters —
+  never rely on a knob echoing a programmatic set back as `change`.
+- **One fluency grammar on every continuous control** (U7, knob + fader):
+  Shift = fine drag/wheel/arrow (10×, Alt keeps 4×), double-click = default,
+  a live LCD-grammar readout while touching ONLY (never on hover — mouse
+  travel must not sprout chrome; it lingers ~1.2 s after the gesture),
+  click the lingering readout to
+  type (Enter commits, Escape cancels, blur commits), Tab focus + arrows
+  (focus-scoped, propagation-stopped — armed-KB shortcuts never see them).
+  Declaring sites wire `.defaultValue` from the device's default state
+  (`createXState()` no-arg IS the default patch — never hardcode it in a
+  panel) and, where the panel knows the unit map, `.format`/`.parse` put the
+  readout and typed entry in real units (mixer dB/Hz/%, strum ms); without
+  them the readout shows the knob's raw value. Steppers auto-repeat on hold
+  app-wide via `stepper-hold.ts` (one composed-path document listener): a
+  stepper button IS one of the idiom classes `.inc-btn`/`.ch-btn`/`.note-btn`
+  — use them and repeat comes free.
 - **Conditional relevance**: a control that does nothing in the current mode
   stays in place and GHOSTS — `?disabled` on `knob-element`/buttons, plus a
   title saying why; never remove it from the layout. The gate lives where

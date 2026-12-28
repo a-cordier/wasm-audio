@@ -20,7 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { GrainfieldController, WaveformPeaks, CapturePhase, CaptureMode } from "../grainfield-controller";
-import { GrainfieldState } from "../types/grainfield-state";
+import { GrainfieldState, createGrainfieldState } from "../types/grainfield-state";
 import { GrainfieldEvent, SampleStatus } from "../types/grainfield-event";
 import { captureBus, CaptureSource, CaptureSourceId } from "../../../core/capture-bus";
 
@@ -38,6 +38,10 @@ const sizeSeconds = (raw: number) => 0.01 * Math.pow(50, raw / 127);
  * sample slot's status display (name / NO SAMPLE / MISSING / TOO BIG);
  * LOAD is the gesture that opens the picker (the preset-bar IMPORT idiom).
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createGrainfieldState();
+
 @customElement("grainfield-element")
 export class GrainfieldElement extends LitElement {
   @property({ attribute: false })
@@ -299,38 +303,38 @@ export class GrainfieldElement extends LitElement {
         <div class="zone grain">
           <label class="zone-label">GRAIN</label>
           <div class="knobs">
-            ${this.knob("SIZE", ControlID.GF_SIZE, this.grain.size.value, (v) => this.controller.setSize(v))}
-            ${this.knob("DENS", ControlID.GF_DENSITY, this.grain.density.value, (v) => this.controller.setDensity(v))}
-            ${this.knob("JITTER", ControlID.GF_JITTER, this.grain.jitter.value, (v) => this.controller.setJitter(v))}
-            ${this.knob("REV", ControlID.GF_REVERSE, this.grain.reverse.value, (v) => this.controller.setReverse(v))}
+            ${this.knob("SIZE", ControlID.GF_SIZE, this.grain.size.value, DEFAULTS.grain.size.value, (v) => this.controller.setSize(v))}
+            ${this.knob("DENS", ControlID.GF_DENSITY, this.grain.density.value, DEFAULTS.grain.density.value, (v) => this.controller.setDensity(v))}
+            ${this.knob("JITTER", ControlID.GF_JITTER, this.grain.jitter.value, DEFAULTS.grain.jitter.value, (v) => this.controller.setJitter(v))}
+            ${this.knob("REV", ControlID.GF_REVERSE, this.grain.reverse.value, DEFAULTS.grain.reverse.value, (v) => this.controller.setReverse(v))}
           </div>
         </div>
 
         <div class="zone field">
           <label class="zone-label">FIELD</label>
           <div class="knobs">
-            ${this.knob("POS", ControlID.GF_POSITION, this.field.position.value, (v) => this.controller.setPosition(v))}
-            ${this.knob("SCAN", ControlID.GF_SCAN, this.field.scan.value, (v) => this.controller.setScan(v))}
-            ${this.knob("SPREAD", ControlID.GF_SPREAD, this.field.spread.value, (v) => this.controller.setSpread(v))}
-            ${this.knob("PITCH", ControlID.GF_PITCH, this.field.pitch.value, (v) => this.controller.setPitch(v))}
+            ${this.knob("POS", ControlID.GF_POSITION, this.field.position.value, DEFAULTS.field.position.value, (v) => this.controller.setPosition(v))}
+            ${this.knob("SCAN", ControlID.GF_SCAN, this.field.scan.value, DEFAULTS.field.scan.value, (v) => this.controller.setScan(v))}
+            ${this.knob("SPREAD", ControlID.GF_SPREAD, this.field.spread.value, DEFAULTS.field.spread.value, (v) => this.controller.setSpread(v))}
+            ${this.knob("PITCH", ControlID.GF_PITCH, this.field.pitch.value, DEFAULTS.field.pitch.value, (v) => this.controller.setPitch(v))}
           </div>
         </div>
 
         <div class="zone amp">
           <label class="zone-label">AMP</label>
           <div class="knobs">
-            ${this.knob("ATK", ControlID.GF_ATTACK, this.amp.attack.value, (v) => this.controller.setAttack(v))}
-            ${this.knob("DEC", ControlID.GF_DECAY, this.amp.decay.value, (v) => this.controller.setDecay(v))}
-            ${this.knob("SUS", ControlID.GF_SUSTAIN, this.amp.sustain.value, (v) => this.controller.setSustain(v))}
-            ${this.knob("REL", ControlID.GF_RELEASE, this.amp.release.value, (v) => this.controller.setRelease(v))}
-            ${this.knob("LVL", ControlID.GF_LEVEL, this.amp.level.value, (v) => this.controller.setLevel(v))}
+            ${this.knob("ATK", ControlID.GF_ATTACK, this.amp.attack.value, DEFAULTS.amp.attack.value, (v) => this.controller.setAttack(v))}
+            ${this.knob("DEC", ControlID.GF_DECAY, this.amp.decay.value, DEFAULTS.amp.decay.value, (v) => this.controller.setDecay(v))}
+            ${this.knob("SUS", ControlID.GF_SUSTAIN, this.amp.sustain.value, DEFAULTS.amp.sustain.value, (v) => this.controller.setSustain(v))}
+            ${this.knob("REL", ControlID.GF_RELEASE, this.amp.release.value, DEFAULTS.amp.release.value, (v) => this.controller.setRelease(v))}
+            ${this.knob("LVL", ControlID.GF_LEVEL, this.amp.level.value, DEFAULTS.amp.level.value, (v) => this.controller.setLevel(v))}
           </div>
         </div>
       </div>
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, onChange: (v: number) => void) {
+  private knob(label: string, controlID: ControlID, value: number, defaultValue: number, onChange: (v: number) => void) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
         <knob-element
@@ -338,6 +342,7 @@ export class GrainfieldElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           @change=${(e: CustomEvent) => onChange(e.detail.value)}
         ></knob-element>
       </control-learn-wrapper>

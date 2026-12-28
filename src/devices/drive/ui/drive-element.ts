@@ -19,7 +19,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { DriveController } from "../drive-controller";
-import { DriveState } from "../types/drive-state";
+import { DriveState, createDriveState } from "../types/drive-state";
 import { DriveEvent } from "../types/drive-event";
 
 import "../../../components/common/controls/knob-element";
@@ -30,6 +30,10 @@ import "../../../components/common/controls/control-learn-wrapper";
  * the mix lives on the mixer strips (per-channel SEND = amount, this
  * device's own strip = return level).
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createDriveState();
+
 @customElement("drive-element")
 export class DriveElement extends LitElement {
   @property({ attribute: false })
@@ -73,16 +77,16 @@ export class DriveElement extends LitElement {
         <div class="zone">
           <label class="zone-label">SATURATOR</label>
           <div class="knobs">
-            ${this.knob("DRIVE", ControlID.DRIVE_AMOUNT, this.sat.drive.value, (v) => this.controller.setDrive(v))}
-            ${this.knob("TONE", ControlID.DRIVE_TONE, this.sat.tone.value, (v) => this.controller.setTone(v))}
-            ${this.knob("LEVEL", ControlID.DRIVE_LEVEL, this.sat.level.value, (v) => this.controller.setLevel(v))}
+            ${this.knob("DRIVE", ControlID.DRIVE_AMOUNT, this.sat.drive.value, DEFAULTS.sat.drive.value, (v) => this.controller.setDrive(v))}
+            ${this.knob("TONE", ControlID.DRIVE_TONE, this.sat.tone.value, DEFAULTS.sat.tone.value, (v) => this.controller.setTone(v))}
+            ${this.knob("LEVEL", ControlID.DRIVE_LEVEL, this.sat.level.value, DEFAULTS.sat.level.value, (v) => this.controller.setLevel(v))}
           </div>
         </div>
       </div>
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, onChange: (v: number) => void) {
+  private knob(label: string, controlID: ControlID, value: number, defaultValue: number, onChange: (v: number) => void) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
         <knob-element
@@ -90,6 +94,7 @@ export class DriveElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}
         ></knob-element>
       </control-learn-wrapper>

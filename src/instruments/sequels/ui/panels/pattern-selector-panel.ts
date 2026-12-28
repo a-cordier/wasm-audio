@@ -135,6 +135,7 @@ export class PatternSelectorPanel extends LitElement {
                 .range=${{ min: 0, max: 100 }}
                 .step=${1}
                 .label=${"HUMAN"}
+                .defaultValue=${0}
                 label-position="left"
                 title="Velocity humanize: spread applied to each hit's velocity when generating"
                 @change=${(e: CustomEvent) => this.emit(PatternEvent.VELOCITY_RANDOM, e.detail.value)}
@@ -146,6 +147,7 @@ export class PatternSelectorPanel extends LitElement {
                 .range=${{ min: 0, max: 100 }}
                 .step=${1}
                 .label=${"SLIDE"}
+                .defaultValue=${0}
                 label-position="left"
                 title="Slide randomizer: chance each generated hit gets a 303-style tie (glides on a legato monolog)"
                 @change=${(e: CustomEvent) => this.emit(PatternEvent.SLIDE_RANDOM, e.detail.value)}

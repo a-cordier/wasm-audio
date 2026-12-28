@@ -20,7 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { TemplateController } from "../template-controller";
-import { TemplateState } from "../types/template-state";
+import { TemplateState, createTemplateState } from "../types/template-state";
 import { TemplateEvent } from "../types/template-event";
 import { TemplateWave } from "../types/template-params";
 
@@ -34,6 +34,11 @@ const WAVES = [
   { value: TemplateWave.SAW, label: "SAW" },
   { value: TemplateWave.SQUARE, label: "SQUARE" },
 ];
+
+// Control defaults (U7: double-click resets to them) come from the device's
+// default state — declared where the control is declared, never baked into
+// the primitive. The no-arg factory IS the default patch.
+const DEFAULTS = createTemplateState();
 
 /**
  * Reference UI. Demonstrates the three control idioms on one neutral panel
@@ -115,16 +120,31 @@ export class TemplateElement extends LitElement {
             <button class="inc-btn" @click=${() => this.setOctave(this.osc!.octave.value + 1)}>+</button>
           </div>
           <div class="knobs">
-            ${this.knob("DRIFT", ControlID.TPL_DRIFT, this.osc.drift.value, (v) => this.controller.setDrift(v))}
+            ${this.knob("DRIFT", ControlID.TPL_DRIFT, this.osc.drift.value, DEFAULTS.osc.drift.value, (v) => this.controller.setDrift(v))}
           </div>
         </div>
 
         <div class="zone amp">
           <label class="zone-label">AMP</label>
           <div class="knobs">
-            ${this.knob("ATK", ControlID.TPL_ATTACK, this.amp.attack.value, (v) => this.controller.setAttack(v))}
-            ${this.knob("REL", ControlID.TPL_RELEASE, this.amp.release.value, (v) => this.controller.setRelease(v))}
-            ${this.knob("LVL", ControlID.TPL_LEVEL, this.amp.level.value, (v) => this.controller.setLevel(v))}
+            ${this.knob("ATK", ControlID.TPL_ATTACK, this.amp.attack.value, DEFAULTS.amp.attack.value, (v) => this.controller.setAttack(v))}
+            ${this.knob("REL", ControlID.TPL_RELEASE, this.amp.release.value, DEFAULTS.amp.release.value, (v) => this.controller.setRelease(v))}
+            ${this.knob(
+              "LVL",
+              ControlID.TPL_LEVEL,
+              this.amp.level.value,
+              DEFAULTS.amp.level.value,
+              (v) => this.controller.setLevel(v),
+              false,
+              "",
+              // Readout in real units where the panel knows the map (U7):
+              // level is linear, so the honest unit is percent.
+              (v) => `${Math.round((v / 127) * 100)}%`,
+              (text) => {
+                const pct = Number.parseFloat(text.replace("%", ""));
+                return Number.isNaN(pct) ? null : (pct / 100) * 127;
+              }
+            )}
           </div>
         </div>
 
@@ -148,11 +168,12 @@ export class TemplateElement extends LitElement {
               "RATE",
               ControlID.TPL_LFO_RATE,
               this.lfo.rate.value,
+              DEFAULTS.lfo.rate.value,
               (v) => this.controller.setLfoRate(v),
               synced,
               "Free-run speed — the master clock sets the rate while SYNC is on"
             )}
-            ${this.knob("AMT", ControlID.TPL_LFO_AMT, this.lfo.amount.value, (v) => this.controller.setLfoAmount(v))}
+            ${this.knob("AMT", ControlID.TPL_LFO_AMT, this.lfo.amount.value, DEFAULTS.lfo.amount.value, (v) => this.controller.setLfoAmount(v))}
           </div>
         </div>
       </div>
@@ -163,9 +184,12 @@ export class TemplateElement extends LitElement {
     label: string,
     controlID: ControlID,
     value: number,
+    defaultValue: number,
     onChange: (v: number) => void,
     disabled = false,
-    title = ""
+    title = "",
+    format?: (v: number) => string,
+    parse?: (text: string) => number | null
   ) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
@@ -174,6 +198,9 @@ export class TemplateElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
+          .format=${format}
+          .parse=${parse}
           ?disabled=${disabled}
           title=${title}
           @change=${(e: CustomEvent) => onChange(e.detail.value)}

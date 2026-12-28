@@ -19,7 +19,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { Plugin } from "../../../core/types";
 import { ControlID } from "../../../control/types";
 import { ChorusController } from "../chorus-controller";
-import { ChorusState, VOICE_COUNTS } from "../types/chorus-state";
+import { ChorusState, VOICE_COUNTS, createChorusState } from "../types/chorus-state";
 import { ChorusEvent } from "../types/chorus-event";
 
 import "../../../components/common/controls/knob-element";
@@ -32,6 +32,10 @@ import "../../../components/common/lcd/lcd-element";
  * mixer strips (per-channel SEND = amount, this device's own strip =
  * return level).
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createChorusState();
+
 @customElement("chorus-element")
 export class ChorusElement extends LitElement {
   @property({ attribute: false })
@@ -81,9 +85,9 @@ export class ChorusElement extends LitElement {
         <div class="zone">
           <label class="zone-label">MODULATION</label>
           <div class="knobs">
-            ${this.knob("RATE", ControlID.CHORUS_RATE, this.mod.rate.value, (v) => this.controller.setRate(v))}
-            ${this.knob("DEPTH", ControlID.CHORUS_DEPTH, this.mod.depth.value, (v) => this.controller.setDepth(v))}
-            ${this.knob("SPREAD", ControlID.CHORUS_SPREAD, this.mod.spread.value, (v) => this.controller.setSpread(v))}
+            ${this.knob("RATE", ControlID.CHORUS_RATE, this.mod.rate.value, DEFAULTS.mod.rate.value, (v) => this.controller.setRate(v))}
+            ${this.knob("DEPTH", ControlID.CHORUS_DEPTH, this.mod.depth.value, DEFAULTS.mod.depth.value, (v) => this.controller.setDepth(v))}
+            ${this.knob("SPREAD", ControlID.CHORUS_SPREAD, this.mod.spread.value, DEFAULTS.mod.spread.value, (v) => this.controller.setSpread(v))}
           </div>
         </div>
         <div class="zone ensemble">
@@ -95,14 +99,14 @@ export class ChorusElement extends LitElement {
             <button class="inc-btn" @click=${() => stepVoices(1)}>+</button>
           </div>
           <div class="knobs">
-            ${this.knob("WANDER", ControlID.CHORUS_WANDER, this.mod.wander.value, (v) => this.controller.setWander(v))}
+            ${this.knob("WANDER", ControlID.CHORUS_WANDER, this.mod.wander.value, DEFAULTS.mod.wander.value, (v) => this.controller.setWander(v))}
           </div>
         </div>
       </div>
     `;
   }
 
-  private knob(label: string, controlID: ControlID, value: number, onChange: (v: number) => void) {
+  private knob(label: string, controlID: ControlID, value: number, defaultValue: number, onChange: (v: number) => void) {
     return html`
       <control-learn-wrapper .controlID=${controlID}>
         <knob-element
@@ -110,6 +114,7 @@ export class ChorusElement extends LitElement {
           .range=${{ min: 0, max: 127 }}
           .step=${1}
           .label=${label}
+          .defaultValue=${defaultValue}
           @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}
         ></knob-element>
       </control-learn-wrapper>

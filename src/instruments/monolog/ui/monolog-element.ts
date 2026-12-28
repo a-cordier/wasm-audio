@@ -3,7 +3,7 @@ import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 
 import { MonologController } from "../monolog-controller";
-import { MonologState } from "../types/monolog-state";
+import { MonologState, createMonologState } from "../types/monolog-state";
 import { MonologEvent } from "../types/monolog-event";
 import { MonologLfoDestination } from "../types/lfo-destination";
 import { ControlID } from "../../../control/types";
@@ -22,6 +22,10 @@ import "../../../components/common/row-element";
 import "../../poly-ticks/ui/panels/oscillator/wave-selector-element";
 import { OscillatorMode } from "../../poly-ticks/types/oscillator-mode";
 import "./filter-model-selector-element";
+
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createMonologState();
 
 @customElement("monolog-element")
 export class MonologElement extends LitElement {
@@ -176,15 +180,15 @@ export class MonologElement extends LitElement {
               <span class="toggle-label">WAVEFORM</span>
             </div>
             <control-learn-wrapper .controlID=${ControlID.ML_DETUNE}>
-              <knob-element .value=${this.oscState.detune.value} .label=${"DETUNE"}
+              <knob-element .value=${this.oscState.detune.value} .defaultValue=${DEFAULTS.osc.detune.value} .label=${"DETUNE"}
                 @change=${(e: CustomEvent) => this.controller.setDetune(e.detail.value)}></knob-element>
             </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.ML_DRIFT}>
-              <knob-element .value=${this.oscState.drift.value} .label=${"DRIFT"}
+              <knob-element .value=${this.oscState.drift.value} .defaultValue=${DEFAULTS.osc.drift.value} .label=${"DRIFT"}
                 @change=${(e: CustomEvent) => this.controller.setDrift(e.detail.value)}></knob-element>
             </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.ML_PW}>
-              <knob-element .value=${this.oscState.pulseWidth.value} .label=${"PW"}
+              <knob-element .value=${this.oscState.pulseWidth.value} .defaultValue=${DEFAULTS.osc.pulseWidth.value} .label=${"PW"}
                 @change=${(e: CustomEvent) => this.controller.setPulseWidth(e.detail.value)}></knob-element>
             </control-learn-wrapper>
           </div>
@@ -205,11 +209,11 @@ export class MonologElement extends LitElement {
               <span class="toggle-label">OCT</span>
             </div>
             <control-learn-wrapper .controlID=${ControlID.ML_SUB_LEVEL}>
-              <knob-element .value=${this.oscState.subLevel.value} .label=${"SUB"}
+              <knob-element .value=${this.oscState.subLevel.value} .defaultValue=${DEFAULTS.osc.subLevel.value} .label=${"SUB"}
                 @change=${(e: CustomEvent) => this.controller.setSubLevel(e.detail.value)}></knob-element>
             </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.ML_NOISE_LEVEL}>
-              <knob-element .value=${this.oscState.noiseLevel.value} .label=${"NOISE"}
+              <knob-element .value=${this.oscState.noiseLevel.value} .defaultValue=${DEFAULTS.osc.noiseLevel.value} .label=${"NOISE"}
                 @change=${(e: CustomEvent) => this.controller.setNoiseLevel(e.detail.value)}></knob-element>
             </control-learn-wrapper>
           </div>
@@ -231,7 +235,7 @@ export class MonologElement extends LitElement {
             <div class="fk">
               <div class="fk-knob filter-cutoff">
                 <control-learn-wrapper .controlID=${ControlID.ML_CUTOFF}>
-                  <knob-element .value=${this.filterState.cutoff.value}
+                  <knob-element .value=${this.filterState.cutoff.value} .defaultValue=${DEFAULTS.filter.cutoff.value}
                     @change=${(e: CustomEvent) => this.controller.setCutoff(e.detail.value)}></knob-element>
                 </control-learn-wrapper>
               </div>
@@ -240,7 +244,7 @@ export class MonologElement extends LitElement {
             <div class="fk">
               <div class="fk-knob filter-res">
                 <control-learn-wrapper .controlID=${ControlID.ML_RESONANCE}>
-                  <knob-element .value=${this.filterState.resonance.value}
+                  <knob-element .value=${this.filterState.resonance.value} .defaultValue=${DEFAULTS.filter.resonance.value}
                     @change=${(e: CustomEvent) => this.controller.setResonance(e.detail.value)}></knob-element>
                 </control-learn-wrapper>
               </div>
@@ -249,7 +253,7 @@ export class MonologElement extends LitElement {
             <div class="fk">
               <div class="fk-knob filter-drive">
                 <control-learn-wrapper .controlID=${ControlID.ML_DRIVE}>
-                  <knob-element .value=${this.filterState.drive.value}
+                  <knob-element .value=${this.filterState.drive.value} .defaultValue=${DEFAULTS.filter.drive.value}
                     @change=${(e: CustomEvent) => this.controller.setDrive(e.detail.value)}></knob-element>
                 </control-learn-wrapper>
               </div>
@@ -267,19 +271,19 @@ export class MonologElement extends LitElement {
       <panel-wrapper-element label="AMP" style="--panel-wrapper-background-color: var(--monolog-env-panel-color)">
         <div class="fader-row">
           <control-learn-wrapper .controlID=${ControlID.ML_AMP_ATTACK}>
-            <fader-element .value=${this.ampEnvState.attack.value} .label=${"A"}
+            <fader-element .value=${this.ampEnvState.attack.value} .defaultValue=${DEFAULTS.ampEnv.attack.value} .label=${"A"}
               @change=${(e: CustomEvent) => this.controller.setAmpAttack(e.detail.value)}></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_AMP_DECAY}>
-            <fader-element .value=${this.ampEnvState.decay.value} .label=${"D"}
+            <fader-element .value=${this.ampEnvState.decay.value} .defaultValue=${DEFAULTS.ampEnv.decay.value} .label=${"D"}
               @change=${(e: CustomEvent) => this.controller.setAmpDecay(e.detail.value)}></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_AMP_SUSTAIN}>
-            <fader-element .value=${this.ampEnvState.sustain.value} .label=${"S"}
+            <fader-element .value=${this.ampEnvState.sustain.value} .defaultValue=${DEFAULTS.ampEnv.sustain.value} .label=${"S"}
               @change=${(e: CustomEvent) => this.controller.setAmpSustain(e.detail.value)}></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_AMP_RELEASE}>
-            <fader-element .value=${this.ampEnvState.release.value} .label=${"R"}
+            <fader-element .value=${this.ampEnvState.release.value} .defaultValue=${DEFAULTS.ampEnv.release.value} .label=${"R"}
               @change=${(e: CustomEvent) => this.controller.setAmpRelease(e.detail.value)}></fader-element>
           </control-learn-wrapper>
         </div>
@@ -293,19 +297,19 @@ export class MonologElement extends LitElement {
       <panel-wrapper-element label="MOD" style="--panel-wrapper-background-color: var(--monolog-env-panel-color)">
         <div class="fader-row">
           <control-learn-wrapper .controlID=${ControlID.ML_FLT_ATTACK}>
-            <fader-element .value=${this.filterEnvState.attack.value} .label=${"A"}
+            <fader-element .value=${this.filterEnvState.attack.value} .defaultValue=${DEFAULTS.filterEnv.attack.value} .label=${"A"}
               @change=${(e: CustomEvent) => this.controller.setFilterAttack(e.detail.value)}></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_FLT_DECAY}>
-            <fader-element .value=${this.filterEnvState.decay.value} .label=${"D"}
+            <fader-element .value=${this.filterEnvState.decay.value} .defaultValue=${DEFAULTS.filterEnv.decay.value} .label=${"D"}
               @change=${(e: CustomEvent) => this.controller.setFilterDecay(e.detail.value)}></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_FLT_AMOUNT}>
-            <fader-element .value=${this.filterEnvState.amount.value} .label=${"AMT"}
+            <fader-element .value=${this.filterEnvState.amount.value} .defaultValue=${DEFAULTS.filterEnv.amount.value} .label=${"AMT"}
               @change=${(e: CustomEvent) => this.controller.setFilterAmount(e.detail.value)}></fader-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_FLT_VELOCITY}>
-            <fader-element .value=${this.filterEnvState.velocity.value} .label=${"VEL"}
+            <fader-element .value=${this.filterEnvState.velocity.value} .defaultValue=${DEFAULTS.filterEnv.velocity.value} .label=${"VEL"}
               @change=${(e: CustomEvent) => this.controller.setFilterVelocity(e.detail.value)}></fader-element>
           </control-learn-wrapper>
         </div>
@@ -354,17 +358,17 @@ export class MonologElement extends LitElement {
           </div>
           <div class="knob-row">
             <control-learn-wrapper .controlID=${ControlID.ML_LFO_RATE}>
-              <knob-element .value=${this.lfoState.rate.value} .label=${"RATE"}
+              <knob-element .value=${this.lfoState.rate.value} .defaultValue=${DEFAULTS.lfo.rate.value} .label=${"RATE"}
                 ?disabled=${synced}
                 title=${synced ? "Free-run speed — the master clock sets the rate while SYNC is on" : ""}
                 @change=${(e: CustomEvent) => this.controller.setLfoRate(e.detail.value)}></knob-element>
             </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.ML_LFO_AMOUNT}>
-              <knob-element .value=${this.lfoState.amount.value} .label=${"AMT"}
+              <knob-element .value=${this.lfoState.amount.value} .defaultValue=${DEFAULTS.lfo.amount.value} .label=${"AMT"}
                 @change=${(e: CustomEvent) => this.controller.setLfoAmount(e.detail.value)}></knob-element>
             </control-learn-wrapper>
             <control-learn-wrapper .controlID=${ControlID.ML_LFO_DELAY}>
-              <knob-element .value=${this.lfoState.delay.value} .label=${"DELAY"}
+              <knob-element .value=${this.lfoState.delay.value} .defaultValue=${DEFAULTS.lfo.delay.value} .label=${"DELAY"}
                 @change=${(e: CustomEvent) => this.controller.setLfoDelay(e.detail.value)}></knob-element>
             </control-learn-wrapper>
           </div>
@@ -380,15 +384,15 @@ export class MonologElement extends LitElement {
       <panel-wrapper-element label="EXP" style="--panel-wrapper-background-color: var(--monolog-perf-panel-color)">
         <div class="knob-row">
           <control-learn-wrapper .controlID=${ControlID.ML_GLIDE}>
-            <knob-element .value=${this.perfState.glide.value} .label=${"GLIDE"}
+            <knob-element .value=${this.perfState.glide.value} .defaultValue=${DEFAULTS.performance.glide.value} .label=${"GLIDE"}
               @change=${(e: CustomEvent) => this.controller.setGlide(e.detail.value)}></knob-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_ACCENT}>
-            <knob-element .value=${this.perfState.accent.value} .label=${"ACC"}
+            <knob-element .value=${this.perfState.accent.value} .defaultValue=${DEFAULTS.performance.accent.value} .label=${"ACC"}
               @change=${(e: CustomEvent) => this.controller.setAccent(e.detail.value)}></knob-element>
           </control-learn-wrapper>
           <control-learn-wrapper .controlID=${ControlID.ML_DIRT}>
-            <knob-element .value=${this.perfState.dirt.value} .label=${"DIRT"}
+            <knob-element .value=${this.perfState.dirt.value} .defaultValue=${DEFAULTS.performance.dirt.value} .label=${"DIRT"}
               @change=${(e: CustomEvent) => this.controller.setDirt(e.detail.value)}></knob-element>
           </control-learn-wrapper>
           <div class="toggle-group leg-group">

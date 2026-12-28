@@ -20,7 +20,7 @@ import { classMap } from "lit/directives/class-map.js";
 import type { Plugin } from "../../../core/types";
 import { getParamDirectory, AutomationTargetEntry } from "../../../control/param-directory";
 import { AutomationController } from "../automation-controller";
-import { AutomationState, SHAPES, DIVISIONS } from "../types/automation-state";
+import { AutomationState, createAutomationState, SHAPES, DIVISIONS } from "../types/automation-state";
 import { stepDivision } from "../../../core/divisions";
 import { AutomationEvent } from "../types/automation-event";
 
@@ -33,6 +33,10 @@ import "../../../components/common/lcd/lcd-element";
  * in the header) the cycle follows the master clock — DIV is live, RATE/RUN
  * ghost; free-running it's the other way around.
  */
+// Control defaults (U7: double-click resets to them) come from the
+// device's default state — the no-arg factory IS the default patch.
+const DEFAULTS = createAutomationState();
+
 @customElement("automation-element")
 export class AutomationElement extends LitElement {
   @property({ attribute: false })
@@ -269,10 +273,10 @@ export class AutomationElement extends LitElement {
             )}
           </div>
           <div class="knobs">
-            ${this.knob("RATE", this.signal.rate.value, (v) => this.controller.setRate(v), synced, "Free-run speed — the master clock sets the cycle while SYNC is on")}
-            ${this.knob("MIN", this.signal.min.value, (v) => this.controller.setMin(v))}
-            ${this.knob("MAX", this.signal.max.value, (v) => this.controller.setMax(v))}
-            ${this.knob("GLIDE", this.signal.glide.value, (v) => this.controller.setGlide(v))}
+            ${this.knob("RATE", this.signal.rate.value, DEFAULTS.signal.rate.value, (v) => this.controller.setRate(v), synced, "Free-run speed — the master clock sets the cycle while SYNC is on")}
+            ${this.knob("MIN", this.signal.min.value, DEFAULTS.signal.min.value, (v) => this.controller.setMin(v))}
+            ${this.knob("MAX", this.signal.max.value, DEFAULTS.signal.max.value, (v) => this.controller.setMax(v))}
+            ${this.knob("GLIDE", this.signal.glide.value, DEFAULTS.signal.glide.value, (v) => this.controller.setGlide(v))}
             <button
               class=${classMap({ "name-btn": true, active: running && !synced })}
               ?disabled=${synced}
@@ -336,6 +340,7 @@ export class AutomationElement extends LitElement {
   private knob(
     label: string,
     value: number,
+    defaultValue: number,
     onChange: (v: number) => void,
     disabled = false,
     title = ""
@@ -346,6 +351,7 @@ export class AutomationElement extends LitElement {
         .range=${{ min: 0, max: 127 }}
         .step=${1}
         .label=${label}
+        .defaultValue=${defaultValue}
         ?disabled=${disabled}
         title=${title}
         @change=${(e: CustomEvent) => { onChange(e.detail.value); this.notifyChanged(); }}
