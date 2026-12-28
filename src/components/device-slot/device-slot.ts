@@ -1342,11 +1342,13 @@ export class DeviceSlot extends LitElement {
       }
     }
 
+    /* The frame band: one control row tall (22px, the transport diet's
+     * idiom) plus a whisker of padding — the chrome serves the gear. */
     .slot-header {
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 8px 1.5em;
+      gap: 8px;
+      padding: var(--slot-header-pad, 4px 0.75em);
       background: var(--main-panel-color);
       border-radius: 0.5rem 0.5rem 0 0;
     }
@@ -1354,7 +1356,7 @@ export class DeviceSlot extends LitElement {
     .slot-label {
       cursor: grab;
       font-family: var(--main-panel-label-font-family, "Bungee Outline", cursive);
-      font-size: 1.1em;
+      font-size: 1em;
       font-weight: 700;
       color: var(--main-panel-label-color);
       letter-spacing: 0.08em;
@@ -1390,7 +1392,7 @@ export class DeviceSlot extends LitElement {
     .channel-control {
       display: flex;
       align-items: stretch;
-      height: 24px;
+      height: var(--slot-control-height, 22px);
       /* Widest content is "OMNI" / "CH 16" — ~30px at 9px monospace. */
       --lcd-screen-width: 40px;
       --lcd-font-size: 9px;
@@ -1446,7 +1448,7 @@ export class DeviceSlot extends LitElement {
     .device-select {
       font-size: 0.55em;
       padding: 2px 4px;
-      height: 24px;
+      height: var(--slot-control-height, 22px);
       background: var(--dark-secondary);
       color: var(--lighter);
       border: 1px solid var(--light-secondary);
@@ -1459,8 +1461,8 @@ export class DeviceSlot extends LitElement {
     .kb-btn {
       font-size: 0.55em;
       font-weight: 700;
-      padding: 4px 10px;
-      height: 24px;
+      padding: 3px 8px;
+      height: var(--slot-control-height, 22px);
       background: var(--button-disposed-background-color);
       color: var(--button-disposed-label-color);
       border: var(--button-border);
@@ -1483,7 +1485,7 @@ export class DeviceSlot extends LitElement {
 
     .fold-btn {
       width: 20px;
-      height: 24px;
+      height: var(--slot-control-height, 22px);
       padding: 0;
       background: transparent;
       color: var(--main-panel-label-color);
@@ -1512,8 +1514,8 @@ export class DeviceSlot extends LitElement {
       overflow: hidden;
       font-size: 0.55em;
       font-weight: 700;
-      padding: 4px 10px;
-      height: 24px;
+      padding: 3px 8px;
+      height: var(--slot-control-height, 22px);
       background: var(--button-disposed-background-color);
       color: var(--button-disposed-label-color);
       border: var(--button-border);

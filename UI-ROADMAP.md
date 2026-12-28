@@ -210,8 +210,23 @@ batched). Drop marker = a shelf line at the nearest device's gap, as
 wide as that device; the prepared "+" bay packs last, exactly where the
 next mount lands. Verified dark+light at 1800px (no settled overlaps),
 density 100/90/80, eject/fold re-settle, marker geometry probed.
-Slot-frame slimming and the `--rack-slot-width` value itself stay open
-for the next U4 pass.
+(The packer has since graduated from skyline to free rectangles —
+holes fill, margins hold on every side, folded gear keeps its
+footprint.)
+
+**Chrome pass (third pass):** the header band slims to one control row
+plus a whisker — padding `8px 1.5em` → `4px 0.75em` (token
+`--slot-header-pad`), gap 12→8px, title 1.1em→1em, every header
+control (LCD steppers, selects, KB/LEARN/SYNC/EJECT, fold) 24px →
+`--slot-control-height` 22px, the transport diet's idiom. Measured
+live: CONSOLE header 40→30px; instrument headers (whose controls wrap
+to two rows since OUT joined IN/CTRL/KB) 72→60px. Verified dark+light,
+SIZE 100/90/80 — heights stable, no clipping, desk re-settles through
+the ResizeObserver. **`--rack-slot-width` stays fixed, by decision**:
+panels are tuned at 698px against em container breakpoints, and a
+viewport-breathing width would re-pack the desk and reflow every panel
+on each window resize — jitter for dead air the naturalWidth gear
+already fills. Owner can veto either call.
 
 ### U5. [~] Mixer board density — the console spans what it spans (awaiting the eye)
 Prepared strips stop costing width: twelve empty columns become one "+"
