@@ -268,7 +268,7 @@ The goal stated by the owner: a user should be amazed how fluent they get
 at editing a control or a piece of pattern. Fluency = the gesture you
 guess is the gesture that works, plus the feedback that tells you it did.
 
-### U7. [ ] Control fluency pack
+### U7. [x] Control fluency pack — done 2026-12-28
 One gesture grammar for every continuous control, everywhere: drag
 (already), wheel (already), **fine-drag modifier** (Shift = 10× finer),
 **double-click = default**, **click the value to type it**, a live value
@@ -277,6 +277,23 @@ the engine, so this needs a per-param display map or a readout of the
 mapped value posted back). Steppers get press-and-hold repeat. The learn
 affordance (L / learn wrappers) reads the same on knobs, faders and
 strips. Keyboard focus + arrows on the focused control.
+
+**As built (committed bd42e24):** all of it, on the two primitives so
+every device inherits — Shift = ×10 fine (Alt keeps ×4) on drag, wheel
+AND arrows; double-click = default via `.defaultValue` wired at every
+declaring site from the device's default state (never hardcoded in a
+panel); the readout is TOUCH-ONLY (hover sprouts nothing — owner's
+call), lingers ~1.2 s as the click-to-type window (Enter/Escape/blur);
+real units where the panel knows the map (mixer dB/Hz/%, strum ms) via
+`.format`/`.parse`, raw 0–127 elsewhere — per-param maps beside each
+instrument's ControlID regs are the cheap path when wanted; steppers
+auto-repeat on hold app-wide (`stepper-hold.ts`, one composed-path
+document listener over the idiom classes); Tab focus + arrows,
+focus-scoped, never colliding with armed-KB shortcuts; learn affordance
+aligned (slot LEARN tooltip, strip L blink). Idiom codified in
+CLAUDE.md + add-synth. **Parked for U9**: the `control-readout` service
+— one transport-strip LCD showing the last-touched control (then the
+touch bubble can retire if the eye prefers).
 
 ### U8. [ ] Pattern fluency pack
 The three sequencer grids + MOTION's step lane converge on one editing
