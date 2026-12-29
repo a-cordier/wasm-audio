@@ -195,7 +195,15 @@ notes.push(`  skins: ${skinValuesChecked} sheet values are color-only (geometry 
 // 3. Every var(--x) read WITHOUT a fallback resolves somewhere: a theme sheet,
 //    the structural block, or a component-level definition (catches the next
 //    dead var like the old --light-color).
-const definedTokens = new Set([...tokensSrc.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+// 3b. …and a fallback-less read is only safe on a THEME token (tokens.css.ts
+//    puts those on :root, in every sheet). A property defined inside a
+//    component exists only where its selector matches, and a var() that
+//    resolves to nothing voids the WHOLE declaration at computed time — no
+//    error, the fill or border just vanishes (rudiment's CHNC/RTCH: their
+//    lit state read --level-mix, which only the level buttons defined).
+//    So component-local properties are always read with a fallback.
+const themeTokens = new Set([...tokensSrc.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+const definedTokens = new Set(themeTokens);
 for (const file of walk(SRC)) {
   if (!file.endsWith(".ts") || file.includes(join("src", "theme"))) continue;
   const src = readFileSync(file, "utf-8");
@@ -209,6 +217,10 @@ for (const file of walk(SRC)) {
   for (const m of src.matchAll(/var\((--[a-z0-9-]+)\s*\)/g)) {
     if (!definedTokens.has(m[1])) {
       failures.push(`undefined token: ${file.slice(ROOT.length + 1)} reads var(${m[1]}) with no fallback and no definition anywhere`);
+    } else if (!themeTokens.has(m[1])) {
+      failures.push(
+        `local var without fallback: ${file.slice(ROOT.length + 1)} reads var(${m[1]}) — it is defined in components only, so give the read a fallback (a selector that misses the definition would void the whole declaration)`,
+      );
     }
   }
 }

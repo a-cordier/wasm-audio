@@ -474,7 +474,7 @@ export class ChordGridPanel extends SynthPanel {
          (the rudiment idiom) and chance moves to opacity. */
       .step.active {
         --pad-mix: calc(100% - var(--vel-shade, 0) * (100% - var(--step-vel-mix, 100%)));
-        background: color-mix(in srgb, var(--dischord-accent) var(--pad-mix), var(--dark-secondary));
+        background: color-mix(in srgb, var(--dischord-accent) var(--pad-mix, 100%), var(--dark-secondary));
         border-color: var(--dischord-accent);
       }
 
@@ -482,19 +482,19 @@ export class ChordGridPanel extends SynthPanel {
          the chord. The border keeps full strength so the step stays findable. */
       .step.active.chance-75 {
         background: color-mix(in srgb, var(--dischord-accent)
-          calc((1 - var(--vel-shade, 0)) * 70% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+          calc((1 - var(--vel-shade, 0)) * 70% + var(--vel-shade, 0) * var(--pad-mix, 100%)), var(--dark-secondary));
         opacity: calc(1 - var(--vel-shade, 0) * 0.25);
       }
 
       .step.active.chance-50 {
         background: color-mix(in srgb, var(--dischord-accent)
-          calc((1 - var(--vel-shade, 0)) * 45% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+          calc((1 - var(--vel-shade, 0)) * 45% + var(--vel-shade, 0) * var(--pad-mix, 100%)), var(--dark-secondary));
         opacity: calc(1 - var(--vel-shade, 0) * 0.5);
       }
 
       .step.active.chance-25 {
         background: color-mix(in srgb, var(--dischord-accent)
-          calc((1 - var(--vel-shade, 0)) * 25% + var(--vel-shade, 0) * var(--pad-mix)), var(--dark-secondary));
+          calc((1 - var(--vel-shade, 0)) * 25% + var(--vel-shade, 0) * var(--pad-mix, 100%)), var(--dark-secondary));
         opacity: calc(1 - var(--vel-shade, 0) * 0.7);
       }
 

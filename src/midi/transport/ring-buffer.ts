@@ -28,6 +28,19 @@ import { MidiEvent, Status, Channel } from "../types";
 export const MIDI_EVENT_SIZE = 4;
 const HEADER_BYTES = 8;
 
+/**
+ * Event capacity of every instrument's MIDI input ring — and of any
+ * sequencer output ring that can emit a full burst. Sized from the densest
+ * source, never by feel: RUDIMENT fires up to 11 lanes × 16 ratchet
+ * sub-hits × (on + off) = 352 events in ONE step, all written future-
+ * stamped ~24 ms ahead and consumed only as they fall due. At a step
+ * shorter than that lookahead two bursts are queued at once (704), so 1024
+ * holds the worst case with room for live playing on top. A ring that
+ * cannot take an event drops it — a lost note-off is a stuck note on a
+ * gated voice — so raise this BEFORE raising any source's burst size.
+ */
+export const MIDI_QUEUE_CAPACITY = 1024;
+
 function packEvent(event: MidiEvent): number {
   return ((event.status & 0x0f) << 20) |
     ((event.channel & 0x0f) << 16) |

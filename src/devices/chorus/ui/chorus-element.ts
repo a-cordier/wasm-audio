@@ -25,6 +25,7 @@ import { pressableStyles } from "../../../components/common/controls/pressable-s
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import { renderInsertZone, insertZoneStyles } from "../../../components/common/controls/insert-zone";
 import "../../../components/common/lcd/lcd-element";
 
 /**
@@ -48,6 +49,19 @@ export class ChorusElement extends LitElement {
   @state()
   private mod: ChorusState["mod"] | null = null;
 
+  /** The dry/wet blend, and whether routing has the device inserted (MIX
+   * ghosts on a SEND loop — the controller keeps the gate). */
+  @state()
+  private blend: ChorusState["blend"] | null = null;
+
+  @state()
+  private inserted = false;
+
+  private onBlend = (e: Event) => {
+    this.blend = { ...(e as CustomEvent).detail };
+    this.inserted = this.controller.inserted;
+  };
+
   private get controller(): ChorusController {
     return this.plugin as ChorusController;
   }
@@ -60,12 +74,16 @@ export class ChorusElement extends LitElement {
     if (!this.plugin) return;
     this.mod = this.controller.getState().mod;
     this.controller.addEventListener(ChorusEvent.MOD, this.onMod);
+    this.blend = this.controller.getState().blend;
+    this.inserted = this.controller.inserted;
+    this.controller.addEventListener(ChorusEvent.BLEND, this.onBlend);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (!this.plugin) return;
     this.controller.removeEventListener(ChorusEvent.MOD, this.onMod);
+    this.controller.removeEventListener(ChorusEvent.BLEND, this.onBlend);
   }
 
   // Composed so the shell hears it and snapshots the session.
@@ -103,6 +121,13 @@ export class ChorusElement extends LitElement {
             ${this.knob("WANDER", ControlID.CHORUS_WANDER, this.mod.wander.value, DEFAULTS.mod.wander.value, (v) => this.controller.setWander(v))}
           </div>
         </div>
+        ${renderInsertZone({
+          controlID: ControlID.CHORUS_MIX,
+          value: this.blend?.mix.value ?? DEFAULTS.blend.mix.value,
+          defaultValue: DEFAULTS.blend.mix.value,
+          inserted: this.inserted,
+          onChange: (v) => { this.controller.setMix(v); this.notifyChanged(); },
+        })}
       </div>
     `;
   }
@@ -198,5 +223,5 @@ export class ChorusElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `];
+  `, insertZoneStyles];
 }

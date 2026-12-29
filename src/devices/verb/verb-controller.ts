@@ -17,6 +17,7 @@
 import { VerbState, createVerbState } from "./types/verb-state";
 import { VerbEvent } from "./types/verb-event";
 import { ControlID } from "../../control/types";
+import { InsertMix } from "../../core/insert-mix";
 import {
   Plugin,
   PluginDescriptor,
@@ -26,6 +27,7 @@ import {
   HasPresets,
   LearnableParam,
   PresetEntry,
+  MIX_CHANGED,
 } from "../../core/types";
 
 type ControlHandler = (value: number) => void;
@@ -55,6 +57,8 @@ export class VerbController extends EventTarget implements Plugin, AudioProducer
 
   private readonly input: GainNode;
   private readonly output: GainNode;
+  /** The dry path (item 30): full wet on a SEND loop, MIX-blended inserted. */
+  private readonly mix: InsertMix;
   private node: AudioWorkletNode | null = null;
   private readonly audioContext: AudioContext;
   private state: VerbState;
@@ -66,6 +70,10 @@ export class VerbController extends EventTarget implements Plugin, AudioProducer
     this.state = createVerbState();
     this.input = new GainNode(audioContext, { gain: 1 });
     this.output = new GainNode(audioContext, { gain: 1 });
+    // Equal-power — the wet is decorrelated from the dry.
+    this.mix = new InsertMix(audioContext, this.input, this.output, "power");
+    this.mix.setMix(this.state.blend.mix.value, true);
+
     this.initControlHandlers();
   }
 
@@ -88,19 +96,47 @@ export class VerbController extends EventTarget implements Plugin, AudioProducer
   }
 
   connectAudio(destination: AudioNode): void {
-    this.output.connect(destination);
+    this.mix.output.connect(destination);
   }
 
   disconnectAudio(): void {
-    this.output.disconnect();
+    this.mix.output.disconnect();
   }
 
   getOutputNode(): AudioNode {
-    return this.output;
+    return this.mix.output;
   }
 
   getInputNode(): AudioNode {
     return this.input;
+  }
+
+  /** AudioEffect — the shell says where the device sits (item 30): on its
+   * SEND loop (full wet) or inserted on a feeder (MIX blends dry and wet). */
+  setInserted(on: boolean): void {
+    this.mix.setInserted(on);
+    this.dispatch(VerbEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
+  }
+
+  get inserted(): boolean {
+    return this.mix.isInserted;
+  }
+
+  getMix(): number {
+    return this.state.blend.mix.value;
+  }
+
+  get defaultMix(): number {
+    return createVerbState().blend.mix.value;
+  }
+
+  /** Dry/wet, raw 0..127 — stored either way, audible only while inserted. */
+  setMix(value: number) {
+    this.state.blend.mix.value = value;
+    this.mix.setMix(value);
+    this.dispatch(VerbEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
   }
 
   loadState(state: unknown): void {
@@ -108,6 +144,7 @@ export class VerbController extends EventTarget implements Plugin, AudioProducer
   }
 
   dispose(): void {
+    this.mix.dispose();
     this.node?.port.postMessage({ type: "__dispose" });
     this.node?.disconnect();
     this.input.disconnect();
@@ -126,12 +163,15 @@ export class VerbController extends EventTarget implements Plugin, AudioProducer
   setState(newState: unknown) {
     this.state = createVerbState(newState as Partial<VerbState>);
     this.syncParams();
+    this.mix.setMix(this.state.blend.mix.value);
+    this.dispatch(VerbEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
     this.dispatch(VerbEvent.TANK, { ...this.state.tank });
     return this.getState();
   }
 
   getLearnableParams(): LearnableParam[] {
-    return [ControlID.VERB_SIZE, ControlID.VERB_DECAY, ControlID.VERB_DAMP].map((id) => ({
+    return [ControlID.VERB_SIZE, ControlID.VERB_DECAY, ControlID.VERB_DAMP, ControlID.VERB_MIX].map((id) => ({
       id,
       name: ControlID[id].replace(/^VERB_/, "").replace(/_/g, " "),
     }));
@@ -184,5 +224,8 @@ export class VerbController extends EventTarget implements Plugin, AudioProducer
     reg(ControlID.VERB_SIZE, (v) => this.setSize(v));
     reg(ControlID.VERB_DECAY, (v) => this.setDecay(v));
     reg(ControlID.VERB_DAMP, (v) => this.setDamp(v));
+    // Inert on a SEND loop, like the ghosted knob (the gate sits where
+    // MIDI-learn and automation converge).
+    reg(ControlID.VERB_MIX, (v) => { if (this.mix.isInserted) this.setMix(v); });
   }
 }

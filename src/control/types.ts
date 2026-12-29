@@ -203,6 +203,14 @@ export enum ControlID {
   MIX_EQ_MID,
   MIX_EQ_FREQ,
   MIX_EQ_LO,
+  // Effect devices' dry/wet blend (item 30) — audible only while the effect
+  // is INSERTED; on a SEND loop the device stays full wet and these are inert.
+  ECHO_MIX,
+  DRIVE_MIX,
+  CHORUS_MIX,
+  VERB_MIX,
+  TAPE_MIX,
+  ST_MIX,
 }
 
 export interface ControlSignal {

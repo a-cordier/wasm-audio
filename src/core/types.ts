@@ -69,7 +69,28 @@ export interface MidiProducer {
  * output (which routes to its return channel like any device). */
 export interface AudioEffect {
   getInputNode(): AudioNode;
+  /**
+   * Routing told the device where it sits (item 30): on a SEND loop (false
+   * — full wet, the dry signal stays on the sending strips) or INSERTED in
+   * series on a feeder (true — the device is the whole signal, so its own
+   * MIX blends dry and wet). Not device state: the shell calls it, never a
+   * preset. Called while the device is off every audible path, so it may
+   * snap.
+   */
+  setInserted(on: boolean): void;
+  /**
+   * The device's dry/wet, raw 0..127 — the knob a strip's insert slot
+   * turns (and the panel's BLEND zone). Every change, from any writer, is
+   * announced on the plugin as a `MIX_CHANGED` event.
+   */
+  getMix(): number;
+  setMix(raw: number): void;
+  /** MIX in the default patch — the slot knob's double-click target. */
+  readonly defaultMix: number;
 }
+
+/** Fired on an AudioEffect plugin (an EventTarget) when its MIX moved. */
+export const MIX_CHANGED = "mix-changed";
 
 /**
  * A mixer device (kind:"mixer", item 29 fork B2): today's engine API as the
@@ -78,8 +99,11 @@ export interface AudioEffect {
  * scope and the 16-channel cap. Channel ids stay FEEDER slot ids (globally
  * unique), so `mix:` automation addresses, `chan:` capture taps and
  * `slot:voice` aux keys survive verbatim. The device's own level in its
- * parent console IS its strip there: no local master — `getOutputNode()`
- * is the plain sum of its strips, routed by the shell like any device.
+ * parent console IS its strip there: no local master LEVEL —
+ * `getOutputNode()` is the plain sum of its strips, routed by the shell
+ * like any device — then through its LOCAL MASTER strip (item 30): the
+ * shell's `masterKey` insert chain, then the device's own EQ, fader and
+ * mute (`routeMaster`), saved with the device.
  */
 export interface MixerDevice extends Plugin {
   /** Open a strip for a feeding device. False = the core is full (the
@@ -95,6 +119,17 @@ export interface MixerDevice extends Plugin {
   removeFeed(feederId: string): Promise<void>;
   relabelFeed(feederId: string, label: string): void;
   getOutputNode(): AudioNode;
+  /**
+   * The mixer's LOCAL MASTER strip, routed by the shell. `insertTail` is
+   * the tail of the master's insert chain (the shell's `masterKey` feed
+   * edge on `getOutputNode()`); the device runs it through its master
+   * strip — EQ → fader/mute → meter, the channel order — and returns the
+   * node carrying what LEAVES the mixer. Idempotent per tail. `key` is
+   * the chain's insert key: the MASTER strip's INSERTS address.
+   */
+  routeMaster(insertTail: AudioNode, key: string): AudioNode;
+  /** The local master's insert key, once the shell has routed the mixer. */
+  readonly masterKey: string | null;
   /** The channel fabric itself — the board renders it, the shell reads
    * strips off it for persistence. */
   readonly core: MixerCore;

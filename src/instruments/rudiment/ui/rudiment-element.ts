@@ -51,7 +51,6 @@ import "./panels/drum-selector-panel";
 /** One cell's worth of groove: the hit and the feel that rides it. */
 interface DrumCell {
   velocity: number;
-  chance: number;
   ratchet: number;
 }
 
@@ -104,7 +103,6 @@ export class RudimentElement extends LitElement {
   @state() private bank = 0;
   @state() private brush: number = VELOCITY_LEVELS[1];
   @state() private gridMode: GridMode = "paint";
-  @state() private chance: number[][] = emptyPattern();
   @state() private ratchet: number[][] = emptyPattern();
   @state() private human = DEFAULT_CONFIG.human;
   @state() private page = 0;
@@ -274,7 +272,6 @@ export class RudimentElement extends LitElement {
     this.bank = this.sequencer.bank;
     this.steps = this.sequencer.getPatternSteps();
     this.pattern = this.sequencer.readPattern();
-    this.chance = this.sequencer.readChances();
     this.ratchet = this.sequencer.readRatchets();
     this.laneLengthsRaw = Array.from({ length: LANE_COUNT }, (_, lane) => this.sequencer.getLaneLength(lane));
     this.laneLengths = this.laneLengthsRaw.map((len) => len || this.steps);
@@ -348,7 +345,6 @@ export class RudimentElement extends LitElement {
   private readCell(lane: number, step: number): DrumCell {
     return {
       velocity: this.sequencer.getHit(lane, step),
-      chance: this.sequencer.getChance(lane, step),
       ratchet: this.sequencer.getRatchet(lane, step),
     };
   }
@@ -414,10 +410,7 @@ export class RudimentElement extends LitElement {
   /** One pasted cell, feel and all; an empty source cell erases the target. */
   private writeCell(lane: number, step: number, cell: DrumCell) {
     this.sequencer.setHit(lane, step, cell.velocity);
-    if (cell.velocity > 0) {
-      this.sequencer.setChance(lane, step, cell.chance);
-      this.sequencer.setRatchet(lane, step, cell.ratchet);
-    }
+    if (cell.velocity > 0) this.sequencer.setRatchet(lane, step, cell.ratchet);
   }
 
   // --- Selection (Shift+drag/click on the grid, Shift+arrows on the keys) ---
@@ -591,19 +584,13 @@ export class RudimentElement extends LitElement {
                 >${VELOCITY_LEVEL_NAMES[i]}</button>
               `)}
               <button
-                class=${classMap({ "brush-btn": true, "mode-btn": true, active: this.gridMode === "chance" })}
-                title="Chance mode: clicking a hit cycles its odds of firing (100 → 75 → 50 → 25)"
-                @click=${() => (this.gridMode = this.gridMode === "chance" ? "paint" : "chance")}
-              >CHNC</button>
-              <button
                 class=${classMap({ "brush-btn": true, "mode-btn": true, active: this.gridMode === "ratchet" })}
-                title="Ratchet mode: clicking a hit cycles its sub-hit count (1 → 2 → 3 → 4)"
+                title="Ratchet mode: a hit retriggers inside its step — click adds a sub-hit (up to 16), drag up or down sets the count"
                 @click=${() => (this.gridMode = this.gridMode === "ratchet" ? "paint" : "ratchet")}
               >RTCH</button>
             </div>
             <drum-grid-panel
               .pattern=${this.pattern}
-              .chance=${this.chance}
               .ratchet=${this.ratchet}
               .mode=${this.gridMode}
               .laneTitles=${this.laneTitles}
@@ -618,7 +605,6 @@ export class RudimentElement extends LitElement {
               .brush=${this.brush}
               .selection=${this.selection}
               @hit-change=${this.onHitChange}
-              @chance-change=${this.onChanceChange}
               @ratchet-change=${this.onRatchetChange}
               @cell-press=${this.onCellPress}
               @cell-sweep=${this.onCellSweep}
@@ -760,25 +746,12 @@ export class RudimentElement extends LitElement {
     this.pattern = next;
     if (velocity === 0) {
       // The buffer sheds an erased cell's feel — mirror it.
-      const ch = [...this.chance];
-      ch[lane] = [...ch[lane]];
-      ch[lane][step] = 0;
-      this.chance = ch;
       const rat = [...this.ratchet];
       rat[lane] = [...rat[lane]];
       rat[lane][step] = 0;
       this.ratchet = rat;
     }
     this.refreshFilled();
-  }
-
-  private onChanceChange(e: CustomEvent) {
-    const { lane, step, chance } = e.detail;
-    this.sequencer.setChance(lane, step, chance);
-    const next = [...this.chance];
-    next[lane] = [...next[lane]];
-    next[lane][step] = chance;
-    this.chance = next;
   }
 
   private onRatchetChange(e: CustomEvent) {
@@ -958,13 +931,18 @@ export class RudimentElement extends LitElement {
 
       .brush {
         display: grid;
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         gap: 0.3em;
       }
 
-      /* Each level previews its own cell brightness. */
-      .brush-btn {
-        border-color: color-mix(in srgb, var(--rudiment-accent) var(--level-mix), var(--dark-secondary));
+      /* Each LEVEL previews its own cell brightness, on its border and —
+         lit — its fill. The mode button (RTCH) is not a level: it keeps the
+         neutral border and lights at the full accent. --level-mix
+         is defined per level only, so every read carries the fallback: a
+         fallback-less var() nothing defines voids the WHOLE declaration,
+         which is how a lit mode button once lost its fill and border. */
+      .brush-btn:not(.mode-btn) {
+        border-color: color-mix(in srgb, var(--rudiment-accent) var(--level-mix, 100%), var(--dark-secondary));
       }
 
       .brush-btn.level-0 { --level-mix: 40%; }
@@ -972,8 +950,15 @@ export class RudimentElement extends LitElement {
       .brush-btn.level-2 { --level-mix: 100%; }
 
       .brush-btn.active {
-        background: color-mix(in srgb, var(--rudiment-accent) var(--level-mix), var(--dark-secondary));
+        background: color-mix(in srgb, var(--rudiment-accent) var(--level-mix, 100%), var(--dark-secondary));
         border-color: transparent;
+      }
+
+      /* SOFT lights at 40% accent — a fill still close to the panel, so it
+         keeps the panel's own text colour; the inverse text of the stronger
+         fills would vanish into it (light skin). */
+      .brush-btn.level-0.active {
+        color: var(--lighter);
       }
 
       .lane-strip {

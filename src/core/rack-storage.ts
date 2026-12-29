@@ -53,6 +53,10 @@ export interface RackSlotEntry {
    * (straight to the output stage), absent = the default mixer. Routing —
    * travels with presets, like hwPort; a vanished mixer id re-resolves. */
   feeds?: string | null;
+  /** Effects only (item 30): the feeder channel key the effect is inserted
+   * on; absent = SEND. Routing — travels with presets. A vanished target
+   * drops the effect back to SEND on the restore's settling pass. */
+  insert?: string;
   /** Rack row index (rows are the arrangement unit — devices sit side by side). */
   row: number;
   /** Device state snapshot from plugin.getState(); absent for self-persisting devices. */
@@ -150,6 +154,9 @@ function sanitizeEntry(raw: unknown, index: number): RackSlotEntry | null {
     feeds: e.feeds === null ? null
       : typeof e.feeds === "string" && e.feeds.length > 0 ? e.feeds
       : undefined,
+    // Absent = SEND; never materialized, so pre-insert sessions and presets
+    // keep their canonical JSON.
+    insert: typeof e.insert === "string" && e.insert.length > 0 ? e.insert : undefined,
     // Legacy sessions (no row) flow into ONE row — it wraps to fill the
     // viewport, so wide screens stay fully used until the user makes rows.
     row: typeof e.row === "number" && Number.isFinite(e.row)

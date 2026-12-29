@@ -125,22 +125,24 @@ export const BANK_NAMES = ["A", "B", "C", "D"] as const;
  *   [ 40 patterns × 16 lanes × 64 steps ]      hits
  *   [ 40 pattern lengths ]                      1..64
  *   [ 40 patterns × 16 lane lengths ]           0 = follow the pattern
- *   [ 40 patterns × 16 lanes × 64 steps ]      chance (0 = always, 1-100 %)
- *   [ 40 patterns × 16 lanes × 64 steps ]      ratchet (0|1 = single, 2-4 subs)
- * The feel regions are appended and hits-shaped — same
+ *   [ 40 patterns × 16 lanes × 64 steps ]      ratchet (0|1 = single, 2-16 subs)
+ * The ratchet region is appended and hits-shaped — same
  * `pattern*1024 + lane*64 + step` addressing — so lanes append without
- * re-layout and pre-feel saves (zero-filled regions) keep their behavior.
+ * re-layout and pre-feel saves (a zero-filled region) keep their behavior.
+ * The buffer is runtime-only (patterns persist as JSON hits), so the
+ * per-hit CHANCE region that once sat before it was simply removed.
  */
 export const LANE_BYTES = MAX_STEPS; // 64
 export const PATTERN_BYTES = LANE_CAPACITY * LANE_BYTES; // 1024
 export const LENGTHS_OFFSET = PATTERN_COUNT * PATTERN_BYTES; // 40960
 export const LANE_LENGTHS_OFFSET = LENGTHS_OFFSET + PATTERN_COUNT; // 41000
-export const CHANCE_OFFSET = LANE_LENGTHS_OFFSET + PATTERN_COUNT * LANE_CAPACITY; // 41640
-export const RATCHET_OFFSET = CHANCE_OFFSET + PATTERN_COUNT * PATTERN_BYTES; // 82600
-export const PATTERN_BUFFER_BYTES = RATCHET_OFFSET + PATTERN_COUNT * PATTERN_BYTES; // 123560
+export const RATCHET_OFFSET = LANE_LENGTHS_OFFSET + PATTERN_COUNT * LANE_CAPACITY; // 41640
+export const PATTERN_BUFFER_BYTES = RATCHET_OFFSET + PATTERN_COUNT * PATTERN_BYTES; // 82600
 
-/** Ratchet ceiling: a hit splits into at most this many evenly spaced subs. */
-export const MAX_RATCHET = 4;
+/** Ratchet ceiling: a hit splits into at most this many evenly spaced subs.
+ * Mirrored in rudiment-processor.js; the MIDI rings are sized for it (see
+ * RUDIMENT_RING_EVENTS in rudiment-node.ts). */
+export const MAX_RATCHET = 16;
 
 export const DEFAULT_PATTERN_STEPS = 16;
 
@@ -176,8 +178,6 @@ export interface SerializedHit {
   lane: number;
   index: number;
   velocity: number;
-  /** Fire probability in percent, 1..100; absent/0 = always fires. */
-  chance?: number;
   /** Sub-hit count 2..MAX_RATCHET; absent/≤1 = single hit. */
   ratchet?: number;
 }

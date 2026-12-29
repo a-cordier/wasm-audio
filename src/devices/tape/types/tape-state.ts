@@ -32,6 +32,9 @@ export interface TapeState {
     age: Field;
     hiss: Field;
   };
+  /** Dry/wet blend, raw 0..127 — audible only while the effect is INSERTED
+   * (item 30); on a SEND loop the device stays full wet. */
+  blend: { mix: Field };
 }
 
 const DEFAULTS: TapeState = {
@@ -44,6 +47,7 @@ const DEFAULTS: TapeState = {
     age: { value: 40 },
     hiss: { value: 10 },
   },
+  blend: { mix: { value: 127 } },
 };
 
 function mergeSection<T extends Record<string, Field>>(
@@ -63,5 +67,6 @@ function mergeSection<T extends Record<string, Field>>(
 export function createTapeState(partial: Partial<TapeState> = {}): TapeState {
   return {
     deck: mergeSection(DEFAULTS.deck, partial.deck),
+    blend: mergeSection(DEFAULTS.blend, partial.blend),
   };
 }

@@ -27,6 +27,7 @@ import { pressableStyles } from "../../../components/common/controls/pressable-s
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import { renderInsertZone, insertZoneStyles } from "../../../components/common/controls/insert-zone";
 import "../../../components/common/lcd/lcd-element";
 
 /**
@@ -50,6 +51,19 @@ export class EchoElement extends LitElement {
   @state()
   private delay: EchoState["delay"] | null = null;
 
+  /** The dry/wet blend, and whether routing has the device inserted (MIX
+   * ghosts on a SEND loop — the controller keeps the gate). */
+  @state()
+  private blend: EchoState["blend"] | null = null;
+
+  @state()
+  private inserted = false;
+
+  private onBlend = (e: Event) => {
+    this.blend = { ...(e as CustomEvent).detail };
+    this.inserted = this.controller.inserted;
+  };
+
   private get controller(): EchoController {
     return this.plugin as EchoController;
   }
@@ -62,12 +76,16 @@ export class EchoElement extends LitElement {
     if (!this.plugin) return;
     this.delay = this.controller.getState().delay;
     this.controller.addEventListener(EchoEvent.DELAY, this.onDelay);
+    this.blend = this.controller.getState().blend;
+    this.inserted = this.controller.inserted;
+    this.controller.addEventListener(EchoEvent.BLEND, this.onBlend);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (!this.plugin) return;
     this.controller.removeEventListener(EchoEvent.DELAY, this.onDelay);
+    this.controller.removeEventListener(EchoEvent.BLEND, this.onBlend);
   }
 
   // Composed so the shell hears it and snapshots the session.
@@ -113,6 +131,13 @@ export class EchoElement extends LitElement {
             ${this.knob("TONE", ControlID.ECHO_TONE, this.delay.tone.value, DEFAULTS.delay.tone.value, (v) => this.controller.setTone(v))}
           </div>
         </div>
+        ${renderInsertZone({
+          controlID: ControlID.ECHO_MIX,
+          value: this.blend?.mix.value ?? DEFAULTS.blend.mix.value,
+          defaultValue: DEFAULTS.blend.mix.value,
+          inserted: this.inserted,
+          onChange: (v) => { this.controller.setMix(v); this.notifyChanged(); },
+        })}
       </div>
     `;
   }
@@ -238,5 +263,5 @@ export class EchoElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `];
+  `, insertZoneStyles];
 }

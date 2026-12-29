@@ -40,6 +40,11 @@ export interface SlotConfig {
    * mixer (the first in desk order). Routing, not chrome — travels with
    * presets, like hwPort. */
   feeds?: string | null;
+  /** Effects only (item 30): the feeder channel key this effect is INSERTED
+   * on (a slot id, or `slot:voice` for a separate out) — in series on that
+   * feeder's signal, no bus, no return strip. Absent = SEND (the loop).
+   * Routing, not chrome — travels with presets, like `feeds`. */
+  insert?: string;
 
   children?: SlotConfig[];
 }
@@ -48,7 +53,7 @@ export function createLeafSlot(
   id: string,
   name: string,
   pluginId: string,
-  options: Partial<Pick<SlotConfig, "inputDevice" | "midiChannel" | "outputChannel" | "collapsed" | "sync" | "hwPort" | "hwChannel" | "feeds">> = {}
+  options: Partial<Pick<SlotConfig, "inputDevice" | "midiChannel" | "outputChannel" | "collapsed" | "sync" | "hwPort" | "hwChannel" | "feeds" | "insert">> = {}
 ): SlotConfig {
   return {
     id,
@@ -73,4 +78,55 @@ export function createBranchSlot(id: string, name: string, children: SlotConfig[
 
 export function collectLeafSlots(slot: SlotConfig): SlotConfig[] {
   return slot.mode === "leaf" ? [slot] : (slot.children ?? []).flatMap(collectLeafSlots);
+}
+
+/**
+ * A mixer's LOCAL MASTER as an insert key (`slot-1:master`): the chain on
+ * the console's own mix, before it leaves the device — ahead of, and
+ * separate from, the chain its strip on a parent console carries
+ * (`slot-1`). Same key grammar as an aux voice, so it pins, cascades and
+ * persists like any strip's inserts.
+ */
+export function masterKey(slotId: string): string {
+  return `${slotId}:master`;
+}
+
+/** The device an insert key (`slot-3`, `slot-3:kick`) belongs to. */
+export function insertHostId(key: string): string {
+  return key.split(":")[0];
+}
+
+/**
+ * Inserts live with their device: every effect whose `insert` names a
+ * strip of a mounted device sits right after that device on the desk, in
+ * the inserts' existing relative order (desk order IS chain order). Pure —
+ * returns fresh rows. An insert never hosts inserts of its own (it has no
+ * strip); a damaged file that says otherwise leaves the slot where it is.
+ */
+export function pinInserts(rows: SlotConfig[]): SlotConfig[] {
+  const leaves = rows.flatMap((row) => row.children ?? []);
+  const byId = new Map(leaves.map((slot) => [slot.id, slot]));
+  const hostOf = (slot: SlotConfig): string | null => {
+    if (!slot.insert) return null;
+    const host = insertHostId(slot.insert);
+    return host !== slot.id && byId.has(host) ? host : null;
+  };
+  const pinnedTo = (slot: SlotConfig): string | null => {
+    const host = hostOf(slot);
+    return host !== null && hostOf(byId.get(host)!) === null ? host : null;
+  };
+  const pinned = new Map<string, SlotConfig[]>();
+  for (const slot of leaves) {
+    const host = pinnedTo(slot);
+    if (host === null) continue;
+    const list = pinned.get(host);
+    if (list) list.push(slot);
+    else pinned.set(host, [slot]);
+  }
+  return rows.map((row) => ({
+    ...row,
+    children: (row.children ?? [])
+      .filter((slot) => pinnedTo(slot) === null)
+      .flatMap((slot) => [slot, ...(pinned.get(slot.id) ?? [])]),
+  }));
 }

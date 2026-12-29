@@ -31,6 +31,9 @@ export interface StutterState {
     pitch: Field;
     rev: Field;
   };
+  /** Dry/wet blend, raw 0..127 — audible only while the effect is INSERTED
+   * (item 30); on a SEND loop the device stays full wet. */
+  blend: { mix: Field };
 }
 
 const DEFAULTS: StutterState = {
@@ -42,6 +45,7 @@ const DEFAULTS: StutterState = {
     pitch: { value: 63.5 }, // centre = no ramp
     rev: { value: 0 },
   },
+  blend: { mix: { value: 127 } },
 };
 
 function mergeSection<T extends Record<string, Field>>(
@@ -61,5 +65,6 @@ function mergeSection<T extends Record<string, Field>>(
 export function createStutterState(partial: Partial<StutterState> = {}): StutterState {
   return {
     repeat: mergeSection(DEFAULTS.repeat, partial.repeat),
+    blend: mergeSection(DEFAULTS.blend, partial.blend),
   };
 }

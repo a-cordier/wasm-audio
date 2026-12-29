@@ -24,6 +24,7 @@ import { TapeEvent } from "../types/tape-event";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import { renderInsertZone, insertZoneStyles } from "../../../components/common/controls/insert-zone";
 
 /**
  * The tape panel: three zones tinted by function (the camaïeu), seven
@@ -46,6 +47,19 @@ export class TapeElement extends LitElement {
   @state()
   private deck: TapeState["deck"] | null = null;
 
+  /** The dry/wet blend, and whether routing has the device inserted (MIX
+   * ghosts on a SEND loop — the controller keeps the gate). */
+  @state()
+  private blend: TapeState["blend"] | null = null;
+
+  @state()
+  private inserted = false;
+
+  private onBlend = (e: Event) => {
+    this.blend = { ...(e as CustomEvent).detail };
+    this.inserted = this.controller.inserted;
+  };
+
   private get controller(): TapeController {
     return this.plugin as TapeController;
   }
@@ -58,12 +72,16 @@ export class TapeElement extends LitElement {
     if (!this.plugin) return;
     this.deck = this.controller.getState().deck;
     this.controller.addEventListener(TapeEvent.DECK, this.onDeck);
+    this.blend = this.controller.getState().blend;
+    this.inserted = this.controller.inserted;
+    this.controller.addEventListener(TapeEvent.BLEND, this.onBlend);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (!this.plugin) return;
     this.controller.removeEventListener(TapeEvent.DECK, this.onDeck);
+    this.controller.removeEventListener(TapeEvent.BLEND, this.onBlend);
   }
 
   // Composed so the shell hears it and snapshots the session.
@@ -97,6 +115,13 @@ export class TapeElement extends LitElement {
             ${this.knob("HISS", ControlID.TAPE_HISS, this.deck.hiss.value, DEFAULTS.deck.hiss.value, (v) => this.controller.setHiss(v))}
           </div>
         </div>
+        ${renderInsertZone({
+          controlID: ControlID.TAPE_MIX,
+          value: this.blend?.mix.value ?? DEFAULTS.blend.mix.value,
+          defaultValue: DEFAULTS.blend.mix.value,
+          inserted: this.inserted,
+          onChange: (v) => { this.controller.setMix(v); this.notifyChanged(); },
+        })}
       </div>
     `;
   }
@@ -116,7 +141,7 @@ export class TapeElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -171,5 +196,5 @@ export class TapeElement extends LitElement {
       --control-label-font-size: 0.62em;
       --knob-label-gap: var(--knob-label-gap-loose);
     }
-  `;
+  `, insertZoneStyles];
 }

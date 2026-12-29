@@ -82,9 +82,7 @@ export function serializePatterns(patterns: DrumPatternBuffer): SerializedDrumPa
         const velocity = patterns.getHit(index, lane, i);
         if (velocity <= 0) continue;
         const hit: SerializedHit = { lane, index: i, velocity };
-        const chance = patterns.getChance(index, lane, i);
         const ratchet = patterns.getRatchet(index, lane, i);
-        if (chance > 0) hit.chance = chance;
         if (ratchet >= 2) hit.ratchet = ratchet;
         hits.push(hit);
       }
@@ -143,9 +141,9 @@ export function applyState(
       const velocity = num(hit?.velocity, 0);
       if (lane < 0 || lane >= LANE_COUNT || i < 0 || i >= MAX_STEPS || velocity <= 0) continue;
       patterns.setHit(index, lane, i, velocity);
-      const chance = num(hit.chance, 0);
+      // A `chance` field on an older save is ignored: RUDIMENT no longer
+      // rolls per-hit odds, so such a hit simply always fires.
       const ratchet = num(hit.ratchet, 0);
-      if (chance > 0) patterns.setChance(index, lane, i, chance);
       if (ratchet >= 2) patterns.setRatchet(index, lane, i, ratchet);
     }
   }

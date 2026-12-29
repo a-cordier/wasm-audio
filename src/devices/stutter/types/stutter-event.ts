@@ -19,4 +19,7 @@ export enum StutterEvent {
   PARAMS = "stutter:params",
   /** A burst started or ended (detail: { on }) — drives the activity LED. */
   BURST = "stutter:burst",
+  /** The blend section changed (detail: the section), or the device moved
+   * between its SEND loop and an insert (detail: the section, unchanged). */
+  BLEND = "stutter:blend",
 }

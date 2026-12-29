@@ -17,6 +17,7 @@
 import { TapeState, createTapeState } from "./types/tape-state";
 import { TapeEvent } from "./types/tape-event";
 import { ControlID } from "../../control/types";
+import { InsertMix } from "../../core/insert-mix";
 import {
   Plugin,
   PluginDescriptor,
@@ -26,6 +27,7 @@ import {
   HasPresets,
   LearnableParam,
   PresetEntry,
+  MIX_CHANGED,
 } from "../../core/types";
 
 type ControlHandler = (value: number) => void;
@@ -55,6 +57,8 @@ export class TapeController extends EventTarget implements Plugin, AudioProducer
 
   private readonly input: GainNode;
   private readonly output: GainNode;
+  /** The dry path (item 30): full wet on a SEND loop, MIX-blended inserted. */
+  private readonly mix: InsertMix;
   private node: AudioWorkletNode | null = null;
   private readonly audioContext: AudioContext;
   private state: TapeState;
@@ -66,6 +70,10 @@ export class TapeController extends EventTarget implements Plugin, AudioProducer
     this.state = createTapeState();
     this.input = new GainNode(audioContext, { gain: 1 });
     this.output = new GainNode(audioContext, { gain: 1 });
+    // Linear — the wet is the dry reshaped (correlated).
+    this.mix = new InsertMix(audioContext, this.input, this.output, "linear");
+    this.mix.setMix(this.state.blend.mix.value, true);
+
     this.initControlHandlers();
   }
 
@@ -92,19 +100,47 @@ export class TapeController extends EventTarget implements Plugin, AudioProducer
   }
 
   connectAudio(destination: AudioNode): void {
-    this.output.connect(destination);
+    this.mix.output.connect(destination);
   }
 
   disconnectAudio(): void {
-    this.output.disconnect();
+    this.mix.output.disconnect();
   }
 
   getOutputNode(): AudioNode {
-    return this.output;
+    return this.mix.output;
   }
 
   getInputNode(): AudioNode {
     return this.input;
+  }
+
+  /** AudioEffect — the shell says where the device sits (item 30): on its
+   * SEND loop (full wet) or inserted on a feeder (MIX blends dry and wet). */
+  setInserted(on: boolean): void {
+    this.mix.setInserted(on);
+    this.dispatch(TapeEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
+  }
+
+  get inserted(): boolean {
+    return this.mix.isInserted;
+  }
+
+  getMix(): number {
+    return this.state.blend.mix.value;
+  }
+
+  get defaultMix(): number {
+    return createTapeState().blend.mix.value;
+  }
+
+  /** Dry/wet, raw 0..127 — stored either way, audible only while inserted. */
+  setMix(value: number) {
+    this.state.blend.mix.value = value;
+    this.mix.setMix(value);
+    this.dispatch(TapeEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
   }
 
   loadState(state: unknown): void {
@@ -112,6 +148,7 @@ export class TapeController extends EventTarget implements Plugin, AudioProducer
   }
 
   dispose(): void {
+    this.mix.dispose();
     this.node?.port.postMessage({ type: "__dispose" });
     this.node?.disconnect();
     this.input.disconnect();
@@ -130,6 +167,9 @@ export class TapeController extends EventTarget implements Plugin, AudioProducer
   setState(newState: unknown) {
     this.state = createTapeState(newState as Partial<TapeState>);
     this.syncParams();
+    this.mix.setMix(this.state.blend.mix.value);
+    this.dispatch(TapeEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
     this.dispatch(TapeEvent.DECK, { ...this.state.deck });
     return this.getState();
   }
@@ -143,6 +183,7 @@ export class TapeController extends EventTarget implements Plugin, AudioProducer
       ControlID.TAPE_SAT,
       ControlID.TAPE_AGE,
       ControlID.TAPE_HISS,
+      ControlID.TAPE_MIX,
     ].map((id) => ({
       id,
       name: ControlID[id].replace(/^TAPE_/, "").replace(/_/g, " "),
@@ -252,5 +293,8 @@ export class TapeController extends EventTarget implements Plugin, AudioProducer
     reg(ControlID.TAPE_SAT, (v) => this.setSat(v));
     reg(ControlID.TAPE_AGE, (v) => this.setAge(v));
     reg(ControlID.TAPE_HISS, (v) => this.setHiss(v));
+    // Inert on a SEND loop, like the ghosted knob (the gate sits where
+    // MIDI-learn and automation converge).
+    reg(ControlID.TAPE_MIX, (v) => { if (this.mix.isInserted) this.setMix(v); });
   }
 }

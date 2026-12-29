@@ -16,12 +16,11 @@
 
 import { WasmProcessorNode } from "../../runtime/wasm-processor-node";
 import { SharedParamBuffer } from "../../runtime/shared-param-buffer";
-import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
+import { MidiRingBuffer, MIDI_QUEUE_CAPACITY } from "../../midi/transport/ring-buffer";
 import { MidiEvent, MidiTarget, Status, Channel } from "../../midi/types";
 import { noteFrequency } from "../../midi/codec/notes";
 import { GrainfieldParamId } from "./types/grainfield-params";
 
-const MIDI_QUEUE_CAPACITY = 256;
 
 /**
  * Main-thread handle to the "grainfield" worklet: param buffer + MIDI ring

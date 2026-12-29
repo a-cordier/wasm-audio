@@ -23,9 +23,9 @@ import { KeyboardController, KbTarget } from "../midi/keyboard";
 import { Channel, Disposable } from "../midi/types";
 import { AccessState } from "../midi/device/manager";
 
-import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots } from "../core/slot";
+import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots, insertHostId, masterKey, pinInserts } from "../core/slot";
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
-import type { Plugin, InstrumentPlugin, MixerDevice } from "../core/types";
+import type { Plugin, InstrumentPlugin, MixerDevice, AudioEffect } from "../core/types";
 import { isInstrumentPlugin, isMixerDevice, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isMidiSourcePlugin, isTransportChild } from "../core/types";
 import { RackSession, RackSlotEntry, loadRackSession, saveRackSession } from "../core/rack-storage";
 import {
@@ -51,7 +51,8 @@ import { getBindingManager } from "../control/binding-manager";
 import { getParamDirectory } from "../control/param-directory";
 import { MidiControlAdapter } from "../control/adapters/midi-adapter";
 
-import { MixerCore, OutputStage, ChannelStripState, stripTargetId, getRoutingService } from "../mixer";
+import { MixerCore, OutputStage, ChannelStripState, stripTargetId, getRoutingService, FeedEdges } from "../mixer";
+import type { InsertNodes, InsertRef } from "../mixer";
 import { TransportController } from "../midi/transport/transport-controller";
 import { ClockFollower } from "../midi/transport/clock-follower";
 import { MidiOutSender, ClockOutSender } from "../midi/transport/midi-out";
@@ -156,6 +157,21 @@ export class Daw extends LitElement {
   /** Nodes connected straight to the OutputStage input (fall-through),
    * keyed by channel key (slot id, or `slot:voice` for aux outs). */
   private fallThroughNodes = new Map<string, AudioNode>();
+  /** The feed edges (item 30): one per feeder channel key, hosting the
+   * effects inserted on that feeder. Mixers and the fall-through connect an
+   * edge's TAIL, never the device's raw output. */
+  private edges = new FeedEdges(this.audioContext);
+  /** Live insert routing: effect slot id → the feeder channel key it sits
+   * on. An effect in here has no bus, no return strip and no feed edge. */
+  private insertLive = new Map<string, string>();
+  /** Effects restored with an `insert` and not routed yet: the restore's
+   * settling pass inserts them or opens them as SEND loops (a forward
+   * reference to a feeder that mounts later must not bounce off a strip). */
+  private insertPending = new Set<string>();
+  /** Slots mid-eject — a device and its inserts never tear down twice. */
+  private ejecting = new Set<string>();
+  /** Reconcile passes run one at a time, in request order. */
+  private insertPass: Promise<void> = Promise.resolve();
   /** Last known strip settings per channel key, for channels not currently
    * living on a core (fall-through, mid-retarget) — a device carries its
    * mix wherever it routes, and a save must still see it (fork C). */
@@ -711,6 +727,9 @@ export class Daw extends LitElement {
     // re-homes it (a no-op for everything already where it resolves) and
     // zeroes what genuinely cannot route (vanished target, cyclic route).
     await this.reResolveFeeds();
+    // Inserted effects waited for every feeder to exist: they land on
+    // their edges now, or open as SEND loops where the target is gone.
+    await this.reconcileInserts();
     this.syncMidiOutRoutes();
   }
 
@@ -772,6 +791,7 @@ export class Daw extends LitElement {
           hwPort: entry.hwPort ?? null,
           hwChannel: entry.hwChannel as Channel | undefined,
           feeds: entry.feeds,
+          insert: entry.insert,
         })
       );
     }
@@ -795,7 +815,8 @@ export class Daw extends LitElement {
     const ordered = [...rowBuckets.entries()]
       .sort((a, b) => a[0] - b[0])
       .flatMap(([, leaves]) => leaves);
-    this.slotTree = createBranchSlot("root", "DAW", ordered.length > 0 ? [this.newRow(ordered)] : []);
+    // Inserts rack right after their device, whatever order was stored.
+    this.slotTree = createBranchSlot("root", "DAW", ordered.length > 0 ? pinInserts([this.newRow(ordered)]) : []);
 
     for (const entry of entries) {
       const slot = slots.find((s) => s.id === entry.id);
@@ -911,7 +932,20 @@ export class Daw extends LitElement {
   private connectFeeder(slot: SlotConfig) {
     const plugin = this.plugins.get(slot.id);
     if (!plugin) return;
-    const node = isAudioProducer(plugin) ? plugin.getOutputNode() : null;
+    // An inserted effect is not a feeder: it sits on another feeder's edge.
+    if (this.isInsertRouted(slot.id)) return;
+    // The mixer sees the feed edge's tail — the device's output, through
+    // whatever is inserted on it. A mixer's own output passes its LOCAL
+    // MASTER first: the master's insert chain (a second edge in series,
+    // `masterKey`), then the console's own master strip (EQ, fader, mute,
+    // meter — `routeMaster`), and only then whatever its strip on a parent
+    // console carries.
+    let out = isAudioProducer(plugin) ? plugin.getOutputNode() : null;
+    if (out && isMixerDevice(plugin)) {
+      const key = masterKey(slot.id);
+      out = plugin.routeMaster(this.edges.open(key, out), key);
+    }
+    const node = out ? this.edges.open(slot.id, out) : null;
     let target = this.resolveTarget(slot);
     if (target) {
       const device = this.mixerDeviceOf(target)!;
@@ -960,6 +994,7 @@ export class Daw extends LitElement {
   private async retargetFeeder(slot: SlotConfig) {
     const plugin = this.plugins.get(slot.id);
     if (!plugin) return;
+    if (this.isInsertRouted(slot.id)) return;
     const desired = this.resolveTarget(slot);
     if ((this.feederTargets.get(slot.id) ?? null) === desired && this.feederTargets.has(slot.id)) {
       this.graph.setFeed(slot.id, desired);
@@ -1030,6 +1065,14 @@ export class Daw extends LitElement {
     }
     // Modules emit no audio at all — nothing to route, no strip to take.
     if (plugin.descriptor.kind === "module") return;
+    // A restored INSERTED effect waits for the settling pass: its target
+    // feeder may mount later in the loop, and routing it as a SEND loop
+    // meanwhile would take (and bounce off) a strip it never keeps.
+    if (this.restoringRack && slot.insert && isAudioEffect(plugin)) {
+      if (restoredStrip) this.stripCache.set(slot.id, restoredStrip);
+      this.insertPending.add(slot.id);
+      return;
+    }
     // A mounting mixer joins the DAG before anything resolves against it;
     // it then feeds its own target like any device (mixers into mixers).
     if (isMixerDevice(plugin)) this.graph.addMixer(slot.id);
@@ -1043,20 +1086,9 @@ export class Daw extends LitElement {
       }
     }
     this.connectFeeder(slot);
-    // An effect opens its loop: ONE GLOBAL send bus feeding its input
-    // (fork E) — every console's strips grow the SEND knob; its output
-    // already returns on the channel routed above, on whatever mixer it
-    // feeds.
-    if (isAudioEffect(plugin)) {
-      const input = new GainNode(this.audioContext, { gain: 1 });
-      input.connect(plugin.getInputNode());
-      this.graph.addBus({
-        effectSlotId: slot.id,
-        label: slot.name,
-        accent: plugin.descriptor.accent,
-        input,
-      });
-    }
+    // An effect opens its loop — its output already returns on the channel
+    // routed above, on whatever mixer it feeds.
+    this.openLoop(slot);
     // Separate outs: open a strip per routed voice and follow the device's
     // announcements from here on.
     if (isAuxOutputProvider(plugin)) {
@@ -1067,6 +1099,21 @@ export class Daw extends LitElement {
         this.auxListeners.set(slot.id, handler);
       }
     }
+  }
+
+  /** An effect opens its loop: ONE GLOBAL send bus feeding its input
+   * (fork E) — every console's strips grow the SEND knob. Idempotent. */
+  private openLoop(slot: SlotConfig) {
+    const plugin = this.plugins.get(slot.id);
+    if (!plugin || !isAudioEffect(plugin) || this.graph.hasBus(slot.id)) return;
+    const input = new GainNode(this.audioContext, { gain: 1 });
+    input.connect(plugin.getInputNode());
+    this.graph.addBus({
+      effectSlotId: slot.id,
+      label: slot.name,
+      accent: plugin.descriptor.accent,
+      input,
+    });
   }
 
   /**
@@ -1088,13 +1135,16 @@ export class Daw extends LitElement {
       for (const ch of [...device.core.channels]) {
         if (ch.slotId.startsWith(`${slot.id}:`) && !desiredKeys.has(ch.slotId)) {
           this.stripCache.delete(ch.slotId);
-          void device.removeFeed(ch.slotId);
+          // The strip ramps out first; the voice's feed edge (and whatever
+          // was inserted on it) closes behind it.
+          const gone = ch.slotId;
+          void device.removeFeed(gone).then(() => this.closeAuxEdge(slot.id, gone));
         }
       }
       for (const aux of desired) {
         const key = `${slot.id}:${aux.id}`;
         if (device.core.getChannel(key)) continue;
-        const ok = device.addFeed(key, aux.label, aux.node, this.stripCache.get(key), plugin.descriptor.accent);
+        const ok = device.addFeed(key, aux.label, this.edges.open(key, aux.node), this.stripCache.get(key), plugin.descriptor.accent);
         if (ok) this.stripCache.delete(key);
         else plugin.setAuxActive(aux.id, false);
       }
@@ -1106,15 +1156,281 @@ export class Daw extends LitElement {
         if (!key.startsWith(`${slot.id}:`) || desiredKeys.has(key)) continue;
         try { node.disconnect(this.outputStage.input); } catch { /* already disconnected */ }
         this.fallThroughNodes.delete(key);
+        this.closeAuxEdge(slot.id, key);
       }
       for (const aux of desired) {
         const key = `${slot.id}:${aux.id}`;
         if (this.fallThroughNodes.has(key)) continue;
-        aux.node.connect(this.outputStage.input);
-        this.fallThroughNodes.set(key, aux.node);
+        const tail = this.edges.open(key, aux.node);
+        tail.connect(this.outputStage.input);
+        this.fallThroughNodes.set(key, tail);
       }
     }
+    // A voice that came back wakes the inserts waiting on its strip.
+    if (this.insertPending.size > 0 && !this.restoringRack && !this.switchingPreset) {
+      void this.reconcileInserts();
+    }
     this.scheduleSessionSave();
+  }
+
+  /** A separate out stopped routing: its feed edge closes — unless the
+   * voice was routed again meanwhile — and effects inserted on it go
+   * dormant on the reconcile pass (they wait for the strip to return). */
+  private closeAuxEdge(slotId: string, key: string) {
+    const plugin = this.plugins.get(slotId);
+    if (plugin && isAuxOutputProvider(plugin)) {
+      const routed = plugin.getAuxOutputs().some((a) => `${slotId}:${a.id}` === key);
+      if (routed) return;
+    }
+    if (!this.edges.has(key)) return;
+    this.edges.close(key);
+    if (!this.switchingPreset) void this.reconcileInserts();
+  }
+
+  // --- Inserts (item 30): effects in series on a feeder's edge ---
+
+  /** Inserted, or restored-as-inserted and not settled yet: either way the
+   * effect is not a feeder and must not be (re-)homed on a mixer. */
+  private isInsertRouted(slotId: string): boolean {
+    return this.insertLive.has(slotId) || this.insertPending.has(slotId);
+  }
+
+  /** The two nodes an inserted effect is wired through. */
+  private insertNodesOf(slotId: string): InsertNodes | null {
+    const plugin = this.plugins.get(slotId);
+    if (!plugin || !isAudioEffect(plugin) || !isAudioProducer(plugin)) return null;
+    return { id: slotId, input: plugin.getInputNode(), output: plugin.getOutputNode() };
+  }
+
+  /** Mounted effect slots, in desk order — the order chains are built in. */
+  private effectSlots(): SlotConfig[] {
+    return this.leafSlots().filter((slot) => {
+      const plugin = this.plugins.get(slot.id);
+      return plugin !== undefined && isAudioEffect(plugin);
+    });
+  }
+
+  /**
+   * A strip's "+" picked an effect: mount it BORN INSERTED on that strip's
+   * feeder — it never opens a loop or takes a strip — and rack it right
+   * after its device, last in the strip's chain. Effects mounted any other
+   * way are SEND loops; nothing ever flips between the two.
+   */
+  async mountInsert(pluginId: string, key: string): Promise<string | null> {
+    if (!this.slotTree) return null;
+    const reg = pluginRegistry.get(pluginId);
+    if (!reg || reg.descriptor.kind !== "effect") return null;
+    const hostId = insertHostId(key);
+    // The strip must be live, and an insert has no strip to insert on.
+    if (!this.plugins.has(hostId) || !this.edges.has(key) || this.isInsertRouted(hostId)) return null;
+    const id = `slot-${++this.slotCounter}`;
+    const slot = createLeafSlot(id, this.uniqueSlotName(reg.descriptor.name), pluginId, {
+      ...this.defaultChannelsFor(reg),
+      insert: key,
+    });
+    // Guard before the first await: nothing may home it on a mixer.
+    this.insertPending.add(id);
+    const plugin = await this.instantiateSlot(slot, true);
+    if (!plugin) {
+      this.insertPending.delete(id);
+      return null;
+    }
+    this.syncMidiOutRoutes();
+    const rows = (this.slotTree.children ?? []).map((row) =>
+      (row.children ?? []).some((c) => c.id === hostId)
+        ? { ...row, children: [...(row.children ?? []), slot] }
+        : row
+    );
+    this.slotTree = { ...this.slotTree, children: pinInserts(rows) };
+    await this.reconcileInserts();
+    this.scheduleSessionSave();
+    return id;
+  }
+
+  /** A strip's slot was dragged: `index` is its new place in THAT strip's
+   * chain. Chain order is desk order, so the slot moves on the desk —
+   * among its chain-mates only — and the edge re-patches behind a duck. */
+  moveInsert(slotId: string, index: number): void {
+    if (!this.slotTree) return;
+    const slot = this.leafSlots().find((s) => s.id === slotId);
+    const key = slot?.insert;
+    if (!slot || !key) return;
+    const rows = (this.slotTree.children ?? []).map((row) => {
+      const children = row.children ?? [];
+      if (!children.includes(slot)) return row;
+      const order = children.filter((c) => c.insert === key && c !== slot);
+      order.splice(Math.max(0, Math.min(index, order.length)), 0, slot);
+      let next = 0;
+      return { ...row, children: children.map((c) => (c.insert === key ? order[next++] : c)) };
+    });
+    this.slotTree = { ...this.slotTree, children: rows };
+    void this.reconcileInserts().then(() => this.scheduleSessionSave());
+  }
+
+  /**
+   * Make live routing match every effect's `insert` choice — the ONE pass
+   * that puts effects on their feeder's edge (or, for a stored choice that
+   * cannot stand, back on a SEND loop) and that orders each chain (desk
+   * order is law, as for strips). Runs after anything that can change a
+   * target or the order: a strip's +/drag/×, an eject, a desk drag, a
+   * voice routing or unrouting, a restore's settle.
+   * Passes are serialized; each is a pure function of the desk and the
+   * stored choices, so live routing and a reload never disagree.
+   */
+  private reconcileInserts(): Promise<void> {
+    const run = this.insertPass
+      .then(() => this.reconcileInsertsNow())
+      .catch((err) => console.warn("rack: insert reconcile failed", err));
+    this.insertPass = run;
+    return run;
+  }
+
+  private async reconcileInsertsNow() {
+    // Mid-restore the desk is half built — the settling pass runs after.
+    if (this.restoringRack) return;
+    const effects = this.effectSlots();
+    if (effects.length === 0 && this.insertLive.size === 0) {
+      this.graph.setInsertChains(new Map());
+      return;
+    }
+    // Under a preset switch the board is blacked out: re-patch at once.
+    const silent = this.switchingPreset;
+
+    // 1. Resolve, in desk order. A target must keep a feed edge: an open
+    // one, or — for an effect — the edge it has as a SEND loop. An effect
+    // claimed as a target stays a loop; an effect confirmed inserted is no
+    // target (earlier desk positions win, exactly as a reload resolves).
+    const effectIds = new Set(effects.map((s) => s.id));
+    const desired = new Map<string, string>();
+    const claimed = new Set<string>();
+    // On a voice whose strip is not routed right now: the insert keeps its
+    // place and waits off every path — the strip coming back re-seats it.
+    const dormant = new Set<string>();
+    let refused = false;
+    for (const slot of effects) {
+      const key = slot.insert;
+      if (!key) continue;
+      const owner = insertHostId(key);
+      const ownerPlugin = this.plugins.get(owner);
+      if (key !== owner && ownerPlugin && isAuxOutputProvider(ownerPlugin) && !this.edges.has(key)) {
+        dormant.add(slot.id);
+        continue;
+      }
+      const available = effectIds.has(owner)
+        ? key === owner && !desired.has(owner)
+        : this.edges.has(key);
+      if (owner === slot.id || claimed.has(slot.id) || !available) {
+        slot.insert = undefined;
+        refused = true;
+        continue;
+      }
+      desired.set(slot.id, key);
+      claimed.add(owner);
+    }
+
+    // 2. Effects leaving an edge come off it first (their output must be
+    // free before it lands anywhere else).
+    const leaving = [...this.insertLive].filter(([id, key]) => desired.get(id) !== key);
+    for (const key of new Set(leaving.map(([, key]) => key))) {
+      const stay = this.edges.chainOf(key).filter((id) => desired.get(id) === key);
+      await this.edges.setChain(key, this.chainNodes(stay), { silent });
+    }
+    for (const [id] of leaving) this.insertLive.delete(id);
+
+    // 3. Loops closing: the return strip ramps out (its settings wait in
+    // the cache for the way back), then the bus goes — every send edge
+    // into it frees — and its own feed edge with it.
+    let changed = leaving.length > 0;
+    for (const [id, key] of desired) {
+      if (this.insertLive.has(id)) continue;
+      // Guard first: a concurrent feed re-resolve must not re-home it.
+      this.insertLive.set(id, key);
+      changed = true;
+      if (this.insertPending.delete(id)) continue; // never routed
+      await this.disconnectFeeder(id);
+      this.graph.removeBus(id);
+      this.edges.close(id);
+      this.graph.setFeed(id, null);
+    }
+    // Off every audible path now (loop closed, chain not built yet): the
+    // device learns it is the whole signal — its own MIX takes over.
+    for (const id of desired.keys()) this.tellInserted(id, true);
+
+    // 4. Loops opening: everything that is not inserted is a SEND loop —
+    // except a dormant insert, which stays guarded and off every path.
+    for (const slot of effects) {
+      if (desired.has(slot.id)) continue;
+      if (dormant.has(slot.id)) {
+        this.insertPending.add(slot.id);
+        this.tellInserted(slot.id, true);
+        continue;
+      }
+      const wasPending = this.insertPending.delete(slot.id);
+      if (!wasPending && this.feederTargets.has(slot.id)) continue; // already a loop
+      this.tellInserted(slot.id, false); // full wet again, before it lands
+      this.connectFeeder(slot);
+      this.openLoop(slot);
+      changed = true;
+    }
+
+    // 5. Chains, in desk order.
+    const chains = new Map<string, string[]>();
+    for (const slot of effects) {
+      const key = desired.get(slot.id);
+      if (!key) continue;
+      const chain = chains.get(key);
+      if (chain) chain.push(slot.id);
+      else chains.set(key, [slot.id]);
+    }
+    for (const [key, ids] of chains) {
+      const before = this.edges.chainOf(key);
+      if (before.length !== ids.length || before.some((id, i) => id !== ids[i])) changed = true;
+      await this.edges.setChain(key, this.chainNodes(ids), { silent });
+    }
+
+    this.reorderStrips();
+    // A refused or dormant insert changed no chain, but its panel must
+    // read what is live — announce either way.
+    this.publishInsertChains(refused || dormant.size > 0);
+    if (changed) {
+      this.requestUpdate();
+      this.scheduleSessionSave();
+    }
+  }
+
+  /** Routing → device: SEND loop (full wet) or inserted (its MIX blends).
+   * Idempotent — only a real change reaches the device. */
+  private tellInserted(slotId: string, on: boolean) {
+    const plugin = this.plugins.get(slotId) as (Plugin & AudioEffect & { inserted?: boolean }) | undefined;
+    if (!plugin || !isAudioEffect(plugin)) return;
+    if (plugin.inserted === on) return;
+    plugin.setInserted(on);
+  }
+
+  private chainNodes(ids: string[]): InsertNodes[] {
+    return ids.map((id) => this.insertNodesOf(id)).filter((n): n is InsertNodes => n !== null);
+  }
+
+  /** Mirror the live chains onto the RoutingService for strips and slot
+   * headers (names and accents — panels never read the edges). */
+  private publishInsertChains(force = false) {
+    const chains = new Map<string, InsertRef[]>();
+    for (const key of this.edges.keys()) {
+      const refs: InsertRef[] = [];
+      for (const id of this.edges.chainOf(key)) {
+        const slot = this.leafSlots().find((s) => s.id === id);
+        if (!slot) continue;
+        const plugin = this.plugins.get(id);
+        refs.push({
+          slotId: id,
+          label: slot.name,
+          accent: plugin?.descriptor.accent,
+          effect: plugin && isAudioEffect(plugin) ? (plugin as Plugin & AudioEffect & EventTarget) : undefined,
+        });
+      }
+      if (refs.length > 0) chains.set(key, refs);
+    }
+    this.graph.setInsertChains(chains, force);
   }
 
   /** A second instance of a device mounts as "NAME 2" — slot names flow to
@@ -1208,7 +1524,26 @@ export class Daw extends LitElement {
   async unmountSlot(slotId: string, { silent = false } = {}): Promise<void> {
     if (!this.slotTree) return;
     const plugin = this.plugins.get(slotId);
-    if (!plugin) return;
+    if (!plugin || this.ejecting.has(slotId)) return;
+    this.ejecting.add(slotId);
+    try {
+      // A device takes its inserts with it — they belong to its strips.
+      // (A preset switch tears every slot down itself.)
+      if (!this.switchingPreset) {
+        for (const child of this.leafSlots()) {
+          if (child.id !== slotId && child.insert && insertHostId(child.insert) === slotId) {
+            await this.unmountSlot(child.id, { silent });
+          }
+        }
+      }
+      await this.unmountSlotNow(slotId, plugin, silent);
+    } finally {
+      this.ejecting.delete(slotId);
+    }
+  }
+
+  private async unmountSlotNow(slotId: string, plugin: Plugin, silent: boolean): Promise<void> {
+    if (!this.slotTree) return;
 
     // Out of the automation address book FIRST: no tick may dispatch into a
     // plugin that is ramping down or disposed.
@@ -1232,8 +1567,19 @@ export class Daw extends LitElement {
       }
     }
 
+    // An INSERTED effect leaves its host's chain first: the host's edge
+    // ducks, re-wires without it and returns — the host never clicks and
+    // never goes silent behind a dead link.
+    const hostKey = this.insertLive.get(slotId);
+    if (hostKey) {
+      const rest = this.edges.chainOf(hostKey).filter((id) => id !== slotId);
+      await this.edges.setChain(hostKey, this.chainNodes(rest), { silent });
+      this.insertLive.delete(slotId);
+    }
+    this.insertPending.delete(slotId);
+
     // Ramp to silence before teardown so the unmount never clicks.
-    if (!silent && isAudioProducer(plugin)) {
+    if (!silent && !hostKey && isAudioProducer(plugin)) {
       const node = plugin.getOutputNode();
       if (node instanceof GainNode) {
         node.gain.setTargetAtTime(0, this.audioContext.currentTime, 0.01);
@@ -1251,6 +1597,12 @@ export class Daw extends LitElement {
     await this.disconnectFeeder(slotId);
     this.outputStage.clearClickRouting(slotId);
     this.graph.removeDevice(slotId);
+    // Its feed edges (main + separate outs) close with it. Effects that
+    // were inserted on them are homeless until the reconcile pass below
+    // drops them back onto their SEND loops.
+    for (const key of this.edges.keys()) {
+      if (key === slotId || key.startsWith(`${slotId}:`)) this.edges.close(key);
+    }
     // An eject takes the mix with the slot — the cache must not bleed into
     // whichever device next mounts under a reused id.
     for (const key of [...this.stripCache.keys()]) {
@@ -1292,6 +1644,9 @@ export class Daw extends LitElement {
     // mid-preset-switch: teardown unmounts concurrently (two walks would
     // interleave) and the restore settles the new rack anyway.
     if (constrainedRouting && !this.switchingPreset) await this.reResolveFeeds();
+    // An ejected host re-homes its inserts; an ejected insert re-publishes
+    // its host's chain. (Skipped mid-switch for the same reason.)
+    if (!this.switchingPreset) await this.reconcileInserts();
     this.scheduleSessionSave();
   }
 
@@ -1315,6 +1670,8 @@ export class Daw extends LitElement {
       }
     }
     if (!moved || !sourceRow) return;
+    // An insert is arranged on its strip, never on the desk.
+    if (moved.insert && this.isInsertRouted(moved.id)) return;
     if (targetRowId !== null) {
       const target = rows.find((r) => r.id === targetRowId);
       if (!target) return;
@@ -1327,12 +1684,16 @@ export class Daw extends LitElement {
       sourceRow.children.splice(sourceIndex, 1);
       rows.push({ ...this.newRow([moved]), children: [moved] });
     }
-    this.slotTree = { ...this.slotTree, children: rows.filter((r) => r.children.length > 0) };
+    // A device carries its inserts wherever it lands.
+    this.slotTree = { ...this.slotTree, children: pinInserts(rows.filter((r) => r.children.length > 0)) };
     // Desk order is routing input: "feeds absent" means the FIRST mixer in
     // desk order, so a drag that reorders mixers moves default-routed
     // feeders NOW — exactly what a reload would resolve (live and stored
     // state must never disagree). Strip order follows on the same pass.
-    void this.reResolveFeeds().then(() => this.scheduleSessionSave());
+    // Chain order is desk order too — inserts re-rank on the same gesture.
+    void this.reResolveFeeds()
+      .then(() => this.reconcileInserts())
+      .then(() => this.scheduleSessionSave());
   };
 
   // --- Session persistence ---
@@ -1375,6 +1736,7 @@ export class Daw extends LitElement {
           hwPort: slot.hwPort ?? null,
           hwChannel: slot.hwChannel,
           feeds: slot.feeds,
+          insert: slot.insert,
           row: rowIndex,
           // Rest values: an automated param reads what it held before the
           // module took it, never the mid-sweep value.
@@ -1693,6 +2055,20 @@ export class Daw extends LitElement {
     void this.retargetFeeder(slot).then(() => this.scheduleSessionSave());
   };
 
+  // --- A strip's insert slots: +, drag, × ---
+
+  private onStripInsertAdd = (e: CustomEvent<{ key: string; pluginId: string }>) => {
+    void this.mountInsert(e.detail.pluginId, e.detail.key);
+  };
+
+  private onStripInsertMove = (e: CustomEvent<{ slotId: string; index: number }>) => {
+    this.moveInsert(e.detail.slotId, e.detail.index);
+  };
+
+  private onStripInsertRemove = (e: CustomEvent<{ slotId: string }>) => {
+    void this.unmountSlot(e.detail.slotId);
+  };
+
   /** Swap-unwire facade for device-slot elements: unplug a slot's source
    * wherever it currently lands (its core's channel, or the fall-through). */
   private deviceRouter = {
@@ -1825,6 +2201,9 @@ export class Daw extends LitElement {
             @slot-deselected=${this.onSlotDeselected}
             @slot-config-changed=${this.onSlotConfigChanged}
             @slot-feeds-changed=${this.onSlotFeedsChanged}
+            @strip-insert-add=${this.onStripInsertAdd}
+            @strip-insert-move=${this.onStripInsertMove}
+            @strip-insert-remove=${this.onStripInsertRemove}
             @slot-eject=${this.onSlotEject}
             @slot-sync-changed=${this.onSlotSyncChanged}
             @strip-locate=${this.onStripLocate}

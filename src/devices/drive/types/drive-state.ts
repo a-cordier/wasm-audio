@@ -23,10 +23,14 @@ interface Field {
 
 export interface DriveState {
   sat: { drive: Field; tone: Field; level: Field };
+  /** Dry/wet blend, raw 0..127 — audible only while the effect is INSERTED
+   * (item 30); on a SEND loop the device stays full wet. */
+  blend: { mix: Field };
 }
 
 const DEFAULTS: DriveState = {
   sat: { drive: { value: 40 }, tone: { value: 90 }, level: { value: 90 } },
+  blend: { mix: { value: 127 } },
 };
 
 function mergeSection<T extends Record<string, Field>>(
@@ -46,5 +50,6 @@ function mergeSection<T extends Record<string, Field>>(
 export function createDriveState(partial: Partial<DriveState> = {}): DriveState {
   return {
     sat: mergeSection(DEFAULTS.sat, partial.sat),
+    blend: mergeSection(DEFAULTS.blend, partial.blend),
   };
 }

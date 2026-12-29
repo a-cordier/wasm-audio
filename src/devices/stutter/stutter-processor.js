@@ -28,6 +28,12 @@
  * A burst advances by frame count, not beats, so an anchor jump mid-burst
  * can't tear it. TRIG captures and fires immediately (performance path,
  * unquantized); the CHANCE path stays boundary-quantized.
+ *
+ * INSERTED (item 30) the device is the whole signal, not a parallel loop:
+ * the input passes, and a burst REPLACES it by MIX —
+ * out = in·(1 − mix·duck) + burst·mix, `duck` riding the burst's own 3 ms
+ * edges. On a SEND loop that branch never runs: the output is the burst
+ * alone, bit-identical to the pre-insert processor.
  */
 
 // Mirrors core/divisions.ts (append-only — keep in step by hand).
@@ -83,6 +89,15 @@ class StutterProcessor extends AudioWorkletProcessor {
     this._pitchRaw = init.pitch ?? 63.5;
     this._revRaw = init.rev ?? 0;
 
+    // Insert mode (item 30). MIX reaches the audio path continuously, so it
+    // is smoothed (~10 ms one-pole); `duck` is how far the dry is pulled
+    // down under a burst, ramped over the window fade.
+    this._inserted = init.inserted === true;
+    this._mixRaw = init.mix ?? 127;
+    this._mix = this._mixRaw / 127;
+    this._mixCoef = 1 - Math.exp(-1 / (0.01 * sampleRate));
+    this._duck = 0;
+
     // Burst state: current window index, timeline position in the window,
     // float read position into the slice. Latched at capture time — params
     // shape FUTURE bursts only.
@@ -120,6 +135,12 @@ class StutterProcessor extends AudioWorkletProcessor {
         this._decayRaw = e.data.decay;
         this._pitchRaw = e.data.pitch;
         this._revRaw = e.data.rev;
+        if (typeof e.data.mix === "number") this._mixRaw = e.data.mix;
+      } else if (e.data.type === "inserted") {
+        // Flipped while the device is off every audible path — snap.
+        this._inserted = e.data.on === true;
+        this._mix = this._mixRaw / 127;
+        this._duck = 0;
       } else if (e.data.type === "trig") {
         this._pendingTrig = true;
       } else if (e.data.type === "__clock") {
@@ -222,6 +243,9 @@ class StutterProcessor extends AudioWorkletProcessor {
 
     const trig = this._pendingTrig;
     this._pendingTrig = false;
+    const inserted = this._inserted;
+    const mixTarget = this._mixRaw / 127;
+    const duckStep = 1 / this._fade;
 
     for (let s = 0; s < n; s++) {
       // History first, so a capture at this offset includes this sample.
@@ -252,7 +276,12 @@ class StutterProcessor extends AudioWorkletProcessor {
 
       let l = 0;
       let r = 0;
+      // Inserted: the dry stays down for the whole burst (gaps included —
+      // the gate IS the effect) and comes back under the last window's
+      // closing fade.
+      let duckTarget = 0;
       if (this._bursting) {
+        duckTarget = 1;
         const sf = this._sliceFrames;
         const f = this._fade;
         const pos = this._winPos;
@@ -263,7 +292,10 @@ class StutterProcessor extends AudioWorkletProcessor {
         let env = this._winGain;
         if (pos < f) env *= Math.sin((pos / f) * HALF_PI);
         const tTail = sf - 1 - pos;
-        if (tTail < f) env *= Math.sin((tTail / f) * HALF_PI);
+        if (tTail < f) {
+          env *= Math.sin((tTail / f) * HALF_PI);
+          if (this._win >= this._reps - 1) duckTarget = 0;
+        }
         const rp = this._readPos;
         if (rp >= 0 && rp <= sf - 1) {
           const i0 = rp | 0;
@@ -292,6 +324,23 @@ class StutterProcessor extends AudioWorkletProcessor {
             this._beginWindow();
           }
         }
+      }
+      if (inserted) {
+        const dm = mixTarget - this._mix;
+        // Snap the last hair: a one-pole never arrives, and its tail would
+        // crawl into denormals at MIX 0.
+        this._mix = dm > -1e-5 && dm < 1e-5 ? mixTarget : this._mix + dm * this._mixCoef;
+        if (this._duck < duckTarget) {
+          this._duck += duckStep;
+          if (this._duck > 1) this._duck = 1;
+        } else if (this._duck > duckTarget) {
+          this._duck -= duckStep;
+          if (this._duck < 0) this._duck = 0;
+        }
+        const m = this._mix;
+        const keep = 1 - m * this._duck;
+        l = (inL ? inL[s] : 0) * keep + l * m;
+        r = (inL ? inR[s] : 0) * keep + r * m;
       }
       outL[s] = l;
       outR[s] = r;

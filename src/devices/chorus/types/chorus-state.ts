@@ -23,6 +23,9 @@ interface Field {
 
 export interface ChorusState {
   mod: { rate: Field; depth: Field; spread: Field; voices: Field; wander: Field };
+  /** Dry/wet blend, raw 0..127 — audible only while the effect is INSERTED
+   * (item 30); on a SEND loop the device stays full wet. */
+  blend: { mix: Field };
 }
 
 /** The legal VOICES counts, in stepping order. */
@@ -38,6 +41,7 @@ const DEFAULTS: ChorusState = {
     voices: { value: 2 },
     wander: { value: 0 },
   },
+  blend: { mix: { value: 64 } },
 };
 
 function mergeSection<T extends Record<string, Field>>(
@@ -57,5 +61,6 @@ function mergeSection<T extends Record<string, Field>>(
 export function createChorusState(partial: Partial<ChorusState> = {}): ChorusState {
   return {
     mod: mergeSection(DEFAULTS.mod, partial.mod),
+    blend: mergeSection(DEFAULTS.blend, partial.blend),
   };
 }

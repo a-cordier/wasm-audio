@@ -506,7 +506,7 @@ export class SongElement extends LitElement {
 
     .grid {
       display: grid;
-      grid-template-columns: auto repeat(var(--cols), minmax(34px, auto));
+      grid-template-columns: auto repeat(var(--cols, 1), minmax(34px, auto));
       gap: 3px 4px;
       align-items: stretch;
     }

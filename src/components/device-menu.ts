@@ -131,9 +131,9 @@ export class DeviceMenu extends LitElement {
       align-items: center;
       min-height: 38px;
       padding: 6px 12px;
-      background: color-mix(in srgb, var(--device-accent) 7%, transparent);
+      background: color-mix(in srgb, var(--device-accent, var(--lighter)) 7%, transparent);
       border: none;
-      border-left: 3px solid var(--device-accent);
+      border-left: 3px solid var(--device-accent, var(--lighter));
       border-radius: 3px;
       cursor: grab;
       transition: background 0.15s;
@@ -144,14 +144,14 @@ export class DeviceMenu extends LitElement {
     }
 
     .device-btn:hover {
-      background: color-mix(in srgb, var(--device-accent) 18%, transparent);
+      background: color-mix(in srgb, var(--device-accent, var(--lighter)) 18%, transparent);
     }
 
     .device-name {
       font-size: 0.8em;
       letter-spacing: 0.06em;
       text-align: left;
-      color: var(--device-accent);
+      color: var(--device-accent, var(--lighter));
     }
   `];
 }

@@ -16,14 +16,13 @@
 
 import { WasmProcessorNode } from "../../runtime/wasm-processor-node";
 import { SharedParamBuffer } from "../../runtime/shared-param-buffer";
-import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
+import { MidiRingBuffer, MIDI_QUEUE_CAPACITY } from "../../midi/transport/ring-buffer";
 import { MidiEvent, MidiTarget, Status, Channel } from "../../midi/types";
 import { noteFrequency } from "../../midi/codec/notes";
 import { DrumlinParamId } from "./types/drumlin-params";
 
 // 256: lookahead-scheduled sequencer events occupy slots between blocks, and
 // dense drum patterns burst several note-ons per step.
-const MIDI_QUEUE_CAPACITY = 256;
 
 /**
  * Main-thread handle to the "drumlin" AudioWorklet. Owns the two shared

@@ -17,6 +17,7 @@
 import { EchoState, createEchoState } from "./types/echo-state";
 import { EchoEvent } from "./types/echo-event";
 import { ControlID } from "../../control/types";
+import { InsertMix } from "../../core/insert-mix";
 import { DIVISIONS } from "../../core/divisions";
 import {
   Plugin,
@@ -29,6 +30,7 @@ import {
   TransportAnchor,
   LearnableParam,
   PresetEntry,
+  MIX_CHANGED,
 } from "../../core/types";
 
 type ControlHandler = (value: number) => void;
@@ -74,6 +76,8 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
   private readonly saturator: WaveShaperNode;
   private readonly tone: BiquadFilterNode;
   private readonly output: GainNode;
+  /** The dry path (item 30): full wet on a SEND loop, MIX-blended inserted. */
+  private readonly mix: InsertMix;
   private readonly audioContext: AudioContext;
   private state: EchoState;
   private bpm = 120;
@@ -109,6 +113,10 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
     this.feedback.connect(this.saturator);
     this.saturator.connect(this.delay);
 
+    // Equal-power — the wet is decorrelated from the dry.
+    this.mix = new InsertMix(audioContext, this.input, this.output, "power");
+    this.mix.setMix(this.state.blend.mix.value, true);
+
     this.initControlHandlers();
   }
 
@@ -143,19 +151,47 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
   }
 
   connectAudio(destination: AudioNode): void {
-    this.output.connect(destination);
+    this.mix.output.connect(destination);
   }
 
   disconnectAudio(): void {
-    this.output.disconnect();
+    this.mix.output.disconnect();
   }
 
   getOutputNode(): AudioNode {
-    return this.output;
+    return this.mix.output;
   }
 
   getInputNode(): AudioNode {
     return this.input;
+  }
+
+  /** AudioEffect — the shell says where the device sits (item 30): on its
+   * SEND loop (full wet) or inserted on a feeder (MIX blends dry and wet). */
+  setInserted(on: boolean): void {
+    this.mix.setInserted(on);
+    this.dispatch(EchoEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
+  }
+
+  get inserted(): boolean {
+    return this.mix.isInserted;
+  }
+
+  getMix(): number {
+    return this.state.blend.mix.value;
+  }
+
+  get defaultMix(): number {
+    return createEchoState().blend.mix.value;
+  }
+
+  /** Dry/wet, raw 0..127 — stored either way, audible only while inserted. */
+  setMix(value: number) {
+    this.state.blend.mix.value = value;
+    this.mix.setMix(value);
+    this.dispatch(EchoEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
   }
 
   loadState(state: unknown): void {
@@ -163,6 +199,7 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
   }
 
   dispose(): void {
+    this.mix.dispose();
     this.input.disconnect();
     this.delay.disconnect();
     this.tone.disconnect();
@@ -191,12 +228,15 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
   setState(newState: unknown) {
     this.state = createEchoState(newState as Partial<EchoState>);
     this.syncParams();
+    this.mix.setMix(this.state.blend.mix.value);
+    this.dispatch(EchoEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
     this.dispatch(EchoEvent.DELAY, { ...this.state.delay });
     return this.getState();
   }
 
   getLearnableParams(): LearnableParam[] {
-    return [ControlID.ECHO_TIME, ControlID.ECHO_FEEDBACK, ControlID.ECHO_TONE].map((id) => ({
+    return [ControlID.ECHO_TIME, ControlID.ECHO_FEEDBACK, ControlID.ECHO_TONE, ControlID.ECHO_MIX].map((id) => ({
       id,
       name: ControlID[id].replace(/^ECHO_/, "").replace(/_/g, " "),
     }));
@@ -266,5 +306,8 @@ export class EchoController extends EventTarget implements Plugin, AudioProducer
     reg(ControlID.ECHO_TIME, (v) => { if (!this.synced) this.setTime(v); });
     reg(ControlID.ECHO_FEEDBACK, (v) => this.setFeedback(v));
     reg(ControlID.ECHO_TONE, (v) => this.setTone(v));
+    // Inert on a SEND loop, like the ghosted knob (the gate sits where
+    // MIDI-learn and automation converge).
+    reg(ControlID.ECHO_MIX, (v) => { if (this.mix.isInserted) this.setMix(v); });
   }
 }

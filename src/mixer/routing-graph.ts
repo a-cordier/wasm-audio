@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import type { AudioEffect } from "../core/types";
+
 /**
  * The unified routing DAG (item 29, fork F) — ONE graph for every audio
  * edge that can close a loop. Nodes are the cycle-capable devices: mixers
@@ -51,6 +53,20 @@ export interface SendBus {
   readonly input: GainNode;
 }
 
+/**
+ * An effect INSERTED on a feed edge (item 30), as panels name it. Pure
+ * bookkeeping: an insert sits ON an existing feed edge and has no sends of
+ * its own, so it adds no edge to the DAG — `canRoute` never reads this.
+ */
+export interface InsertRef {
+  readonly slotId: string;
+  readonly label: string;
+  readonly accent?: string;
+  /** The effect itself — the slot's knob turns its MIX (`getMix` /
+   * `setMix`, announced as `MIX_CHANGED`). */
+  readonly effect?: AudioEffect & EventTarget;
+}
+
 /** A send-tap channel id's owner device ("slot-3:kick" → "slot-3"). */
 const ownerOf = (channelId: string) => channelId.split(":")[0];
 
@@ -66,6 +82,9 @@ export class RoutingService extends EventTarget {
   /** Live send-tap edges, owner device → effect → tap refcount (a device
    * with aux outs can hold several taps into one bus). */
   private sendEdges = new Map<string, Map<string, number>>();
+  /** Insert chains per feeder channel key, in signal order — mirrored from
+   * the shell's FeedEdges for strips and slot headers to render. */
+  private insertChains = new Map<string, InsertRef[]>();
 
   // --- Mixer nodes (registered by the shell at mount, removed at eject) ---
 
@@ -152,6 +171,50 @@ export class RoutingService extends EventTarget {
   }
 
   // --- The DAG rule ---
+
+  // --- Inserts (item 30): a mirror of the shell's feed-edge chains ---
+
+  /** Publish every chain at once (the shell's reconcile pass is the only
+   * writer). Announces "inserts-changed" only when something moved. */
+  setInsertChains(chains: Map<string, InsertRef[]>, force = false): void {
+    const next = new Map([...chains].filter(([, refs]) => refs.length > 0));
+    // The effect INSTANCE is part of a ref's identity: slot ids repeat
+    // across presets, so a reopened preset publishes the same ids and
+    // labels over brand-new plugins — a strip knob left on the old ref
+    // would read, and turn, a disposed effect.
+    const same =
+      next.size === this.insertChains.size &&
+      [...next].every(([key, refs]) => {
+        const old = this.insertChains.get(key);
+        return (
+          !!old &&
+          old.length === refs.length &&
+          refs.every(
+            (r, i) =>
+              r.slotId === old[i].slotId &&
+              r.label === old[i].label &&
+              r.accent === old[i].accent &&
+              r.effect === old[i].effect,
+          )
+        );
+      });
+    if (!force && same) return;
+    this.insertChains = next;
+    this.dispatchEvent(new Event("inserts-changed"));
+  }
+
+  /** The effects inserted on a feeder channel, in signal order. */
+  insertsOf(channelKey: string): readonly InsertRef[] {
+    return this.insertChains.get(channelKey) ?? [];
+  }
+
+  /** The feeder channel an effect is inserted on; null = it is a SEND loop. */
+  insertTargetOf(effectSlotId: string): string | null {
+    for (const [key, refs] of this.insertChains) {
+      if (refs.some((r) => r.slotId === effectSlotId)) return key;
+    }
+    return null;
+  }
 
   /** Whether a device can be FED by others — a cycle can only run through
    * mixers and effect buses; instruments and inputs are sources. Cores use

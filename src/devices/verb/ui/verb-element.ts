@@ -24,6 +24,7 @@ import { VerbEvent } from "../types/verb-event";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import { renderInsertZone, insertZoneStyles } from "../../../components/common/controls/insert-zone";
 
 /**
  * The verb panel: one zone, three MIDI-learnable knobs. 100% wet by design —
@@ -45,6 +46,19 @@ export class VerbElement extends LitElement {
   @state()
   private tank: VerbState["tank"] | null = null;
 
+  /** The dry/wet blend, and whether routing has the device inserted (MIX
+   * ghosts on a SEND loop — the controller keeps the gate). */
+  @state()
+  private blend: VerbState["blend"] | null = null;
+
+  @state()
+  private inserted = false;
+
+  private onBlend = (e: Event) => {
+    this.blend = { ...(e as CustomEvent).detail };
+    this.inserted = this.controller.inserted;
+  };
+
   private get controller(): VerbController {
     return this.plugin as VerbController;
   }
@@ -57,12 +71,16 @@ export class VerbElement extends LitElement {
     if (!this.plugin) return;
     this.tank = this.controller.getState().tank;
     this.controller.addEventListener(VerbEvent.TANK, this.onTank);
+    this.blend = this.controller.getState().blend;
+    this.inserted = this.controller.inserted;
+    this.controller.addEventListener(VerbEvent.BLEND, this.onBlend);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (!this.plugin) return;
     this.controller.removeEventListener(VerbEvent.TANK, this.onTank);
+    this.controller.removeEventListener(VerbEvent.BLEND, this.onBlend);
   }
 
   // Composed so the shell hears it and snapshots the session.
@@ -82,6 +100,13 @@ export class VerbElement extends LitElement {
             ${this.knob("DAMP", ControlID.VERB_DAMP, this.tank.damp.value, DEFAULTS.tank.damp.value, (v) => this.controller.setDamp(v))}
           </div>
         </div>
+        ${renderInsertZone({
+          controlID: ControlID.VERB_MIX,
+          value: this.blend?.mix.value ?? DEFAULTS.blend.mix.value,
+          defaultValue: DEFAULTS.blend.mix.value,
+          inserted: this.inserted,
+          onChange: (v) => { this.controller.setMix(v); this.notifyChanged(); },
+        })}
       </div>
     `;
   }
@@ -101,7 +126,7 @@ export class VerbElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -143,5 +168,5 @@ export class VerbElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `;
+  `, insertZoneStyles];
 }

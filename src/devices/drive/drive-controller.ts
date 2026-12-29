@@ -17,6 +17,7 @@
 import { DriveState, createDriveState } from "./types/drive-state";
 import { DriveEvent } from "./types/drive-event";
 import { ControlID } from "../../control/types";
+import { InsertMix } from "../../core/insert-mix";
 import {
   Plugin,
   PluginDescriptor,
@@ -26,6 +27,7 @@ import {
   HasPresets,
   LearnableParam,
   PresetEntry,
+  MIX_CHANGED,
 } from "../../core/types";
 
 type ControlHandler = (value: number) => void;
@@ -72,6 +74,8 @@ export class DriveController extends EventTarget implements Plugin, AudioProduce
   private readonly tone: BiquadFilterNode;
   private readonly post: GainNode;
   private readonly output: GainNode;
+  /** The dry path (item 30): full wet on a SEND loop, MIX-blended inserted. */
+  private readonly mix: InsertMix;
   private readonly audioContext: AudioContext;
   private state: DriveState;
   private controlHandlers = new Map<ControlID, ControlHandler>();
@@ -99,6 +103,10 @@ export class DriveController extends EventTarget implements Plugin, AudioProduce
     this.tone.connect(this.post);
     this.post.connect(this.output);
 
+    // Linear — the wet is the dry reshaped (correlated).
+    this.mix = new InsertMix(audioContext, this.input, this.output, "linear");
+    this.mix.setMix(this.state.blend.mix.value, true);
+
     this.initControlHandlers();
   }
 
@@ -107,19 +115,47 @@ export class DriveController extends EventTarget implements Plugin, AudioProduce
   }
 
   connectAudio(destination: AudioNode): void {
-    this.output.connect(destination);
+    this.mix.output.connect(destination);
   }
 
   disconnectAudio(): void {
-    this.output.disconnect();
+    this.mix.output.disconnect();
   }
 
   getOutputNode(): AudioNode {
-    return this.output;
+    return this.mix.output;
   }
 
   getInputNode(): AudioNode {
     return this.input;
+  }
+
+  /** AudioEffect — the shell says where the device sits (item 30): on its
+   * SEND loop (full wet) or inserted on a feeder (MIX blends dry and wet). */
+  setInserted(on: boolean): void {
+    this.mix.setInserted(on);
+    this.dispatch(DriveEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
+  }
+
+  get inserted(): boolean {
+    return this.mix.isInserted;
+  }
+
+  getMix(): number {
+    return this.state.blend.mix.value;
+  }
+
+  get defaultMix(): number {
+    return createDriveState().blend.mix.value;
+  }
+
+  /** Dry/wet, raw 0..127 — stored either way, audible only while inserted. */
+  setMix(value: number) {
+    this.state.blend.mix.value = value;
+    this.mix.setMix(value);
+    this.dispatch(DriveEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
   }
 
   loadState(state: unknown): void {
@@ -127,6 +163,7 @@ export class DriveController extends EventTarget implements Plugin, AudioProduce
   }
 
   dispose(): void {
+    this.mix.dispose();
     this.input.disconnect();
     this.pre.disconnect();
     this.shaper.disconnect();
@@ -156,12 +193,15 @@ export class DriveController extends EventTarget implements Plugin, AudioProduce
   setState(newState: unknown) {
     this.state = createDriveState(newState as Partial<DriveState>);
     this.syncParams();
+    this.mix.setMix(this.state.blend.mix.value);
+    this.dispatch(DriveEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
     this.dispatch(DriveEvent.SAT, { ...this.state.sat });
     return this.getState();
   }
 
   getLearnableParams(): LearnableParam[] {
-    return [ControlID.DRIVE_AMOUNT, ControlID.DRIVE_TONE, ControlID.DRIVE_LEVEL].map((id) => ({
+    return [ControlID.DRIVE_AMOUNT, ControlID.DRIVE_TONE, ControlID.DRIVE_LEVEL, ControlID.DRIVE_MIX].map((id) => ({
       id,
       name: ControlID[id].replace(/^DRIVE_/, "").replace(/_/g, " "),
     }));
@@ -227,5 +267,8 @@ export class DriveController extends EventTarget implements Plugin, AudioProduce
     reg(ControlID.DRIVE_AMOUNT, (v) => this.setDrive(v));
     reg(ControlID.DRIVE_TONE, (v) => this.setTone(v));
     reg(ControlID.DRIVE_LEVEL, (v) => this.setLevel(v));
+    // Inert on a SEND loop, like the ghosted knob (the gate sits where
+    // MIDI-learn and automation converge).
+    reg(ControlID.DRIVE_MIX, (v) => { if (this.mix.isInserted) this.setMix(v); });
   }
 }

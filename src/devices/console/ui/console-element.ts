@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-import { LitElement, html, css } from "lit";
+import { LitElement, html, css, nothing } from "lit";
+import { insertHostId } from "../../../core/slot";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
-import type { Plugin } from "../../../core/types";
+import type { DeviceKind, Plugin } from "../../../core/types";
 import { MixerCore, MAX_CHANNELS, getRoutingService } from "../../../mixer";
 import { ConsoleController } from "../console-controller";
 import "./channel-strip";
@@ -36,6 +37,13 @@ import "../../../components/common/lcd/lcd-element";
  * nameplate still locates its feeder, and the EQ / SENDS density toggles
  * are per console (device chrome, travels with presets).
  */
+/** The master's slot in the per-strip meter map (never a channel id). */
+const MASTER_METER = "\u0000master";
+
+/** What the console's own bay cannot take, and what a strip's "+" cannot. */
+const NOT_STRIPPED: DeviceKind[] = ["sequencer", "module"];
+const NOT_EFFECTS: DeviceKind[] = ["instrument", "sequencer", "module", "input", "mixer"];
+
 @customElement("console-element")
 export class ConsoleElement extends LitElement {
   @property({ attribute: false })
@@ -50,6 +58,15 @@ export class ConsoleElement extends LitElement {
 
   @state()
   private pickerAnchor: PickerAnchor | null = null;
+
+  /** The strip whose "+" opened the picker (null = the console's own bay). */
+  @state()
+  private pickerFor: { key: string; label: string } | null = null;
+
+  /** A strip's SENDS "+" opened the picker: effects only, mounted as a
+   * send loop for the whole console. */
+  @state()
+  private pickerSend = false;
 
   private rafId = 0;
 
@@ -92,6 +109,8 @@ export class ConsoleElement extends LitElement {
     this.core.addEventListener("send-edges-changed", this.onCoreChanged);
     this.core.addEventListener("strip-values-changed", this.onCoreChanged);
     this.controller.addEventListener("chrome-changed", this.onCoreChanged);
+    // Insert chains live on the feed edges, mirrored on the routing service.
+    getRoutingService().addEventListener("inserts-changed", this.onCoreChanged);
   }
 
   disconnectedCallback() {
@@ -106,6 +125,7 @@ export class ConsoleElement extends LitElement {
     this.core.removeEventListener("send-edges-changed", this.onCoreChanged);
     this.core.removeEventListener("strip-values-changed", this.onCoreChanged);
     this.controller.removeEventListener("chrome-changed", this.onCoreChanged);
+    getRoutingService().removeEventListener("inserts-changed", this.onCoreChanged);
   }
 
   private syncMetering() {
@@ -131,6 +151,7 @@ export class ConsoleElement extends LitElement {
         const [l, r] = this.core.getMeterLevel(ch.slotId);
         next.set(ch.slotId, Math.max(l, r));
       }
+      next.set(MASTER_METER, this.controller.getMasterLevel());
       let changed = next.size !== this.meterLevels.size;
       if (!changed) {
         for (const [id, level] of next) {
@@ -195,6 +216,42 @@ export class ConsoleElement extends LitElement {
     this.requestUpdate();
   }
 
+  // --- The MASTER strip: the same events, landing on the console's own
+  // master stage (saved with the device — "change" snapshots the session).
+
+  private onMasterGain(e: CustomEvent) {
+    this.controller.master.setGain(e.detail.value);
+    this.notifyChanged();
+    this.requestUpdate();
+  }
+
+  private onMasterMute(e: CustomEvent) {
+    this.controller.master.setMute(e.detail.value);
+    this.notifyChanged();
+    this.requestUpdate();
+  }
+
+  private onMasterEq(e: CustomEvent) {
+    this.controller.master.setEq(e.detail.band, e.detail.value);
+    this.notifyChanged();
+    this.requestUpdate();
+  }
+
+  /** The master's SENDS zone is all ghosts — a master never sends. Each
+   * knob still says which reason holds: `allowed` is false where the
+   * loop's return reaches this console (the edge would close a cycle). */
+  private masterSends(consoleId: string) {
+    const graph = getRoutingService();
+    return graph.buses.map((bus) => ({
+      busId: bus.effectSlotId,
+      label: bus.label,
+      accent: bus.accent,
+      level: 0,
+      self: false,
+      allowed: graph.canRoute(consoleId, bus.effectSlotId),
+    }));
+  }
+
   /** One SEND knob per effect loop — the GLOBAL list (fork E): any strip on
    * any console grows a knob per loop. Ghosting is per edge: self, and any
    * cycle-capable edge the unified DAG refuses (canSend). */
@@ -248,8 +305,29 @@ export class ConsoleElement extends LitElement {
   }
 
   private onGhostClick(e: MouseEvent) {
+    this.pickerFor = null;
+    this.pickerSend = false;
     this.pickerAnchor = DevicePicker.anchorFor((e.currentTarget as HTMLElement).getBoundingClientRect());
   }
+
+  /** A strip's "+": the same picker, narrowed to effects, and its pick
+   * lands IN SERIES on that strip instead of on a strip of its own. */
+  private onStripInsertPick = (e: CustomEvent<{ key: string; label: string; rect: DOMRect }>) => {
+    e.stopPropagation();
+    this.pickerSend = false;
+    this.pickerFor = { key: e.detail.key, label: e.detail.label };
+    this.pickerAnchor = DevicePicker.anchorFor(e.detail.rect);
+  };
+
+  /** The SENDS zone's "+": the picker narrowed to effects again, but the
+   * pick mounts an ordinary SEND loop — exactly what the bay or the rail
+   * would mount, reached from where its knobs will appear. */
+  private onStripSendPick = (e: CustomEvent<{ rect: DOMRect }>) => {
+    e.stopPropagation();
+    this.pickerFor = null;
+    this.pickerSend = true;
+    this.pickerAnchor = DevicePicker.anchorFor(e.detail.rect);
+  };
 
   private closePicker = () => {
     if (this.pickerAnchor !== null) this.pickerAnchor = null;
@@ -257,8 +335,17 @@ export class ConsoleElement extends LitElement {
 
   private onPickerPick = (e: CustomEvent<{ pluginId: string }>) => {
     e.stopPropagation();
+    const strip = this.pickerFor;
     this.closePicker();
-    this.mountPicked(e.detail.pluginId);
+    if (!strip) {
+      this.mountPicked(e.detail.pluginId);
+      return;
+    }
+    this.dispatchEvent(new CustomEvent("strip-insert-add", {
+      detail: { key: strip.key, pluginId: e.detail.pluginId },
+      bubbles: true,
+      composed: true,
+    }));
   };
 
   private renderPreparedBay(used: number) {
@@ -282,6 +369,16 @@ export class ConsoleElement extends LitElement {
     const showEq = this.controller.showEq;
     const showSends = this.controller.showSends;
     const channels = this.core.channels;
+    // The longest insert chain on this console: every strip reserves that
+    // many rows, so EQs and faders stay on shared lines.
+    const graph = getRoutingService();
+    const masterKey = this.controller.masterKey;
+    const master = this.controller.master.state;
+    const masterInserts = masterKey ? graph.insertsOf(masterKey) : [];
+    const insertRows = channels.reduce(
+      (max, ch) => Math.max(max, graph.insertsOf(ch.slotId).length),
+      masterInserts.length,
+    );
     return html`
       <div class="console-panel">
         <div class="toolbar">
@@ -314,6 +411,8 @@ export class ConsoleElement extends LitElement {
               .eqMid=${ch.strip.eq.mid}
               .eqMidFreq=${ch.strip.eq.midFreq}
               .eqHigh=${ch.strip.eq.high}
+              .inserts=${getRoutingService().insertsOf(ch.slotId)}
+              .insertRows=${insertRows}
               .sends=${this.stripSends(ch.slotId, ch.strip.sends)}
               .isReturn=${getRoutingService().hasBus(ch.slotId)}
               .hideEq=${!showEq}
@@ -325,14 +424,40 @@ export class ConsoleElement extends LitElement {
               @solo-change=${this.onSoloChange}
               @eq-change=${this.onEqChange}
               @send-change=${this.onSendChange}
+              @strip-insert-pick=${this.onStripInsertPick}
+              @strip-send-pick=${this.onStripSendPick}
             ></channel-strip>
           `)}
           ${this.renderPreparedBay(channels.length)}
+          ${masterKey
+            ? html`<channel-strip
+                master
+                .channelId=${masterKey}
+                .label=${"MASTER"}
+                .accent=${this.controller.descriptor.accent ?? ""}
+                .gain=${master.gain}
+                .mute=${master.mute}
+                .eqLow=${master.eq.low}
+                .eqMid=${master.eq.mid}
+                .eqMidFreq=${master.eq.midFreq}
+                .eqHigh=${master.eq.high}
+                .inserts=${masterInserts}
+                .insertRows=${insertRows}
+                .sends=${this.masterSends(insertHostId(masterKey))}
+                .hideEq=${!showEq}
+                .hideSends=${!showSends}
+                .meterLevel=${this.meterLevels.get(MASTER_METER) ?? 0}
+                @gain-change=${this.onMasterGain}
+                @mute-change=${this.onMasterMute}
+                @eq-change=${this.onMasterEq}
+                @strip-insert-pick=${this.onStripInsertPick}
+              ></channel-strip>`
+            : nothing}
         </div>
         <device-picker
-          heading="ADD TO MIXER"
+          heading=${this.pickerFor ? `INSERT ON ${this.pickerFor.label}` : this.pickerSend ? "ADD SEND · ALL STRIPS" : "ADD TO MIXER"}
           .anchor=${this.pickerAnchor}
-          .omitKinds=${["sequencer", "module"] as const}
+          .omitKinds=${this.pickerFor || this.pickerSend ? NOT_EFFECTS : NOT_STRIPPED}
           @device-pick=${this.onPickerPick}
           @picker-close=${this.closePicker}
         ></device-picker>

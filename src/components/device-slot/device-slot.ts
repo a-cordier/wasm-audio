@@ -22,7 +22,7 @@ import { repeat } from "lit/directives/repeat.js";
 
 import { Plugin, InstrumentPlugin, MidiSourcePlugin, MidiConsumer, isInstrumentPlugin, isMidiSourcePlugin, isMidiConsumer, isLearnable, isTransportChild, hasPresets, PresetEntry } from "../../core/types";
 import { pluginRegistry } from "../../core/plugin-registry";
-import { SlotConfig } from "../../core/slot";
+import { SlotConfig, insertHostId } from "../../core/slot";
 import { MidiBus } from "../../midi/bus/bus";
 import { Midi } from "../../midi/api";
 import { Channel, Disposable, INTERNAL_SOURCE, MidiEvent, RouteFilter, Status } from "../../midi/types";
@@ -80,6 +80,7 @@ export class DeviceSlot extends LitElement {
   /** Mounted mixer devices in desk order — the OUT stepper's cycle. */
   @property({ attribute: false })
   mixers: Array<{ slotId: string; name: string }> = [];
+
 
   @property({ attribute: false })
   outputStage?: OutputStage;
@@ -146,6 +147,9 @@ export class DeviceSlot extends LitElement {
     this.hwChannel = (this.config?.hwChannel ?? this.config?.outputChannel ?? 0) as Channel;
     this.collapsed = this.config?.collapsed === true;
     this.setupCoreFeatures();
+    // The shell settles inserts asynchronously: an insert's panel follows
+    // what it published (live on its strip, or waiting for it).
+    getRoutingService().addEventListener("inserts-changed", this.onInsertsChanged);
   }
 
   updated(changed: Map<string, unknown>) {
@@ -170,13 +174,14 @@ export class DeviceSlot extends LitElement {
       // naturalWidth devices shrink the whole slot to their content —
       // the desk packs mixed sizes, so a pedal stops paying synth rent.
       this.style.width = this.isNaturalWidth() ? "fit-content" : "";
+      this.toggleAttribute("insert", this.isInsert);
     }
     if (this.config?.mode === "branch" && !this.hasAttribute("root")) {
       const branch = this.shadowRoot?.querySelector(".branch.row");
       if (branch) {
         this.resizeObserver.disconnect();
         this.resizeObserver.observe(this);
-        for (const el of branch.querySelectorAll(":scope > device-slot, :scope > .prepared-slot")) {
+        for (const el of branch.querySelectorAll(":scope > .unit, :scope > .prepared-slot")) {
           this.resizeObserver.observe(el);
         }
       }
@@ -192,6 +197,7 @@ export class DeviceSlot extends LitElement {
       clearTimeout(this.locateTimer);
       this.locateTimer = null;
     }
+    getRoutingService().removeEventListener("inserts-changed", this.onInsertsChanged);
     this.teardown();
   }
 
@@ -499,12 +505,43 @@ export class DeviceSlot extends LitElement {
     }
   }
 
+  // --- Inserts (item 30): an effect a strip owns. It is born inserted from
+  // the strip's "+" and racks under its device; it has no output of its own
+  // (its audio leaves through the strip it sits on), so no OUT stepper. ---
+
+  /** This slot is an effect inserted on a strip. */
+  private get isInsert(): boolean {
+    return this.config?.mode === "leaf" && !!this.config.insert && this.plugin?.descriptor.kind === "effect";
+  }
+
+  /** Its strip is not routed right now (a separate out switched off): the
+   * insert waits, off every path, and ghosts until the strip returns. */
+  private get insertWaiting(): boolean {
+    return this.isInsert && getRoutingService().insertTargetOf(this.config.id) === null;
+  }
+
+  /** The voice strip an insert sits on, when it is not its device's main
+   * one (`slot-5:kick` → KICK) — two chains under one device stay legible. */
+  private get insertVoice(): string | null {
+    const key = this.config?.insert;
+    if (!key || !this.isInsert) return null;
+    const voice = key.split(":")[1];
+    return voice ? voice.toUpperCase() : null;
+  }
+
+  private onInsertsChanged = () => {
+    if (this.config?.mode === "leaf") this.requestUpdate();
+  };
+
   private renderRouteStepper() {
     if (!this.plugin) return nothing;
     const kind = this.plugin.descriptor.kind;
     // Sequencers sum into the CLICK bus and modules carry no audio — only
     // strip-taking devices route.
     if (kind === "sequencer" || kind === "module") return nothing;
+    // An insert has no output of its own to route — a different kind of
+    // unit, not a mode: the group is simply not part of its header.
+    if (this.isInsert) return nothing;
     const cycle = this.routeCycle;
     // With no other mixer mounted there is nothing to choose: the group
     // ghosts in place (conditional relevance — never removed).
@@ -618,7 +655,16 @@ export class DeviceSlot extends LitElement {
         @dragleave=${this.onRowDragLeave}
         @drop=${this.onRowDrop}
       >
-        ${repeat(children, (c) => c.id, (c) => this.renderChildSlot(c))}
+        ${repeat(this.units, (u) => u.host.id, (u) => html`
+          <div class=${classMap({ unit: true, loaded: u.inserts.length > 0 })}>
+            ${this.renderChildSlot(u.host)}
+            ${u.inserts.length > 0
+              ? html`<div class="unit-inserts">
+                  ${repeat(u.inserts, (c) => c.id, (c) => this.renderChildSlot(c))}
+                </div>`
+              : nothing}
+          </div>
+        `)}
         ${this.showAddTile ? this.renderPreparedSlot(0) : nothing}
         ${this.dropIndex !== -1 && this.markerStyle
           ? html`<div class="drop-marker" style=${this.markerStyle}></div>`
@@ -626,6 +672,20 @@ export class DeviceSlot extends LitElement {
         ${this.renderDevicePicker()}
       </div>
     `;
+  }
+
+  /** The desk's UNITS: each device with the inserts racked on its strips
+   * stacked under it — one piece of gear to the packer and to a drag. The
+   * shell keeps inserts right after their device (`pinInserts`); a stray
+   * one is simply a unit of its own. */
+  private get units(): Array<{ host: SlotConfig; inserts: SlotConfig[]; first: number }> {
+    const units: Array<{ host: SlotConfig; inserts: SlotConfig[]; first: number }> = [];
+    (this.config.children ?? []).forEach((child, i) => {
+      const last = units[units.length - 1];
+      if (child.insert && last && insertHostId(child.insert) === last.host.id) last.inserts.push(child);
+      else units.push({ host: child, inserts: [], first: i });
+    });
+    return units;
   }
 
   /** Prepared "+" slots pad the last row to the line capacity the screen
@@ -711,7 +771,7 @@ export class DeviceSlot extends LitElement {
   private packRow() {
     const branch = this.shadowRoot?.querySelector(".branch.row") as HTMLElement | null;
     if (!branch) return;
-    const items = [...branch.querySelectorAll(":scope > device-slot, :scope > .prepared-slot")] as HTMLElement[];
+    const items = [...branch.querySelectorAll(":scope > .unit, :scope > .prepared-slot")] as HTMLElement[];
     if (items.length === 0) {
       branch.style.height = "";
       this.packLayout = null;
@@ -898,7 +958,7 @@ export class DeviceSlot extends LitElement {
     const px = e.clientX - r.left;
     const py = e.clientY - r.top;
     const { gap } = lay;
-    const devices = lay.items.filter((it) => it.el.tagName === "DEVICE-SLOT");
+    const devices = lay.items.filter((it) => it.el.classList.contains("unit"));
     if (devices.length === 0) return;
     let nearest = devices[0];
     let bestD = Infinity;
@@ -912,7 +972,11 @@ export class DeviceSlot extends LitElement {
       }
     }
     const before = py < nearest.y + nearest.h / 2;
-    const index = before ? nearest.idx : nearest.idx + 1;
+    // Units pack in order, so item k IS unit k: the drop lands before the
+    // unit's device or after its last insert (an ORDER index, as ever).
+    const unit = this.units[nearest.idx];
+    if (!unit) return;
+    const index = before ? unit.first : unit.first + 1 + unit.inserts.length;
     const my = before ? Math.max(0, nearest.y - gap / 2 - 2) : nearest.y + nearest.h + gap / 2 - 2;
     const style = `transform: translate(${nearest.x}px, ${my}px); width: ${nearest.w}px;`;
     if (index !== this.dropIndex) this.dropIndex = index;
@@ -956,20 +1020,26 @@ export class DeviceSlot extends LitElement {
     if (!this.plugin) return nothing;
 
     return html`
-      <div class=${classMap({ leaf: true, natural: this.isNaturalWidth(), dragging: this.dragging, locating: this.locating })}>
+      <div
+        class=${classMap({ leaf: true, natural: this.isNaturalWidth(), dragging: this.dragging, locating: this.locating, waiting: this.insertWaiting })}
+        title=${this.insertWaiting ? "its strip is not routed — the insert waits for it" : nothing}
+      >
         <div class=${classMap({ "slot-header": true, folded: this.collapsed })}>
           <button
             class="fold-btn"
             title=${this.collapsed ? "unfold" : "fold"}
             @click=${this.onFoldToggle}
           >${this.collapsed ? "▸" : "▾"}</button>
-          <span
-            class="slot-label"
-            draggable="true"
-            title="drag to arrange"
-            @dragstart=${this.onDragStart}
-            @dragend=${this.onDragEnd}
-          >${this.config.name}</span>
+          ${this.isInsert
+            ? html`<span class="slot-label pinned">${this.config.name}</span>
+                ${this.insertVoice ? html`<span class="insert-voice">${this.insertVoice}</span>` : nothing}`
+            : html`<span
+                class="slot-label"
+                draggable="true"
+                title="drag to arrange"
+                @dragstart=${this.onDragStart}
+                @dragend=${this.onDragEnd}
+              >${this.config.name}</span>`}
           <div class="slot-controls">
             ${this.renderPresetBrowser()}
             ${this.renderKbButton()}
@@ -1245,15 +1315,40 @@ export class DeviceSlot extends LitElement {
     /* Slots are FIXED-width — never let a narrow viewport compress one
      * (a squeezed device crushes its panels into a vertical pile). The
      * rack viewport scrolls horizontally instead, like the board does. */
-    :host(:not([root])) .branch > device-slot {
+    :host(:not([root])) .branch device-slot {
       width: calc(var(--rack-slot-width, calc(650px + 3em)) * var(--density));
       flex: none;
+    }
+
+    /* A UNIT is one piece of gear on the desk: a device, with the inserts
+     * its strips own racked under it. The inserts are ordinary gear — what
+     * says "attached" is the tight gap (the desk's own gap is three times
+     * wider) and the device they sit under. */
+    .unit,
+    .unit-inserts {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: calc(var(--insert-gap) * var(--density));
+    }
+
+    .unit {
+      width: max-content;
+    }
+
+    /* One stack, one right edge: every insert takes the widest one's width. */
+    .unit-inserts > device-slot {
+      min-width: 100%;
+    }
+
+    :host([insert]) .leaf.natural {
+      width: auto;
     }
 
     /* Packed children slide to their place when the desk re-settles
      * (mount, eject, fold); the first layout pass runs without animation
      * so nothing flies in from the origin. */
-    .branch.row > device-slot,
+    .branch.row > .unit,
     .branch.row > .prepared-slot {
       position: absolute;
       top: 0;
@@ -1261,7 +1356,7 @@ export class DeviceSlot extends LitElement {
       transition: transform 0.25s ease;
     }
 
-    .branch.row.no-anim > device-slot,
+    .branch.row.no-anim > .unit,
     .branch.row.no-anim > .prepared-slot {
       transition: none;
     }
@@ -1369,6 +1464,27 @@ export class DeviceSlot extends LitElement {
       color: var(--main-panel-label-color);
       letter-spacing: 0.08em;
       margin-right: auto;
+    }
+
+    /* An insert is arranged on its strip, not on the desk. */
+    .slot-label.pinned {
+      cursor: default;
+    }
+
+    .slot-label.pinned:has(+ .insert-voice) {
+      margin-right: 0;
+    }
+
+    .insert-voice {
+      margin-right: auto;
+      font-size: 0.6em;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--light-secondary);
+    }
+
+    .leaf.waiting {
+      opacity: 0.45;
     }
 
     .slot-controls {

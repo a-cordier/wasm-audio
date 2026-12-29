@@ -24,10 +24,14 @@ interface Field {
 
 export interface VerbState {
   tank: { size: Field; decay: Field; damp: Field };
+  /** Dry/wet blend, raw 0..127 — audible only while the effect is INSERTED
+   * (item 30); on a SEND loop the device stays full wet. */
+  blend: { mix: Field };
 }
 
 const DEFAULTS: VerbState = {
   tank: { size: { value: 60 }, decay: { value: 55 }, damp: { value: 45 } },
+  blend: { mix: { value: 40 } },
 };
 
 function mergeSection<T extends Record<string, Field>>(
@@ -47,5 +51,6 @@ function mergeSection<T extends Record<string, Field>>(
 export function createVerbState(partial: Partial<VerbState> = {}): VerbState {
   return {
     tank: mergeSection(DEFAULTS.tank, partial.tank),
+    blend: mergeSection(DEFAULTS.blend, partial.blend),
   };
 }

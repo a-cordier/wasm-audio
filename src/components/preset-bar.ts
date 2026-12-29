@@ -371,7 +371,7 @@ export class PresetBar extends LitElement {
     }
 
     .lcd-input {
-      width: calc(var(--lcd-screen-width) * var(--density));
+      width: calc(var(--lcd-screen-width, 104px) * var(--density));
       height: 100%;
       box-sizing: border-box;
       padding: 4px 6px;

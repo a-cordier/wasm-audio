@@ -16,7 +16,7 @@
 
 import { WasmProcessorNode } from "../../runtime/wasm-processor-node";
 import { SharedParamBuffer } from "../../runtime/shared-param-buffer";
-import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
+import { MidiRingBuffer, MIDI_QUEUE_CAPACITY } from "../../midi/transport/ring-buffer";
 import { MidiEvent, MidiTarget, Status, Channel } from "../../midi/types";
 import { noteFrequency } from "../../midi/codec/notes";
 import { TemplateParamId } from "./types/template-params";
@@ -24,7 +24,6 @@ import { TemplateParamId } from "./types/template-params";
 // 256: a stopped sequencer releases its sounding notes in one synchronous
 // burst, and lookahead-scheduled events occupy slots between blocks — 64
 // overflowed under dense sequences.
-const MIDI_QUEUE_CAPACITY = 256;
 
 /**
  * Main-thread handle to the "template" AudioWorklet. Owns the two shared

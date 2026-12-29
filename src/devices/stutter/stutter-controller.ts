@@ -28,6 +28,7 @@ import {
   PresetEntry,
   ClockObserver,
   TransportAnchor,
+  MIX_CHANGED,
 } from "../../core/types";
 
 type ControlHandler = (value: number) => void;
@@ -65,6 +66,8 @@ export class StutterController
   // observe() may fire before init() creates the node — replayed there.
   private lastClock: { anchor: TransportAnchor; playing: boolean } | null = null;
   private lastTrigRaw = 0;
+  /** Routing, not state (item 30): inserted on a feeder vs on its SEND loop. */
+  private insertedFlag = false;
 
   constructor(audioContext: AudioContext) {
     super();
@@ -89,6 +92,8 @@ export class StutterController
         decay: r.decay.value,
         pitch: r.pitch.value,
         rev: r.rev.value,
+        mix: this.state.blend.mix.value,
+        inserted: this.insertedFlag,
       },
     });
     this.node.port.onmessage = this.onPortMessage;
@@ -130,6 +135,38 @@ export class StutterController
     return this.input;
   }
 
+  /** AudioEffect — the shell says where the device sits (item 30). The dry
+   * path lives in the processor here, not in native gains: inserted, the
+   * input passes and a burst REPLACES it sample-exactly (by MIX); on a
+   * SEND loop the output is the burst alone, as ever. */
+  setInserted(on: boolean): void {
+    this.insertedFlag = on;
+    this.node?.port.postMessage({ type: "inserted", on });
+    this.dispatch(StutterEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
+  }
+
+  get inserted(): boolean {
+    return this.insertedFlag;
+  }
+
+  getMix(): number {
+    return this.state.blend.mix.value;
+  }
+
+  get defaultMix(): number {
+    return createStutterState().blend.mix.value;
+  }
+
+  /** How much a burst replaces the dry, raw 0..127 — stored either way,
+   * audible only while inserted. */
+  setMix(value: number) {
+    this.state.blend.mix.value = value;
+    this.syncParams();
+    this.dispatch(StutterEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
+  }
+
   loadState(state: unknown): void {
     if (state) this.setState(state);
   }
@@ -153,6 +190,8 @@ export class StutterController
   setState(newState: unknown) {
     this.state = createStutterState(newState as Partial<StutterState>);
     this.syncParams();
+    this.dispatch(StutterEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
     this.dispatch(StutterEvent.PARAMS, { ...this.state.repeat });
     return this.getState();
   }
@@ -164,6 +203,7 @@ export class StutterController
       ControlID.ST_PITCH,
       ControlID.ST_REV,
       ControlID.ST_TRIG,
+      ControlID.ST_MIX,
     ].map((id) => ({
       id,
       name: ControlID[id].replace(/^ST_/, "").replace(/_/g, " "),
@@ -273,6 +313,7 @@ export class StutterController
       decay: r.decay.value,
       pitch: r.pitch.value,
       rev: r.rev.value,
+      mix: this.state.blend.mix.value,
     });
   }
 
@@ -291,5 +332,8 @@ export class StutterController
       this.lastTrigRaw = v;
       if (v >= 64 && was < 64) this.trigger();
     });
+    // Inert on a SEND loop, like the ghosted knob (the gate sits where
+    // MIDI-learn and automation converge).
+    reg(ControlID.ST_MIX, (v) => { if (this.insertedFlag) this.setMix(v); });
   }
 }

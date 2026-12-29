@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
+import { MidiRingBuffer, MIDI_QUEUE_CAPACITY } from "../../midi/transport/ring-buffer";
 import { RudimentConfigBuffer } from "./config-buffer";
 import { DrumPatternBuffer } from "./pattern-buffer";
 
@@ -47,7 +47,9 @@ export class RudimentNode extends AudioWorkletNode {
 
     this.config = new RudimentConfigBuffer();
     this.pattern = new DrumPatternBuffer();
-    this.outputRing = new MidiRingBuffer(256);
+    // A step is reserved whole or skipped whole (the ring discipline), so
+    // the output ring must hold the densest step: see MIDI_QUEUE_CAPACITY.
+    this.outputRing = new MidiRingBuffer(MIDI_QUEUE_CAPACITY);
 
     this.port.postMessage({
       type: "__init_sab",

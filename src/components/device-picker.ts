@@ -30,8 +30,13 @@ const PANEL_WIDTH = 190;
 
 /**
  * The add-device popover: the shared device-menu docked over an anchor cell
- * (fixed position, so no ancestor overflow clips it; flips below the anchor
- * in the upper half of the viewport). The HOST owns the open state: set
+ * (flips below the anchor in the upper half of the viewport). It opens in
+ * the browser's TOP LAYER (`popover="manual"`): a plain `position: fixed`
+ * panel is positioned against the nearest TRANSFORMED ancestor, not the
+ * viewport — and every device on the desk sits in a packed, translated
+ * unit — so a picker hosted inside a device (the console's bay, a strip's
+ * insert "+") landed offset by its device's desk position, under later
+ * gear or off screen. The top layer is viewport-relative and above all. The HOST owns the open state: set
  * `anchor` to open, null to close. The menu's `device-pick` bubbles through
  * untouched; `picker-close` asks the host to close (outside press, Escape,
  * or the world moving under the fixed anchor — scroll/resize).
@@ -95,6 +100,30 @@ export class DevicePicker extends LitElement {
     document.removeEventListener("scroll", this.requestClose, true);
   }
 
+  protected updated(): void {
+    const panel = this.shadowRoot?.querySelector(".panel") as HTMLElement | null;
+    if (!panel) return;
+    if (!panel.matches(":popover-open")) panel.showPopover();
+    void this.keepOnScreen(panel);
+  }
+
+  /** A tall anchor (the console's bay spans its whole strip) can push the
+   * panel past an edge: slide it back so the whole menu stays reachable.
+   * Measured once the menu inside has rendered its entries. */
+  private async keepOnScreen(panel: HTMLElement) {
+    const menu = panel.querySelector("device-menu") as LitElement | null;
+    await menu?.updateComplete;
+    if (!panel.isConnected) return;
+    const margin = 8;
+    const rect = panel.getBoundingClientRect();
+    const over = rect.bottom - (window.innerHeight - margin);
+    const under = margin - rect.top;
+    if (over > 0.5) panel.style.top = `${Math.max(margin, rect.top - over)}px`;
+    else if (under > 0.5) panel.style.top = `${margin}px`;
+    else return;
+    panel.style.transform = "translateX(-50%)";
+  }
+
   render() {
     if (!this.anchor) return nothing;
     // Open upward from the lower half of the viewport (mixer dock, bottom
@@ -104,7 +133,7 @@ export class DevicePicker extends LitElement {
       ? `left: ${this.anchor.x}px; top: ${this.anchor.top}px; transform: translate(-50%, calc(-100% - 8px))`
       : `left: ${this.anchor.x}px; top: ${this.anchor.bottom + 8}px; transform: translateX(-50%)`;
     return html`
-      <div class="panel" style=${style}>
+      <div class="panel" popover="manual" style=${style}>
         <div class="panel-title">${this.heading}</div>
         <device-menu .omitKinds=${this.omitKinds}></device-menu>
       </div>
@@ -118,6 +147,10 @@ export class DevicePicker extends LitElement {
 
     .panel {
       position: fixed;
+      /* Undo the UA popover sheet: it centres with inset 0 + auto margins. */
+      inset: auto;
+      margin: 0;
+      color: inherit;
       width: 190px;
       max-height: 60vh;
       overflow-y: auto;

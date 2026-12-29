@@ -24,6 +24,7 @@ import { DriveEvent } from "../types/drive-event";
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import { renderInsertZone, insertZoneStyles } from "../../../components/common/controls/insert-zone";
 
 /**
  * The drive panel: one zone, three MIDI-learnable knobs. 100% wet by design —
@@ -45,6 +46,19 @@ export class DriveElement extends LitElement {
   @state()
   private sat: DriveState["sat"] | null = null;
 
+  /** The dry/wet blend, and whether routing has the device inserted (MIX
+   * ghosts on a SEND loop — the controller keeps the gate). */
+  @state()
+  private blend: DriveState["blend"] | null = null;
+
+  @state()
+  private inserted = false;
+
+  private onBlend = (e: Event) => {
+    this.blend = { ...(e as CustomEvent).detail };
+    this.inserted = this.controller.inserted;
+  };
+
   private get controller(): DriveController {
     return this.plugin as DriveController;
   }
@@ -57,12 +71,16 @@ export class DriveElement extends LitElement {
     if (!this.plugin) return;
     this.sat = this.controller.getState().sat;
     this.controller.addEventListener(DriveEvent.SAT, this.onSat);
+    this.blend = this.controller.getState().blend;
+    this.inserted = this.controller.inserted;
+    this.controller.addEventListener(DriveEvent.BLEND, this.onBlend);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (!this.plugin) return;
     this.controller.removeEventListener(DriveEvent.SAT, this.onSat);
+    this.controller.removeEventListener(DriveEvent.BLEND, this.onBlend);
   }
 
   // Composed so the shell hears it and snapshots the session.
@@ -82,6 +100,13 @@ export class DriveElement extends LitElement {
             ${this.knob("LEVEL", ControlID.DRIVE_LEVEL, this.sat.level.value, DEFAULTS.sat.level.value, (v) => this.controller.setLevel(v))}
           </div>
         </div>
+        ${renderInsertZone({
+          controlID: ControlID.DRIVE_MIX,
+          value: this.blend?.mix.value ?? DEFAULTS.blend.mix.value,
+          defaultValue: DEFAULTS.blend.mix.value,
+          inserted: this.inserted,
+          onChange: (v) => { this.controller.setMix(v); this.notifyChanged(); },
+        })}
       </div>
     `;
   }
@@ -101,7 +126,7 @@ export class DriveElement extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [css`
     :host {
       display: block;
       /* One Pantone accent per device; tints the controls. */
@@ -143,5 +168,5 @@ export class DriveElement extends LitElement {
       --knob-size: 34px;
       --control-label-font-size: 0.62em;
     }
-  `;
+  `, insertZoneStyles];
 }

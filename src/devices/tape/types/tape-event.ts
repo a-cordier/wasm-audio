@@ -16,4 +16,7 @@
 
 export enum TapeEvent {
   DECK = "tape:deck",
+  /** The blend section changed (detail: the section), or the device moved
+   * between its SEND loop and an insert (detail: the section, unchanged). */
+  BLEND = "tape:blend",
 }

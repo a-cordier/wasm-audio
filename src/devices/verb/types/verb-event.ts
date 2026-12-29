@@ -16,4 +16,7 @@
 
 export enum VerbEvent {
   TANK = "verb:tank",
+  /** The blend section changed (detail: the section), or the device moved
+   * between its SEND loop and an insert (detail: the section, unchanged). */
+  BLEND = "verb:blend",
 }

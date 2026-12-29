@@ -97,12 +97,13 @@ const LANE_BYTES = MAX_STEPS;
 const PATTERN_BYTES = LANE_CAPACITY * LANE_BYTES; // 1024
 const LENGTHS_OFFSET = PATTERN_COUNT * PATTERN_BYTES; // 40960
 const LANE_LENGTHS_OFFSET = LENGTHS_OFFSET + PATTERN_COUNT; // 41000
-const CHANCE_OFFSET = LANE_LENGTHS_OFFSET + PATTERN_COUNT * LANE_CAPACITY; // 41640
-const RATCHET_OFFSET = CHANCE_OFFSET + PATTERN_COUNT * PATTERN_BYTES; // 82600
-const MAX_RATCHET = 4;
+const RATCHET_OFFSET = LANE_LENGTHS_OFFSET + PATTERN_COUNT * LANE_CAPACITY; // 41640
+const MAX_RATCHET = 16;
 
 // Event-list capacity: LANE_CAPACITY hits × MAX_RATCHET sub-hits × (on+off).
-const MAX_EVENTS = LANE_CAPACITY * MAX_RATCHET * 2; // 128
+// The rings downstream are sized for the same worst case — see
+// MIDI_QUEUE_CAPACITY in midi/transport/ring-buffer.ts before raising it.
+const MAX_EVENTS = LANE_CAPACITY * MAX_RATCHET * 2; // 512
 
 // Metronome click
 const BEATS_PER_BAR = 4;
@@ -191,14 +192,13 @@ class RudimentProcessor extends AudioWorkletProcessor {
     this._hitsView = null;
     this._lengthsView = null;
     this._laneLengthsView = null;
-    this._chanceView = null;
     this._ratchetView = null;
     this._ringHeads = null;
     this._ringData = null;
     this._ringCapacity = 0;
 
-    // Per-instance xorshift32 (the stutter idiom) — serves the per-hit
-    // CHANCE roll and the per-lane HUMAN timing roll.
+    // Per-instance xorshift32 (the stutter idiom) — serves the per-lane
+    // HUMAN timing roll.
     let s = ((Math.random() * 0xffffffff) | 0) || 0x9e3779b9;
     this._rng = () => {
       s ^= s << 13;
@@ -217,7 +217,6 @@ class RudimentProcessor extends AudioWorkletProcessor {
         this._hitsView = new Uint8Array(msg.patternBuffer, 0, LENGTHS_OFFSET);
         this._lengthsView = new Uint8Array(msg.patternBuffer, LENGTHS_OFFSET, PATTERN_COUNT);
         this._laneLengthsView = new Uint8Array(msg.patternBuffer, LANE_LENGTHS_OFFSET, PATTERN_COUNT * LANE_CAPACITY);
-        this._chanceView = new Uint8Array(msg.patternBuffer, CHANCE_OFFSET, PATTERN_COUNT * PATTERN_BYTES);
         this._ratchetView = new Uint8Array(msg.patternBuffer, RATCHET_OFFSET, PATTERN_COUNT * PATTERN_BYTES);
         this._ringHeads = new Int32Array(msg.ringBuffer, 0, HEADER_INTS);
         this._ringData = new Float32Array(msg.ringBuffer, HEADER_BYTES);
@@ -427,15 +426,15 @@ class RudimentProcessor extends AudioWorkletProcessor {
 
     if (this._muted) return; // song-mode mute: no note-ons, nothing held
 
-    this._emitStep(grid, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate, human);
+    this._emitStep(grid, channel, emitOnset, boundaryOnset, schedRaw, samplesPerStep, swing, gate, human);
   }
 
   /**
-   * Fires every lane with a hit at grid index `grid`: chance-rolled,
-   * ratchet-expanded, per-lane humanized. See the ring-discipline comment at
+   * Fires every lane with a hit at grid index `grid`: ratchet-expanded,
+   * per-lane humanized. See the ring-discipline comment at
    * the top of the file — the sort and the clamps here are load-bearing.
    */
-  _emitStep(grid, channel, emitOnset, schedPos, schedRaw, samplesPerStep, swing, gate, human) {
+  _emitStep(grid, channel, emitOnset, boundaryOnset, schedRaw, samplesPerStep, swing, gate, human) {
     const pattern = this._activePattern;
     const patternLength = this._lengthsView[pattern] || 1;
     const hitsBase = pattern * PATTERN_BYTES;
@@ -448,7 +447,14 @@ class RudimentProcessor extends AudioWorkletProcessor {
       ? Math.floor(human * Math.min(HUMAN_CAP_FRAMES, 0.25 * samplesPerStep))
       : 0;
 
-    // Collect the burst (mute → velocity → chance → feel). Two lanes on the
+    // A sub-slot must be ≥ 2 frames wide: each sub-hit needs its on and an
+    // off STRICTLY before the same note's next on (rule 3). At 16 subs that
+    // only binds at absurd tempi, but the clamp makes it a guarantee.
+    const maxReps = samplesPerStep >= 2 * MAX_RATCHET
+      ? MAX_RATCHET
+      : Math.max(1, Math.floor(samplesPerStep / 2));
+
+    // Collect the burst (mute → velocity → feel). Two lanes on the
     // same note (layering, or a kit map that doubles up) fire once at the
     // louder velocity — two ons for one note would retrigger a gated voice
     // and orphan an off; the louder hit's ratchet and HUMAN roll win with it.
@@ -459,11 +465,8 @@ class RudimentProcessor extends AudioWorkletProcessor {
       const cell = hitsBase + lane * LANE_BYTES + mod(grid, laneLength);
       const velocity = this._hitsView[cell] & 0x7f;
       if (velocity === 0) continue;
-      // Per-hit CHANCE (0 = always): a failed roll silences this hit alone.
-      const chanceByte = this._chanceView[cell];
-      if (chanceByte !== 0 && this._rng() * 100 >= chanceByte) continue;
       const ratchetByte = this._ratchetView[cell];
-      const reps = ratchetByte >= 2 ? (ratchetByte > MAX_RATCHET ? MAX_RATCHET : ratchetByte) : 1;
+      const reps = ratchetByte >= 2 ? (ratchetByte > maxReps ? maxReps : ratchetByte) : 1;
       const h = maxOff > 0 ? Math.round((this._rng() * 2 - 1) * maxOff) : 0;
       const note = this._blkNotes[lane];
       let k = 0;
@@ -488,11 +491,18 @@ class RudimentProcessor extends AudioWorkletProcessor {
     // next step's earliest possible on (its swung-or-not onset minus ITS
     // worst-case early HUMAN shift). Cross-step monotonicity follows:
     // max(step n) < min(step n+1), whatever both steps roll.
-    const samplesToNextStep = (1 + schedRaw - schedPos) * samplesPerStep;
+    // Measured from this step's grid BOUNDARY, never from the scheduler
+    // tick that detected it: the next boundary is exactly one step after
+    // this one, however late the crossing was seen. An immediate start
+    // detects step 0 a whole lookahead late (the scheduling clock is born
+    // 24 ms ahead of the downbeat it stamps), and a tick-relative limit
+    // then lands that much early — it used to cut the first step's last
+    // ratchet subs. The extra frame covers the two boundaries' independent
+    // rounding, keeping the inequality strict.
     const nextIsSwung = ((schedRaw + 1) % 2) === 1;
-    const nextOnsetIn = samplesToNextStep
+    const nextOnsetIn = samplesPerStep
       + (nextIsSwung && swing > 0 ? samplesPerStep * swing * 0.5 : 0);
-    const hardLimit = emitOnset + Math.floor(nextOnsetIn) - 1 - maxOff;
+    const hardLimit = boundaryOnset + Math.floor(nextOnsetIn) - 2 - maxOff;
 
     // Build the step's event list, insertion-sorted by (stamp asc, ON before
     // OFF). The equal-stamp tiebreak is safe because dedupe keeps cross-lane

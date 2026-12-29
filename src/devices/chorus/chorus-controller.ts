@@ -17,6 +17,7 @@
 import { ChorusState, createChorusState, VOICE_COUNTS } from "./types/chorus-state";
 import { ChorusEvent } from "./types/chorus-event";
 import { ControlID } from "../../control/types";
+import { InsertMix } from "../../core/insert-mix";
 import {
   Plugin,
   PluginDescriptor,
@@ -26,6 +27,7 @@ import {
   HasPresets,
   LearnableParam,
   PresetEntry,
+  MIX_CHANGED,
 } from "../../core/types";
 
 type ControlHandler = (value: number) => void;
@@ -119,6 +121,8 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
   private readonly wanderGains: GainNode[] = [];
   private readonly lfo: OscillatorNode;
   private readonly output: GainNode;
+  /** The dry path (item 30): full wet on a SEND loop, MIX-blended inserted. */
+  private readonly mix: InsertMix;
   private readonly audioContext: AudioContext;
   private state: ChorusState;
   private controlHandlers = new Map<ControlID, ControlHandler>();
@@ -162,6 +166,10 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
     }
     this.lfo.start();
 
+    // Equal-power — the wet is decorrelated from the dry.
+    this.mix = new InsertMix(audioContext, this.input, this.output, "power");
+    this.mix.setMix(this.state.blend.mix.value, true);
+
     this.initControlHandlers();
   }
 
@@ -170,19 +178,47 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
   }
 
   connectAudio(destination: AudioNode): void {
-    this.output.connect(destination);
+    this.mix.output.connect(destination);
   }
 
   disconnectAudio(): void {
-    this.output.disconnect();
+    this.mix.output.disconnect();
   }
 
   getOutputNode(): AudioNode {
-    return this.output;
+    return this.mix.output;
   }
 
   getInputNode(): AudioNode {
     return this.input;
+  }
+
+  /** AudioEffect — the shell says where the device sits (item 30): on its
+   * SEND loop (full wet) or inserted on a feeder (MIX blends dry and wet). */
+  setInserted(on: boolean): void {
+    this.mix.setInserted(on);
+    this.dispatch(ChorusEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
+  }
+
+  get inserted(): boolean {
+    return this.mix.isInserted;
+  }
+
+  getMix(): number {
+    return this.state.blend.mix.value;
+  }
+
+  get defaultMix(): number {
+    return createChorusState().blend.mix.value;
+  }
+
+  /** Dry/wet, raw 0..127 — stored either way, audible only while inserted. */
+  setMix(value: number) {
+    this.state.blend.mix.value = value;
+    this.mix.setMix(value);
+    this.dispatch(ChorusEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
   }
 
   loadState(state: unknown): void {
@@ -190,6 +226,7 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
   }
 
   dispose(): void {
+    this.mix.dispose();
     this.lfo.stop();
     this.lfo.disconnect();
     this.input.disconnect();
@@ -216,12 +253,15 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
   setState(newState: unknown) {
     this.state = createChorusState(newState as Partial<ChorusState>);
     this.syncParams();
+    this.mix.setMix(this.state.blend.mix.value);
+    this.dispatch(ChorusEvent.BLEND, { ...this.state.blend });
+    this.dispatchEvent(new Event(MIX_CHANGED));
     this.dispatch(ChorusEvent.MOD, { ...this.state.mod });
     return this.getState();
   }
 
   getLearnableParams(): LearnableParam[] {
-    return [ControlID.CHORUS_RATE, ControlID.CHORUS_DEPTH, ControlID.CHORUS_SPREAD, ControlID.CHORUS_WANDER].map(
+    return [ControlID.CHORUS_RATE, ControlID.CHORUS_DEPTH, ControlID.CHORUS_SPREAD, ControlID.CHORUS_WANDER, ControlID.CHORUS_MIX].map(
       (id) => ({
         id,
         name: ControlID[id].replace(/^CHORUS_/, "").replace(/_/g, " "),
@@ -339,5 +379,8 @@ export class ChorusController extends EventTarget implements Plugin, AudioProduc
     reg(ControlID.CHORUS_DEPTH, (v) => this.setDepth(v));
     reg(ControlID.CHORUS_SPREAD, (v) => this.setSpread(v));
     reg(ControlID.CHORUS_WANDER, (v) => this.setWander(v));
+    // Inert on a SEND loop, like the ghosted knob (the gate sits where
+    // MIDI-learn and automation converge).
+    reg(ControlID.CHORUS_MIX, (v) => { if (this.mix.isInserted) this.setMix(v); });
   }
 }

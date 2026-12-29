@@ -27,6 +27,7 @@ import { pressableStyles } from "../../../components/common/controls/pressable-s
 
 import "../../../components/common/controls/knob-element";
 import "../../../components/common/controls/control-learn-wrapper";
+import { renderInsertZone, insertZoneStyles } from "../../../components/common/controls/insert-zone";
 import "../../../components/common/lcd/lcd-element";
 
 /**
@@ -54,6 +55,19 @@ export class StutterElement extends LitElement {
   @state()
   private bursting = false;
 
+  /** The dry/wet blend, and whether routing has the device inserted (MIX
+   * ghosts on a SEND loop — the controller keeps the gate). */
+  @state()
+  private blend: StutterState["blend"] | null = null;
+
+  @state()
+  private inserted = false;
+
+  private onBlend = (e: Event) => {
+    this.blend = { ...(e as CustomEvent).detail };
+    this.inserted = this.controller.inserted;
+  };
+
   private get controller(): StutterController {
     return this.plugin as StutterController;
   }
@@ -71,6 +85,9 @@ export class StutterElement extends LitElement {
     if (!this.plugin) return;
     this.repeat = this.controller.getState().repeat;
     this.controller.addEventListener(StutterEvent.PARAMS, this.onParams);
+    this.blend = this.controller.getState().blend;
+    this.inserted = this.controller.inserted;
+    this.controller.addEventListener(StutterEvent.BLEND, this.onBlend);
     this.controller.addEventListener(StutterEvent.BURST, this.onBurst);
   }
 
@@ -78,6 +95,7 @@ export class StutterElement extends LitElement {
     super.disconnectedCallback();
     if (!this.plugin) return;
     this.controller.removeEventListener(StutterEvent.PARAMS, this.onParams);
+    this.controller.removeEventListener(StutterEvent.BLEND, this.onBlend);
     this.controller.removeEventListener(StutterEvent.BURST, this.onBurst);
   }
 
@@ -139,6 +157,13 @@ export class StutterElement extends LitElement {
             >TRIG</button>
           </control-learn-wrapper>
         </div>
+        ${renderInsertZone({
+          controlID: ControlID.ST_MIX,
+          value: this.blend?.mix.value ?? DEFAULTS.blend.mix.value,
+          defaultValue: DEFAULTS.blend.mix.value,
+          inserted: this.inserted,
+          onChange: (v) => { this.controller.setMix(v); this.notifyChanged(); },
+        })}
       </div>
     `;
   }
@@ -291,5 +316,5 @@ export class StutterElement extends LitElement {
       background: var(--stutter-accent);
       color: var(--darker);
     }
-  `];
+  `, insertZoneStyles];
 }

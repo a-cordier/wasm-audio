@@ -512,16 +512,6 @@ export class RudimentController
     this.scheduleAutosave();
   }
 
-  getChance(lane: number, step: number): number {
-    return this.node?.pattern.getChance(this.selectedPattern, lane, step) ?? 0;
-  }
-
-  /** Sets a hit's fire probability (0 = always), keeping its velocity. */
-  setChance(lane: number, step: number, chance: number): void {
-    this.node?.pattern.setChance(this.selectedPattern, lane, step, chance);
-    this.scheduleAutosave();
-  }
-
   getRatchet(lane: number, step: number): number {
     return this.node?.pattern.getRatchet(this.selectedPattern, lane, step) ?? 0;
   }
@@ -547,15 +537,6 @@ export class RudimentController
     return out;
   }
 
-  /** Snapshot of a whole pattern's chances (LANE_COUNT × MAX_STEPS). */
-  readChances(index = this.selectedPattern): number[][] {
-    const out: number[][] = [];
-    for (let lane = 0; lane < LANE_COUNT; lane++) {
-      out.push(this.node?.pattern.readLaneChance(index, lane) ?? new Array(MAX_STEPS).fill(0));
-    }
-    return out;
-  }
-
   /** Snapshot of a whole pattern's ratchets (LANE_COUNT × MAX_STEPS). */
   readRatchets(index = this.selectedPattern): number[][] {
     const out: number[][] = [];
@@ -566,7 +547,7 @@ export class RudimentController
   }
 
   /** Rotates ±1 step (or more): every lane within its own effective length —
-   * the polymeter rule — hits, chance and ratchet together. */
+   * the polymeter rule — hits and their ratchets together. */
   rotatePattern(delta: number, index = this.selectedPattern): void {
     this.node?.pattern.rotate(index, delta);
     this.scheduleAutosave();

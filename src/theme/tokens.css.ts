@@ -48,6 +48,8 @@ const structuralTokens = `
        document.documentElement; it is ui chrome (persists on the session,
        never travels with presets). */
     --density: 1;
+    /* Inserts racked under their device (item 30): the gap that ties them. */
+    --insert-gap: 8px;
     /* The spacing scale — em, so it rides the density cascade by itself.
        Panels adopt these instead of raw em as the space passes (U3–U5)
        touch each zone; new code starts on them. */
@@ -282,6 +284,8 @@ const darkColors = `
     --mixer-limiter-led: #fab387;
     --mixer-eq-zone-bg: color-mix(in srgb, #1e1e2e 92%, #cdd6f4 8%);
     --mixer-send-zone-bg: color-mix(in srgb, #1e1e2e 92%, var(--echo-accent, #fab387) 8%);
+    /* The strip's insert chain (item 30): effects in series on its feeder. */
+    --mixer-insert-zone-bg: color-mix(in srgb, #1e1e2e 90%, #89b4fa 10%);
 
     /* Effect/input devices: accent + panel tint per zone. */
     --echo-accent: #fab387;
@@ -303,6 +307,8 @@ const darkColors = `
     --stutter-clock-panel-color: #2b2f46;
     --stutter-burst-panel-color: #2e2e46;
     --stutter-perform-panel-color: #2b3242;
+    /* Every effect's INSERT zone (the MIX blend) — one function, one tint. */
+    --effect-insert-panel-color: #2c2e3c;
 
     /* MOTION (automation module): yellow accent + three-zone camaïeu. */
     --automation-accent: #f9e2af;
@@ -509,6 +515,7 @@ const lightColors = `
     --mixer-limiter-led: #e0a500;
     --mixer-eq-zone-bg: color-mix(in srgb, #e5e4e0 92%, #33353a 8%);
     --mixer-send-zone-bg: color-mix(in srgb, #e5e4e0 92%, var(--echo-accent, #d97f43) 8%);
+    --mixer-insert-zone-bg: color-mix(in srgb, #e5e4e0 91%, #0f6bff 9%);
 
     --echo-accent: #bf5f1f;
     --echo-delay-panel-color: #e6e2d9;
@@ -529,6 +536,7 @@ const lightColors = `
     --stutter-clock-panel-color: #dbdfe8;
     --stutter-burst-panel-color: #e0e0e8;
     --stutter-perform-panel-color: #dae4e4;
+    --effect-insert-panel-color: #dfe0e2;
 
     --automation-accent: #cf7500;
     --automation-target-panel-color: #e5e2da;

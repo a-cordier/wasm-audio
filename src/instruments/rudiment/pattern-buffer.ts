@@ -15,7 +15,6 @@
  */
 
 import {
-  CHANCE_OFFSET,
   DEFAULT_PATTERN_STEPS,
   LANE_BYTES,
   LANE_CAPACITY,
@@ -33,15 +32,14 @@ import {
 /**
  * The lanes × steps grid, shared with the worklet. A hit is its velocity
  * byte (0 = no hit); several lanes on one step is simply several non-zero
- * bytes — the whole point of the device. Chance and ratchet are hits-shaped
- * parallel regions riding the same per-cell addressing.
+ * bytes — the whole point of the device. Ratchet is a hits-shaped parallel
+ * region riding the same per-cell addressing.
  */
 export class DrumPatternBuffer {
   readonly buffer: SharedArrayBuffer;
   private readonly hits: Uint8Array;
   private readonly lengths: Uint8Array;
   private readonly laneLengths: Uint8Array;
-  private readonly chances: Uint8Array;
   private readonly ratchets: Uint8Array;
 
   constructor() {
@@ -49,7 +47,6 @@ export class DrumPatternBuffer {
     this.hits = new Uint8Array(this.buffer, 0, LENGTHS_OFFSET);
     this.lengths = new Uint8Array(this.buffer, LENGTHS_OFFSET, PATTERN_COUNT);
     this.laneLengths = new Uint8Array(this.buffer, LANE_LENGTHS_OFFSET, PATTERN_COUNT * LANE_CAPACITY);
-    this.chances = new Uint8Array(this.buffer, CHANCE_OFFSET, PATTERN_COUNT * PATTERN_BYTES);
     this.ratchets = new Uint8Array(this.buffer, RATCHET_OFFSET, PATTERN_COUNT * PATTERN_BYTES);
     this.lengths.fill(DEFAULT_PATTERN_STEPS);
   }
@@ -64,19 +61,8 @@ export class DrumPatternBuffer {
     this.hits[offset] = Math.max(0, Math.min(127, Math.round(velocity)));
     if (this.hits[offset] === 0) {
       // An erased cell sheds its feel too — repainting must not resurrect it.
-      this.chances[offset] = 0;
       this.ratchets[offset] = 0;
     }
-  }
-
-  /** Fire probability: 0 = always (the default), 1..100 = percent. */
-  setChance(pattern: number, lane: number, step: number, chance: number): void {
-    if (lane < 0 || lane >= LANE_COUNT || step < 0 || step >= MAX_STEPS) return;
-    this.chances[this.offset(pattern, lane, step)] = Math.max(0, Math.min(100, Math.round(chance)));
-  }
-
-  getChance(pattern: number, lane: number, step: number): number {
-    return this.chances[this.offset(pattern, lane, step)];
   }
 
   /** Sub-hit count: 0|1 = single hit, 2..MAX_RATCHET = evenly spaced subs. */
@@ -87,12 +73,6 @@ export class DrumPatternBuffer {
 
   getRatchet(pattern: number, lane: number, step: number): number {
     return this.ratchets[this.offset(pattern, lane, step)];
-  }
-
-  /** A lane's chances as a fresh array (MAX_STEPS bytes). */
-  readLaneChance(pattern: number, lane: number): number[] {
-    const start = this.offset(pattern, lane, 0);
-    return Array.from(this.chances.subarray(start, start + MAX_STEPS));
   }
 
   /** A lane's ratchets as a fresh array (MAX_STEPS bytes). */
@@ -114,7 +94,6 @@ export class DrumPatternBuffer {
   clearLane(pattern: number, lane: number): void {
     const start = this.offset(pattern, lane, 0);
     this.hits.fill(0, start, start + MAX_STEPS);
-    this.chances.fill(0, start, start + MAX_STEPS);
     this.ratchets.fill(0, start, start + MAX_STEPS);
   }
 
@@ -156,7 +135,6 @@ export class DrumPatternBuffer {
     this.hits.copyWithin(to * PATTERN_BYTES, from * PATTERN_BYTES, (from + 1) * PATTERN_BYTES);
     this.lengths[to] = this.lengths[from];
     this.laneLengths.copyWithin(to * LANE_CAPACITY, from * LANE_CAPACITY, (from + 1) * LANE_CAPACITY);
-    this.chances.copyWithin(to * PATTERN_BYTES, from * PATTERN_BYTES, (from + 1) * PATTERN_BYTES);
     this.ratchets.copyWithin(to * PATTERN_BYTES, from * PATTERN_BYTES, (from + 1) * PATTERN_BYTES);
   }
 
@@ -164,7 +142,7 @@ export class DrumPatternBuffer {
    * Rotates every lane `delta` steps to the right (negative = left), each
    * within its OWN effective length — the polymeter rule: a lane cycling 5
    * steps rotates over those 5, so the groove's internal offsets survive.
-   * Hits, chance and ratchet travel together.
+   * Hits and their ratchets travel together.
    */
   rotate(pattern: number, delta: number): void {
     for (let lane = 0; lane < LANE_COUNT; lane++) {
@@ -173,7 +151,6 @@ export class DrumPatternBuffer {
       if (d === 0) continue;
       const start = this.offset(pattern, lane, 0);
       rotateRegion(this.hits, start, length, d);
-      rotateRegion(this.chances, start, length, d);
       rotateRegion(this.ratchets, start, length, d);
     }
   }
@@ -181,7 +158,6 @@ export class DrumPatternBuffer {
   /** Clears the hits and their feel; lengths are the pattern's shape and stay. */
   clear(pattern: number): void {
     this.hits.fill(0, pattern * PATTERN_BYTES, (pattern + 1) * PATTERN_BYTES);
-    this.chances.fill(0, pattern * PATTERN_BYTES, (pattern + 1) * PATTERN_BYTES);
     this.ratchets.fill(0, pattern * PATTERN_BYTES, (pattern + 1) * PATTERN_BYTES);
   }
 
@@ -189,7 +165,6 @@ export class DrumPatternBuffer {
     this.hits.fill(0);
     this.lengths.fill(DEFAULT_PATTERN_STEPS);
     this.laneLengths.fill(0);
-    this.chances.fill(0);
     this.ratchets.fill(0);
   }
 }

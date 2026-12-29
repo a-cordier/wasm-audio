@@ -24,6 +24,9 @@ interface Field {
 export interface EchoState {
   // sync (0|127) hands TIME to the master clock; div indexes DIVISIONS.
   delay: { time: Field; feedback: Field; tone: Field; sync: Field; div: Field };
+  /** Dry/wet blend, raw 0..127 — audible only while the effect is INSERTED
+   * (item 30); on a SEND loop the device stays full wet. */
+  blend: { mix: Field };
 }
 
 const DEFAULTS: EchoState = {
@@ -34,6 +37,7 @@ const DEFAULTS: EchoState = {
     sync: { value: 0 },
     div: { value: 11 }, // 3/16 — the dotted eighth
   },
+  blend: { mix: { value: 40 } },
 };
 
 function mergeSection<T extends Record<string, Field>>(
@@ -53,5 +57,6 @@ function mergeSection<T extends Record<string, Field>>(
 export function createEchoState(partial: Partial<EchoState> = {}): EchoState {
   return {
     delay: mergeSection(DEFAULTS.delay, partial.delay),
+    blend: mergeSection(DEFAULTS.blend, partial.blend),
   };
 }
