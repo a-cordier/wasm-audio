@@ -25,7 +25,8 @@
  * way — read-only, never stored, listed right after INIT.
  */
 
-import { RackSession, RACK_VERSION, sanitizeRackSession } from "./rack-storage";
+import { RackSession, RACK_VERSION, sanitizeRackSession, sanitizeControlBindings } from "./rack-storage";
+import type { ControlBinding } from "../control/types";
 import { SIDE_DOOR_SESSION } from "./factory-presets/side-door";
 import { COLD_FRONT_SESSION } from "./factory-presets/cold-front";
 import { NIUN_SESSION } from "./factory-presets/niun";
@@ -143,7 +144,12 @@ export interface BundleCurrent {
  * An ADDITIVE field: v1 importers ignore it, so format/version stay put. */
 export type BundleSamples = Record<string, { name: string; type: string; data: string }>;
 
-export function buildPresetBundle(presets: AppPreset[], current: BundleCurrent, samples?: BundleSamples): string {
+export function buildPresetBundle(
+  presets: AppPreset[],
+  current: BundleCurrent,
+  samples?: BundleSamples,
+  midiBindings?: ControlBinding[]
+): string {
   return JSON.stringify(
     {
       format: BUNDLE_FORMAT,
@@ -152,6 +158,9 @@ export function buildPresetBundle(presets: AppPreset[], current: BundleCurrent, 
       presets: presets.filter((p) => !isReadOnlyPreset(p.id)),
       current,
       ...(samples && Object.keys(samples).length > 0 ? { samples } : {}),
+      // The controller's wiring follows the file, not any preset — an
+      // ADDITIVE field like samples: v1 importers ignore it.
+      ...(midiBindings && midiBindings.length > 0 ? { midiBindings } : {}),
     },
     null,
     2
@@ -177,7 +186,12 @@ function sanitizeBundleSamples(raw: unknown): BundleSamples {
 /** Null for anything that isn't a preset export. */
 export function parsePresetBundle(
   text: string
-): { presets: AppPreset[]; current: BundleCurrent | null; samples: BundleSamples } | null {
+): {
+  presets: AppPreset[];
+  current: BundleCurrent | null;
+  samples: BundleSamples;
+  midiBindings: ControlBinding[];
+} | null {
   try {
     const parsed = JSON.parse(text) as {
       format?: unknown;
@@ -185,6 +199,7 @@ export function parsePresetBundle(
       presets?: unknown;
       current?: Partial<BundleCurrent>;
       samples?: unknown;
+      midiBindings?: unknown;
     };
     if (parsed?.format !== BUNDLE_FORMAT || parsed.version !== PRESETS_VERSION) return null;
     const presets = Array.isArray(parsed.presets) ? sanitizePresetList(parsed.presets) : [];
@@ -197,7 +212,12 @@ export function parsePresetBundle(
           session: toPresetSession(session),
         }
       : null;
-    return { presets, current, samples: sanitizeBundleSamples(parsed.samples) };
+    return {
+      presets,
+      current,
+      samples: sanitizeBundleSamples(parsed.samples),
+      midiBindings: sanitizeControlBindings(parsed.midiBindings),
+    };
   } catch {
     return null;
   }

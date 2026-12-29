@@ -27,6 +27,7 @@
 
 import { ChannelStripState, sanitizeStripState, sanitizeBusGain } from "../mixer/types";
 import { sanitizeThemeId, sanitizeDensity } from "../theme/theme-controller";
+import type { ControlBinding } from "../control/types";
 
 export interface RackSlotEntry {
   id: string;
@@ -95,6 +96,12 @@ export interface RackSession {
      * never dirties. */
     theme?: string;
     density?: number;
+    /** MIDI-learn map: hardware CC → learned address (device param or
+     * mix: strip). The CONTROLLER's wiring, not the patch's — machine
+     * environment like clockSource, so it survives reloads and preset
+     * switches but never travels with a preset and never dirties. A
+     * stale source (controller unplugged) simply never fires. */
+    midiBindings?: ControlBinding[];
   };
   /** Working copy only: the preset this session descends from (absent =
    * INIT / pre-preset session) and whether it has unsaved changes. */
@@ -119,6 +126,22 @@ function sanitizePortNames(raw: unknown): string[] {
     if (typeof value === "string" && value.length > 0) names.add(value);
   }
   return [...names];
+}
+
+/** Only complete bindings survive: a CC with no learned address or no
+ * slot scope dispatches nowhere, so it does not deserve a slot in store.
+ * Shared with the preset bundle (midiBindings is an additive field there). */
+export function sanitizeControlBindings(raw: unknown): ControlBinding[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ControlBinding[] = [];
+  for (const value of raw) {
+    const b = value as Partial<ControlBinding> | null;
+    if (!b || typeof b.sourceId !== "string" || b.sourceId.length === 0) continue;
+    if (typeof b.slotId !== "string" || b.slotId.length === 0) continue;
+    if (typeof b.controlId !== "number" || !Number.isFinite(b.controlId)) continue;
+    out.push({ sourceId: b.sourceId, slotId: b.slotId, controlId: b.controlId });
+  }
+  return out;
 }
 
 function sanitizeAuxMixer(raw: unknown): Record<string, ChannelStripState> | undefined {
@@ -205,6 +228,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
     midiEnabled?: unknown;
     theme?: unknown;
     density?: unknown;
+    midiBindings?: unknown;
   } | undefined;
   const rawPreset = parsed.preset as { id?: unknown; dirty?: unknown } | undefined;
   return {
@@ -237,6 +261,7 @@ export function sanitizeRackSession(raw: unknown): RackSession | null {
       midiEnabled: rawUi?.midiEnabled === true,
       theme: sanitizeThemeId(rawUi?.theme),
       density: sanitizeDensity(rawUi?.density),
+      midiBindings: sanitizeControlBindings(rawUi?.midiBindings),
     },
     preset: typeof rawPreset?.id === "string"
       ? { id: rawPreset.id, dirty: rawPreset.dirty === true }

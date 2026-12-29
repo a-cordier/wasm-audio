@@ -316,6 +316,9 @@ export class Daw extends LitElement {
   // Panels dispatch composed "change" events that bubble all the way up here;
   // any of them means device state moved, so the session snapshot is stale.
   private onAnyControlChange = () => this.scheduleSessionSave();
+  // A completed MIDI-learn changed the controller map — persisted on the
+  // session's ui chrome, so it schedules a save but never dirties.
+  private onBindingsChanged = () => this.scheduleSessionSave();
 
   /** Teardown for the app-wide stepper hold-repeat listeners (U7). */
   private uninstallStepperHold: (() => void) | null = null;
@@ -362,6 +365,7 @@ export class Daw extends LitElement {
     getBindingManager().registerSource(this.midiAdapter);
     getBindingManager().addEventListener("control-change", this.onAnyControlChange);
     getBindingManager().addEventListener("control-change", this.onStripControlChange);
+    getBindingManager().addEventListener("bindings-changed", this.onBindingsChanged);
 
     this.midiOut = new MidiOutSender(this.audioContext, this.midiBus, this.midi, this.transport);
     this.clockOutSender = new ClockOutSender(this.audioContext, this.transport, this.midi);
@@ -414,6 +418,10 @@ export class Daw extends LitElement {
       // still remembers the grant — never an unprompted permission dialog.
       this.storedMidiOptIn = stored.ui?.midiEnabled === true;
       if (this.storedMidiOptIn) void this.maybeSilentEnable();
+      // The MIDI-learn map is the controller's wiring, not the patch's:
+      // restored once at boot from the session's chrome, untouched by
+      // preset switches (slot ids repeat across presets by design).
+      getBindingManager().importBindings(stored.ui?.midiBindings ?? []);
       await this.restoreSession(stored);
     } else {
       await this.buildDefaultRack(showTemplate);
@@ -479,6 +487,7 @@ export class Daw extends LitElement {
     this.transport.removeEventListener("transport-tempo", this.onAnyControlChange);
     getBindingManager().removeEventListener("control-change", this.onAnyControlChange);
     getBindingManager().removeEventListener("control-change", this.onStripControlChange);
+    getBindingManager().removeEventListener("bindings-changed", this.onBindingsChanged);
     if (this.midiAdapter) {
       getBindingManager().unregisterSource(this.midiAdapter);
       this.midiAdapter = null;
@@ -1623,6 +1632,10 @@ export class Daw extends LitElement {
     // dispose() flushed any pending autosave — now the slot-scoped key goes
     // with the slot (ids are reused across presets).
     if (isSlotAware(plugin)) plugin.forgetPersisted();
+    // A real eject takes the slot's MIDI-learn bindings too (strip and aux
+    // addresses included); the silent preset-switch teardown keeps them —
+    // the same ids come straight back and the map is the controller's.
+    if (!silent) getBindingManager().pruneSlot(slotId);
     this.plugins.delete(slotId);
 
     this.kbSlotConfigs.delete(slotId);
@@ -1777,6 +1790,7 @@ export class Daw extends LitElement {
         midiEnabled: this.midiAccessState === "ready" || this.storedMidiOptIn,
         theme: this.uiTheme,
         density: this.uiDensity,
+        midiBindings: getBindingManager().exportBindings(),
       },
       preset: { id: this.currentPresetId, dirty: this.presetDirty },
     });
@@ -1913,7 +1927,14 @@ export class Daw extends LitElement {
       session: toPresetSession(this.snapshot()),
     };
     const sessions = [...this.presets.map((p) => p.session), current.session];
-    return buildPresetBundle(this.presets, current, await collectBundleSamples(sessions));
+    return buildPresetBundle(
+      this.presets,
+      current,
+      await collectBundleSamples(sessions),
+      // The controller map follows the file (the owner's call): the other
+      // browser gets the same CC wiring the moment it imports.
+      getBindingManager().exportBindings()
+    );
   }
 
   async exportPresets() {
@@ -1948,6 +1969,16 @@ export class Daw extends LitElement {
       } catch (err) {
         console.warn("preset import: sample store write failed", id, err);
       }
+    }
+    // The file's controller map merges like presets do: same CC (sourceId)
+    // replaces, new CCs append — and it lands even when the file brought no
+    // presets, since it is session chrome, not preset content.
+    if (bundle.midiBindings.length > 0) {
+      const mgr = getBindingManager();
+      const merged = new Map(mgr.exportBindings().map((b) => [b.sourceId, b]));
+      for (const b of bundle.midiBindings) merged.set(b.sourceId, b);
+      mgr.importBindings([...merged.values()]);
+      this.scheduleSessionSave();
     }
     const next = [...this.presets];
     let count = 0;

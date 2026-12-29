@@ -89,6 +89,9 @@ export class BindingManager extends EventTarget {
       }
       this._learningTarget = ControlID.NONE;
       this.dispatchEvent(new Event("learn-state-change"));
+      // The map changed — whoever persists it (the shell's session save)
+      // listens here, never on the control-change tick stream.
+      this.dispatchEvent(new Event("bindings-changed"));
     }
 
     const controlId = this.bindings.get(signal.sourceId);
@@ -102,17 +105,43 @@ export class BindingManager extends EventTarget {
     }
   }
 
+  /** The full map, slot scope included — a binding without its slot id
+   * would dispatch nowhere, so export and import carry it or drop the
+   * entry. The session's `ui` chrome persists this (machine environment,
+   * like the clock source: never travels with presets, never dirties). */
   exportBindings(): ControlBinding[] {
-    return Array.from(this.bindings.entries()).map(([sourceId, controlId]) => ({
-      controlId,
-      sourceId,
-    }));
+    const out: ControlBinding[] = [];
+    for (const [sourceId, controlId] of this.bindings) {
+      const slotId = this.slotBindings.get(sourceId);
+      if (slotId) out.push({ controlId, sourceId, slotId });
+    }
+    return out;
   }
 
   importBindings(bindings: ControlBinding[]) {
     this.bindings.clear();
-    for (const { controlId, sourceId } of bindings) {
+    this.slotBindings.clear();
+    for (const { controlId, sourceId, slotId } of bindings) {
+      if (!slotId) continue;
       this.bindings.set(sourceId, controlId);
+      this.slotBindings.set(sourceId, slotId);
+    }
+  }
+
+  /** A slot left the rack for good (user eject — never the preset-switch
+   * teardown, where the same ids come straight back): its bindings go with
+   * it, strip addresses included (`mix:<slot>` and the `slot:voice` auxes).
+   * Quiet on purpose — the eject path saves the session itself. */
+  pruneSlot(slotId: string) {
+    const gone = (scope: string) =>
+      scope === slotId ||
+      scope.startsWith(`${slotId}:`) ||
+      scope === `mix:${slotId}` ||
+      scope.startsWith(`mix:${slotId}:`);
+    for (const [sourceId, scope] of [...this.slotBindings]) {
+      if (!gone(scope)) continue;
+      this.slotBindings.delete(sourceId);
+      this.bindings.delete(sourceId);
     }
   }
 

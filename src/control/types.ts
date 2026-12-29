@@ -223,6 +223,10 @@ export interface ControlSignal {
 export interface ControlBinding {
   controlId: ControlID;
   sourceId: string;
+  /** The binding's dispatch scope: a device slot id, or `mix:<channelId>`
+   * for a strip address (item 25). Dispatch is slot-scoped, so a binding
+   * without one has nowhere to land. */
+  slotId: string;
 }
 
 export interface ControlSourceAdapter {
