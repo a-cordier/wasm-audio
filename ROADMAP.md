@@ -518,6 +518,28 @@ by tier), RTCH mode on rudiment (1→2→3→4, divider ticks), erasing a cell
 sheds its feel. Noted pre-existing: sequels still writes without burst
 reservation (≤2 events/step); a HUMAN knob crank between two steps can
 release one off a drain late (≤8 ms, only while turning).
+**Amended 2026-12-29 (owner's call): RUDIMENT ratchets divide up to 16 and
+its CHANCE is gone.** `MAX_RATCHET` 4 → 16 (types + processor; the step's
+event list 128 → 512), CHNC mode, the chance SAB region, its storage field
+and controller API removed (the pattern buffer is runtime-only, so the
+region simply went; a `chance` on an old save or factory preset is ignored
+and the hit always fires — NIUN's drum pattern plays its former ghost hits
+every pass). SEQUELS and DISCHORD keep CHANCE. Two things the bigger burst
+forced: (1) every MIDI ring was 256 events and one ×16 step on all 11
+lanes is 352 — the step would have been skipped whole at RUDIMENT's
+output ring and dropped event by event at the instrument's — so the rings
+are now one shared `MIDI_QUEUE_CAPACITY` = 1024, sized from that worst
+case; (2) `hardLimit` was measured from the scheduler tick, which on an
+immediate start sits a lookahead (24 ms) past the downbeat it stamps, so
+the FIRST step after play lost its last three ×16 sub-hits — it is now
+measured from the grid boundary. Measured after: 11 lanes × ×16 on every
+step at 120 BPM and at 240 BPM/1-32 (sub-slot 86 frames), HUMAN 0 and
+max, swing on → every sub-hit present, zero stamp-order violations, zero
+same-note off-after-on, ring high-water 495/1024. UI: RTCH click adds a
+sub-hit (… → 16 → single), a vertical pull sets the count with a ×N
+bubble, a sideways sweep carries it, dividers draw from one `--rat`
+property (a hatch past ~8) and RTCH mode prints the count on each hit.
+Ear QA pending.
 
 ### 19. [x] ENSEMBLE — CHORUS grows up — done 2026-12-04
 One build batch + ear QA. CHORUS (same id/name — persisted everywhere)
@@ -963,3 +985,173 @@ laws the workflow surfaced (spike's stage-4 amendments): a mixer's
 default only looks LEFT, defaults re-resolve canonically (live ==
 reload, always), and strip order on a console = the feeders' desk
 order.
+
+### 30. [x] Inserts — effects in series, per strip — done 2026-12-28
+The owner's question, from the effect loops: reverb before drive and
+reverb after drive are different sounds, the order should be the
+user's to set, and it should differ per track — VERB after DRIVE on A,
+before it on B. **Sends cannot carry that.** A loop is parallel by
+construction: every strip taps post-pan into ONE shared instance that
+returns 100% wet on its own strip, so two sends on a strip have no
+order at all. Order only exists between effects (a send on a return
+strip), it is global, and A's drive→verb next to B's verb→drive
+through the same two instances is exactly the cycle the DAG rule
+refuses — a shared effect's output is one summed signal, and nothing
+downstream can tell A's part from B's. Per-track order needs per-track
+INSTANCES: the insert, deferred since item 14 ("mixer insert hosting
+stayed out of scope").
+
+**The shape.** An effect takes its signal from one of two places,
+picked on its slot header by an IN stepper: `SEND` (today's loop, and
+the default — effects are born exactly as they are now) or a feeder,
+by name. Inserted, the effect gives up its bus and its return strip
+and sits in series on that feeder's signal. Several effects inserted
+on one feeder chain in desk order — the user's order is law, drag the
+gear to reorder. Per-track independence is duplication: VERB on A,
+VERB 2 on B, each where its track wants it.
+
+The invariants the design must keep:
+- **An insert lives on its target's FEED EDGE**, shell-owned:
+  `feeder out → [inserts, desk order] → wherever the feeder lands`
+  (its strip's input, or the OutputStage on a fall-through). Keyed by
+  the feeder's channel id, so inserts travel with the feeder across
+  retargets and fall-through spells exactly like its strip settings,
+  and every kind of feeder is a target for free: an instrument, a
+  drumlin `slot:voice` aux out, another effect's return (drive on the
+  reverb's return without spending an effect→effect send edge), a
+  submix console (bus processing), and the head console itself — its
+  feed edge runs to OUT, which makes "TAPE on the whole mix" the same
+  gesture. The insert point is therefore pre-EQ, pre-fader. MASTER
+  and CLICK stay out, as everywhere.
+- **Inserts add no edges to the DAG.** An insert sits ON an existing
+  feed edge and has no sends of its own, so `canRoute` is untouched.
+  Flipping an effect to INSERT removes its bus — every send edge that
+  pointed at it frees, its SEND knob leaves every strip, its return
+  strip closes — through the paths an eject already walks.
+- **Born SEND, zero migration.** The new slot-entry field (`insert`,
+  a feeder channel id; absent = SEND) is routing, not chrome: it
+  travels with presets and dirties like `feeds`. Order is never
+  stored — it is the desk order, re-ranked on the same passes that
+  rank strips (mount, eject, desk drag, restore's settling pass). A
+  target that vanishes (feeder ejected, aux voice unrouted) drops the
+  effect back to SEND; restore resolves inserts only once every
+  feeder exists.
+- **Never silence, never a click.** Splicing, reordering and removing
+  re-patch a live serial path: the edge ducks on a ramp, re-wires,
+  returns (`setTargetAtTime`, the eject discipline). The IN stepper
+  settles before it re-patches (MOTION's 400 ms retarget idiom), so
+  stepping across feeders never drags the effect through each one
+  and a pass-through never prunes the loop's send levels. The return
+  strip's settings wait in `stripCache` for the flip back to SEND.
+- **Each effect owns what "inserted" means.** All six are 100% wet by
+  design — blend lives on the SEND knobs — so in series each needs
+  its own dry path: the `AudioEffect` contract grows an inserted flag
+  and each device a learnable MIX (appended param; ghosted in SEND
+  mode, where the device stays full wet whatever MIX holds — the gate
+  sits where MIDI-learn and automation converge too). Colour boxes
+  (DRIVE, TAPE) default full wet, space effects (ECHO, VERB, CHORUS)
+  to a blend chosen by ear. STUTTER is the case a shell-side wet/dry
+  wrapper could not solve: wet-only, it is silent between bursts, so
+  inserted it must pass the dry signal and REPLACE it during a burst.
+  Dry stays stereo where the wet sums mono (VERB).
+- **Addresses live and die with routing** (item 25's law, unchanged):
+  the effect's own params stay in the ParamDirectory; its `mix:`
+  strip address and its SEND control id withdraw with the loop, and
+  any MOTION hold on them releases as on eject. The target's capture
+  tap is post-pan, so RESAMPLE hears the chain.
+- **The strip shows its chain.** A strip carrying inserts names them,
+  in order, in their accents; a name locates its device (the
+  nameplate idiom). The inserted effect's OUT stepper ghosts ("inserted
+  on BASS"). No caption explains any of it.
+
+What the user must know going in, because it is desk behaviour and not
+a bug: instances cost CPU (a VERB per track is a worklet FDN per
+track); the fader no longer sets how hard an inserted DRIVE is hit;
+mute and fader cut an inserted reverb's tail (solo-safe is a return's
+privilege); and sends stay post-insert — "DRIVE inserted, then a send
+to the shared VERB" is per-track drive→verb with ONE reverb, the cheap
+answer to most order questions.
+
+Forks for the plan:
+- **Host on the feed edge (recommended) or in MixerCore's `inserts`
+  array** next to the EQ. In-core allows a post-EQ insert point but
+  dies on fall-through, rebuilds on every retarget and cannot reach
+  the head console.
+- **MIX in the device (recommended) or one shell-owned wet/dry
+  wrapper.** The wrapper touches no device but cannot do STUTTER and
+  puts a knob outside the panel, outside Learnable.
+- **Reordering by desk drag only, or also by dragging the names on
+  the strip** — an eye round, with the IN stepper's place in the
+  header.
+
+Staged: the invisible engine first (feed-edge hosting, the `insert`
+field, re-rank and restore, click-free re-patch — DRIVE and TAPE full
+wet, driven from the console, measured); then the devices (the
+inserted flag and MIX across the six, STUTTER's pass-through — a DSP
+batch, ear QA before commit); then the affordance (IN stepper, ghosted
+OUT, the strip's chain — eye QA); then polish (bus and head-console
+inserts, aux targets, EXPORT/IMPORT round-trips, a factory preset that
+plays the A/B order case). CLAUDE.md's routing paragraph gains the
+insert law when it lands.
+
+Landed in the four stages above, the forks settled as recommended:
+the chain is hosted on the feed edge (`mixer/feed-edges.ts`,
+shell-owned, one `reconcileInserts()` pass), MIX lives in each device
+(`core/insert-mix.ts` — equal-power for ECHO/VERB/CHORUS, linear for
+DRIVE/TAPE; STUTTER blends in-processor), and reordering was the desk
+drag alone (rebuilt since — see below). Measured live: an empty edge is unity and MIX 0 nulls
+exactly against the dry on all six; splice, removal and re-rank are
+click-free (the re-patch holds 30 ms after re-wiring — effects with
+their own latency stepped without it); every feeder kind is a target —
+instrument, aux voice, another effect's return, a submix console, the
+head console — and the chain follows its feeder across retargets,
+fall-through and console ejects; reload,
+preset save/open and EXPORT/IMPORT round-trip `insert` (existing
+presets load unchanged, a hand-damaged file falls back to SEND, never
+silence). BOTH WAYS is the factory preset that plays the A/B case: one
+phrase, two identical monologs, DRIVE → VERB left, VERB → DRIVE right.
+The law is in CLAUDE.md's mixer section.
+
+**The affordance was rebuilt on the owner's first try** (same day):
+the IN stepper — an effect flipping between SEND and a feeder, `THRU`
+on its OUT, chain order read off the desk — was a backwards gesture
+and too much to hold in the head, and the 7px strip list rendered
+poorly. The model now is the hardware one: **a strip owns its
+inserts**. Each strip's INSERTS section has a slot per effect and a
+"+" (the picker, effects only) that mounts a new instance born
+inserted there; slots drag to reorder, × removes, and each slot
+carries its effect's MIX knob; the panels rack under their device as
+one unit on the desk and leave with it. A second eye round put the
+section in the SEND zone's own grammar (knob over name, no chips) and
+dropped the rail the panels hung from. Effects
+mounted any other way are SEND loops, and nothing flips. An insert on
+an unrouted drum voice waits (ghosted) instead of becoming a send.
+The engine underneath — feed edges, `reconcileInserts`, MIX — is
+unchanged.
+
+**The console grew a local master** (the owner's call: a console
+should have its own master, distinct from its strip on a parent). Every
+console closes with a MASTER strip. A first cut — inserts and a bare
+meter — read as a stranger next to the channels, so it was rebuilt as
+the same strip, row for row: INSERTS, EQ, fader with its meter and mute
+live; pan, solo, sends and the L button ghosted in place. Behind it:
+`core.output → [master inserts, the `slot:master` feed edge] →
+MasterStage (EQ → fader/mute → meter) → the console's own feed edge`. A
+submix therefore has two separate insert chains and two levels in
+series (group fader, then its channel on the parent); the head
+console's master is the home for anything on the whole mix. Master
+settings are saved with the console. The SENDS zone also took the same
+"+" (mounts a shared send loop), and `device-picker` moved to the top
+layer.
+
+Left open, for a later round:
+- **The MASTER strip is not a MIDI-learn / automation target** — its
+  L ghosts; channel strips register `mix:<id>` addresses, the master
+  has none yet.
+- **The MASTER meter is one peak bar**, like every strip meter.
+- **Dropping an effect from the rail onto a strip's slot** — only the
+  "+" picker mounts an insert today.
+- **× ejects at once** (the slot header's EJECT is hold-to-eject).
+- **TAPE at mid MIX combs** (its wet runs ≥2 ms late against the dry)
+  — fine at both ends of the throw; a latency-matched dry is the fix
+  if the ear wants the middle.

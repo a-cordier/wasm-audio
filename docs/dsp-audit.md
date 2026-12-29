@@ -90,6 +90,21 @@ before acting on old line numbers.
 - `KeyboardController`/`MidiInputPort` reuse one mutable `MidiEvent` — any
   consumer that stores or defers an event must copy fields
   (sequencer-controller does, with a comment).
+- SEQUELS (`seq-processor.js`) and DISCHORD (`dischord-processor.js`) still
+  measure the next-onset distance from the scheduler TICK
+  (`samplesToNextStep = (1 + schedRaw − schedPos)·samplesPerStep`), not
+  from the step's grid boundary. On an immediate start the tick sits one
+  lookahead (24 ms) past the downbeat it stamps, so the FIRST step's gate /
+  strum clamp lands 24 ms early — a full-gate first note releases that
+  much short, once per play. RUDIMENT had the same formula and it cut ×16
+  ratchet tails; it now measures from `boundaryOnset` (2026-12-29). Port
+  the same two lines when either sequencer is next touched.
+- A tempo INCREASE between two steps can stamp the next step's first
+  events before the previous step's already-written tail (the limit is
+  computed at emit time with the old step length). The ring is FIFO, so
+  the early events wait behind the tail — a few ms late, self-healing.
+  Denser ratchets (RUDIMENT ×16) put more tail in flight; never observed
+  as audible, noted for completeness.
 
 ## House DSP standards established by this audit
 

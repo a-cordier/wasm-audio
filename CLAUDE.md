@@ -66,15 +66,28 @@ on gated targets). DISCHORD (`src/instruments/dischord`, the chord
 sequencer: degree+quality steps expanded in-processor at schedule time) is
 the reference, and RUDIMENT (`src/instruments/rudiment`, the drum
 sequencer) is its multi-lane form: 11 lanes × velocity bytes, per-hit
-CHANCE and RATCHET resolved at schedule time, every surviving hit's
+RATCHET (2–16 evenly spaced sub-hits, `MAX_RATCHET`) resolved at schedule
+time, every hit's
 sub-hits per-lane humanized and merged through an insertion-sorted event
 list (the interleave makes the sorted writer necessary; everything clamps
 under `hardLimit` = next onset − next step's worst-case early HUMAN shift
-− 1, so steps can never cross); per-lane length = polymeter off one grid
+− 2, so steps can never cross — measured from the step's grid BOUNDARY,
+never from the scheduler tick that detected it: an immediate start sees
+step 0 a whole lookahead late, and a tick-relative limit cut that step's
+last sub-hits); per-lane length = polymeter off one grid
 index (`grid mod laneLen`), so a pattern switch lands every lane on step 0.
-**All three sequencers carry the feel pack**: per-step CHANCE (byte 0 =
+**The rings are sized from the densest burst, never by feel**
+(`MIDI_QUEUE_CAPACITY` in `midi/transport/ring-buffer.ts`, shared by every
+instrument's input ring and RUDIMENT's output ring): 11 lanes × 16 subs ×
+(on + off) = 352 events in one step, two steps in flight at fast tempi — a
+ring that cannot take an event drops it, and a dropped off is a stuck note.
+Raise the capacity BEFORE raising any source's burst.
+**The feel pack**: SEQUELS and DISCHORD carry per-step CHANCE (byte 0 =
 always; a failed roll IS a rest — it flows through the existing rest branch
-so slides/ties always release) and a learnable HUMAN knob (symmetric
+so slides/ties always release); RUDIMENT has none (removed on the owner's
+call — a drum hit either is in the pattern or is not; a `chance` field on
+an old save is ignored, the hit always fires). All three carry a learnable
+HUMAN knob (symmetric
 ±8 ms-capped stamp offset, mean 0; also capped at 0.25·step; rudiment rolls
 per lane, the others per step; gate/strum clamps subtract the offsets to
 stay frame-monotonic — with HUMAN at 0 every formula is bit-identical to
@@ -252,9 +265,12 @@ Mixer feeds and strip sends walk ONE graph — `canRoute` refuses a feed
 cycle exactly like a send cycle, cross-console sends included.
 Each CONSOLE device panel (`src/devices/console/ui/`)
 renders ITS core's channel list plus ONE prepared "+" bay closing the
-console (16 cap per core) — hardware-desk strips on the rack desk, gear
-that spans what it spans (naturalWidth; CLICK/MASTER live on the OUTPUT
-chrome, not on any console). Per-console EQ/SENDS density toggles are the
+console (16 cap per core), then its **MASTER strip** (item 30: the local
+master — the SAME strip, row for row: INSERTS, EQ, fader with its meter,
+mute; what a master cannot have — pan, solo, sends and their "+", the L
+button — stays in place and ghosts) — hardware-desk strips on the rack
+desk, gear that spans what it spans (naturalWidth; the CLICK bus and the
+app's final MASTER level live on the OUTPUT chrome, not on any console). Per-console EQ/SENDS density toggles are the
 device's own state (travel with presets); strip meters run on rAF gated
 by an IntersectionObserver — a folded, scrolled-away or hidden panel
 spends no frames (a ResizeObserver can't see a display:none round trip).
@@ -295,6 +311,116 @@ getUserMedia behind the standard `getOutputNode()`, gesture-driven ENABLE
 (never an unprompted permission dialog), LCD stepper for device selection,
 and a MONITOR gate that defaults OFF (feedback protection — the panel LED
 reads level pre-monitor).
+**Inserts — effects in series, a strip owns them** (item 30): an effect is
+a SEND loop (mounted from the rail, a bay or a drop — everything above) or
+an INSERT, **for its whole life: nothing ever flips between the two**. A
+strip's INSERTS section is the whole affordance, and it speaks the SEND
+zone's grammar exactly (tinted zone, 22px knob, name underneath — never a
+boxed chip or a sideways row) — one slot per effect in signal order, then
+the console bay's faint "+" that pops the shared `device-picker` narrowed to
+effects ("INSERT ON <LABEL>") and mounts a NEW instance born inserted on
+that strip (`mountInsert` — it never opens a loop or takes a strip); a
+slot drags by its grip (or focus + ↑/↓ on its name) to its place in the chain, × ejects it, its
+name locates its panel, and its knob is the effect's MIX — the one
+control an insert needs at the desk, as a send has its level (three zones, three gestures: a GRIP
+column on the slot's left edge is the ONLY drag handle, the knob turns in
+the centre, × keeps the right edge — a knob turns on a vertical drag and
+a slot moves on one, so they never share a press; both edge columns show
+on hover, but the grip is merely transparent off-hover, never
+`visibility: hidden` — the browser re-tests the press point when a drag
+begins — while × IS hidden, since a stray press there would remove; slots are keyed
+by effect, so a reorder moves the DOM node with its knob). The slot entry's `insert` names the strip's
+channel key (`slot-3`, or `slot-3:kick` for an aux voice) — routing,
+travels with presets like `feeds`; absent = SEND, so nothing migrates.
+**An insert racks with its device**: `pinInserts` (`core/slot.ts`) keeps
+every insert right after its host on the desk (on mount, desk drag and
+restore), and the row renders each device and its inserts as ONE **unit**
+(`.unit`: the panels stack flush under the device, ordinary gear tied
+to it by a gap a third of the desk's — no rail, no indent) — the
+packer, the resize observer and the desk drag all work on units, so a
+device carries its inserts wherever it lands, and ejecting it ejects them
+(`unmountSlot` cascades). An insert's header has no drag handle and no OUT
+stepper (it has no output of its own — a different kind of unit, not a
+ghosted mode), and a voice tag when it sits on an aux strip. **Chain
+order is desk order among a strip's inserts** and is never stored apart
+from it: `moveInsert` permutes those slots in place. The chain lives on
+the **feed edge**, never in a mixer (`mixer/feed-edges.ts`, shell-owned):
+every feeder — plugin output, aux voice, console output, a SEND effect's
+return — reaches its mixer or the fall-through as `source → [E1 → E2 …]
+→ tail`, and consoles only ever see `tail`, so a chain follows its feeder
+across retargets, fall-through spells and console ejects for free (the
+strip's own `inserts` array is the EQ — a different thing). Inserts add
+NO edge to the DAG (a series chain on one edge cannot close a cycle).
+`reconcileInserts()` is the ONE pass that makes live routing match the
+entries (serialized; runs after a strip's +/drag/×, any eject, a desk
+drag and restore's settling pass — always AFTER `reResolveFeeds` where
+that runs — and a voice routing or unrouting; restored inserts stay
+*pending* until then, so no transient return strip and no 16-cap bounce).
+An insert on a voice whose strip is not routed right now is **dormant**:
+it keeps its `insert`, waits off every path (its panel ghosts, title says
+why) and re-seats when the voice routes again. Only a stored choice that
+cannot stand (a damaged file: unknown key, a sequencer or module, the
+effect itself, a host that is itself an insert) falls back to a SEND loop
+— never silence. **A console has a LOCAL MASTER — a real strip on its whole
+mix**: `core.output → [master inserts] → MasterStage (EQ → fader/mute →
+meter, `mixer/master-stage.ts`: the channel chain minus pan and sends) →
+[the chain its strip on a parent console carries] → parent / OUT`. The
+master's INSERTS are a second shell feed edge in series ahead of the
+console's own (`masterKey(slot)` = `slot-1:master`, `core/slot.ts`) —
+one more insert key, same grammar as an aux voice: it pins under the
+console, cascades on eject, persists as `insert`, and its panel carries a
+MASTER tag. The two chains are separate addresses and separate INSERTS
+zones (the MASTER strip shows `slot:master`, the console's strip on a
+parent shows `slot`); the head console's master is how an effect, an EQ
+or a level sits on the whole mix. The DEVICE owns the stage: the shell
+hands it the insert chain's tail and routes what comes back
+(`MixerDevice.routeMaster(insertTail, key)`), so the order reads like any
+strip — inserts, EQ, fader, metered post-fader. It is a gain stage IN
+SERIES, as on a hardware desk: a submix's level is its master fader AND
+its strip on the parent (group, then channel); the head console's is its
+master fader, then MASTER on the OUTPUT chrome. Master settings are the
+console's OWN state (`getState().master` — travel with presets; absent =
+flat at unity, transparent), unlike channel strips, which stay on their
+feeders' slot entries. The master never sends (a return landing on this
+console would feed back into it — each ghosted knob's title says which
+reason holds) and is not a MIDI-learn / automation address yet. **Never silence, never a click**: an empty chain is
+unity, and a re-patch ducks the tail (`setTargetAtTime`), re-wires with
+TARGETED disconnects, holds 30 ms for the effects' own latency, then ramps
+back (a preset switch re-patches at once under the blackout). **The device
+owns "inserted"** — `AudioEffect.setInserted(on)`, called by the shell
+while the device is off every audible path: routing, never state, never a
+preset. SEND = full wet, node for node what it was; inserted = the device's
+MIX (a learnable `blend.mix` param per effect; MIX 0 nulls against the dry)
+through `core/insert-mix.ts` — equal-power for the decorrelated wets (ECHO,
+VERB, CHORUS), linear for the correlated colour boxes (DRIVE, TAPE — equal
+power would bump them mid-throw); STUTTER blends in-processor, because its
+dry must duck sample-exactly under the burst. MIX is on the `AudioEffect`
+contract (`getMix` / `setMix` / `defaultMix`, every change announced as
+`MIX_CHANGED` on the plugin): the strip's slot knob reads the EFFECT
+through its `InsertRef.effect` and follows that event — it never holds a
+copy, so panel, strip, MIDI-learn and automation cannot disagree. The
+shared BLEND zone (`insert-zone.ts`, the same MIX) is part of an INSERT's
+panel only — a SEND loop's panel does not carry it, and MIX stays inert
+under SEND at the converging gate (its `reg(...)` handler) for MIDI-learn
+and automation. Chains are published on the RoutingService (`insertsOf`,
+`insertTargetOf`, `"inserts-changed"`: bookkeeping only, no audio); a ref's
+effect INSTANCE is part of its identity (slot ids repeat across presets —
+a republish with the same ids over new plugins must still announce, or
+strip knobs keep turning a disposed effect); every
+strip of a console reserves its longest chain's rows so EQs and faders
+stay on shared lines. A new effect implements `setInserted` + MIX the
+same way; the BOTH WAYS factory preset is the playing reference.
+**The SENDS zone carries the same "+"** (`.zone-add`, one look for both
+zones) and so always shows on a strip, even with no loop mounted: it pops
+the picker narrowed to effects under "ADD SEND · ALL STRIPS" and mounts an
+ORDINARY send loop (`device-mount`, what the bay or the rail would mount)
+— same symbol as the insert one, console-wide reach, which the heading and
+the title carry.
+**`device-picker` opens in the top layer** (`popover="manual"`): every
+device sits in a translated desk unit, and `position: fixed` inside a
+transformed ancestor is positioned against THAT, not the viewport — a
+plain fixed panel hosted in a device lands offset by the device's desk
+position. Any future popover hosted inside a device does the same.
 **RESAMPLE — the capture path** (`core/capture-bus.ts`): the ParamDirectory
 idea applied to audio. Owners ADVERTISE tappable nodes (the shell: MASTER
 post-limiter/pre-blackout; every mixer strip: its post-pan node, published
@@ -430,7 +556,9 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   `src/components/common/grid/step-gestures.ts`): Shift+press/drag =
   selection (plain press re-anchors, shift+click extends; ring + veil via
   `--grid-selection-*` tokens), vertical drag on a pad = velocity (1 MIDI/px,
-  Shift fine, touch-only VEL bubble; an empty pad paints the brush first),
+  Shift fine, touch-only VEL bubble; an empty pad paints the brush first;
+  in rudiment's RTCH mode the same pull sets the hit's ratchet count 1–16,
+  a click adds one, and every ratcheted hit wears its count),
   ROT ◀/▶ + Alt+←/→ rotate the pattern (rudiment per lane within its
   effective length), Ctrl/Cmd+C/V copy/paste through ONE module-scope
   clipboard per device kind (selection = steps clip, none = whole-pattern
@@ -464,7 +592,8 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   return strips, MOTION's RATE/RUN↔DIV under SYNC and its step lane
   outside the STEP shape, every instrument LFO's RATE under its own SYNC
   (DIV ghosts when free; monolog's KEY phase-reset ghosts under SYNC),
-  ECHO's TIME under its SYNC.
+  ECHO's TIME under its SYNC, an insert waiting on an unrouted voice
+  strip.
 - **No explainer copy in panels**: if a device panel or strip needs a caption
   to explain routing or behavior, the UX is wrong — fix the affordance
   (label, placement, ghosting, accent link) instead. `title=` tooltips on
@@ -475,7 +604,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 
 - **Neutral charcoal panels + one Pantone accent per instrument** (monolog yellow, poly-ticks cyan, sequels green LCD, drumlin orange, dischord violet, rudiment magenta).
 - **Camaïeu**: a faint per-zone tint over the neutral base, distributed **by function** — same tonal weight, ~±5/channel.
-- **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits. **Color values live ONLY in `src/theme/tokens.css.ts`**, in EVERY theme sheet (guarded: no color literals outside `src/theme/`, sheet parity, no fallback-less `var()` nothing defines, and theme sheets are COLOR-ONLY — geometry, sizes, gaps, radii, border weights and fonts live in the shared `structuralTokens` block, identical for every skin; the `--pressable-*-brightness` factors are the one judged exception); components reference color tokens without fallbacks, canvas code reads them via `src/theme/read-token.ts`, and structural defaults (`var(--knob-size, 40px)`) keep their fallbacks.
+- **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits. **Color values live ONLY in `src/theme/tokens.css.ts`**, in EVERY theme sheet (guarded: no color literals outside `src/theme/`, sheet parity, no fallback-less `var()` nothing defines — and a fallback-less read is for THEME tokens only: a property a component defines exists only where its selector matches, and a `var()` that resolves to nothing voids the whole declaration silently (rudiment's CHNC/RTCH lost their lit fill that way), so component-local properties are always read with a fallback — and theme sheets are COLOR-ONLY — geometry, sizes, gaps, radii, border weights and fonts live in the shared `structuralTokens` block, identical for every skin; the `--pressable-*-brightness` factors are the one judged exception); components reference color tokens without fallbacks, canvas code reads them via `src/theme/read-token.ts`, and structural defaults (`var(--knob-size, 40px)`) keep their fallbacks.
 - **Compact-first**: dense, tidy layouts; borrow whitespace toward content.
 
 ## Lifecycle — non-negotiables
@@ -512,6 +641,9 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   (semitones), waveshapers get oversampled (`Oversampler2x`), and per-sample
   maps use `exp2(c·log2 base)` over `pow`.
 - Full findings ledger + deferred DSP work: `docs/dsp-audit.md`.
+- External technique lookup: `docs/dsp-references/` — digests of dspguide.com
+  (filters, FFT, precision) and musicdsp.org Synthesis (57 entries, comment
+  fixes, a verdict each). Open its README first.
 
 ## Params — invariants
 
