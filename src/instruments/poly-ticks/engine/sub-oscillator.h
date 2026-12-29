@@ -26,8 +26,8 @@ class SubOsc {
 		osc2(Oscillator::Kernel{ sampleRate }) {}
 
 	float nextSample(float frequency) {
-		float osc1Sample = osc1.nextSample(frequency / 2) * (1.f - osc2Amplitude);
-		float osc2Sample = osc2.nextSample(frequency / 2) * osc2Amplitude;
+		float osc1Sample = osc1.nextSample(frequency / 2) * osc1Gain;
+		float osc2Sample = osc2.nextSample(frequency / 2) * osc2Gain;
 		return osc1Sample + osc2Sample;
 	}
 
@@ -63,8 +63,11 @@ class SubOsc {
 		osc2.setDutyCycle(newCycle);
 	}
 
-	void setOsc2Amplitude(float newOsc2Amplitude) {
-		osc2Amplitude = newOsc2Amplitude;
+	// The sub mirrors the mains' blend, so it takes the same pair of
+	// equal-power gains the voice derived for them.
+	void setMix(float newOsc1Gain, float newOsc2Gain) {
+		osc1Gain = newOsc1Gain;
+		osc2Gain = newOsc2Gain;
 	}
 
 	void reset() {
@@ -81,7 +84,8 @@ class SubOsc {
 	private:
 	Oscillator::Kernel osc1;
 	Oscillator::Kernel osc2;
-	float osc2Amplitude = 0.f;
+	float osc1Gain = 1.f;
+	float osc2Gain = 0.f;
 };
 
 } // namespace wasm_audio

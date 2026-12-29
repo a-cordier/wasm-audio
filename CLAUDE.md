@@ -640,6 +640,23 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 - **Velocity is perceptual** (`pow 0.6`), **pitch modulation is exponential**
   (semitones), waveshapers get oversampled (`Oversampler2x`), and per-sample
   maps use `exp2(c·log2 base)` over `pow`.
+- **Level laws: a knob never takes away what it gives.** A source that
+  joins ADDS (poly-ticks SUB); a blend of uncorrelated sources is
+  equal-power (cos/sin), a stack of N uncorrelated copies is scaled
+  1/sqrt(N) (unison); polyphony compensation counts voices by envelope
+  POWER (Σenv²/max env² — tails don't duck the next note) and is held per
+  voice, born on its target (a shared smoothed gain plays every chord
+  onset uncompensated). Measure with params SETTLED — poly-ticks ramps
+  them from 0 in the first block, which hides onset spikes.
+- **Saturation sits ahead of the filter** on poly-ticks (`applyDrive`:
+  2× tanh, ceiling running to ∞ at 0 so it never steps in, a drive-tied
+  soft limit after the filter to bound resonance). `Envelope::Shape::RC`
+  (`dsp/envelope.h`) is the percussive amp shape — opt-in per envelope;
+  `RAMP` is the default and must stay bit-identical.
+- **Stacked copies start on searched phases** (`unisonStartPhase`,
+  `dsp/constants.h`): together they thump (+sqrt(N)), spread evenly they
+  cancel the fundamental (9–17 dB down, every note swells in). Detune
+  spacing is uneven on purpose.
 - Full findings ledger + deferred DSP work: `docs/dsp-audit.md`.
 - External technique lookup: `docs/dsp-references/` — digests of dspguide.com
   (filters, FFT, precision) and musicdsp.org Synthesis (57 entries, comment

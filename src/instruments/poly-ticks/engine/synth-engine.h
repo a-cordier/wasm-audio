@@ -69,9 +69,12 @@ enum class ParamId : int {
 	LFO2_SYNC,
 	LFO2_DIV,
 	PITCH_DRIFT,
+	UNISON_VOICES, // discrete: copies of the oscillator pair per note, 1..7
+	UNISON_DETUNE,
+	UNISON_SPREAD,
 	// Explicit value so the check:conventions regex sees this layer too
 	// (an implicit trailing member is invisible to it). Append-only.
-	PARAM_COUNT = 44,
+	PARAM_COUNT = 47,
 };
 
 class SynthEngine {
@@ -88,6 +91,9 @@ class SynthEngine {
 		float velocity = 127.f;
 		uint64_t age = 0;
 		float frequencyBuf[MAX_FRAMES] = {};
+		// Polyphony compensation, per voice (see compAlpha below).
+		float compGain = 1.f;
+		bool compSnap = true;
 
 		VoiceSlot(float sampleRate, float renderFrames)
 			: kernel(sampleRate, renderFrames) {}
@@ -125,13 +131,22 @@ class SynthEngine {
 	float lastLfo2ModAmount = 0.f;
 	float smoothedSpread = 0.f;
 	float smoothedWidth = 0.f;
+	float smoothedUnisonDetune = 0.f;
+	float smoothedUnisonSpread = 0.f;
 
-	// Polyphony compensation: the voice sum is scaled by 1/sqrt(active
-	// voices), so chords grow roughly equal-power (+~4 dB for six notes)
-	// instead of linearly (+13 dB measured) and stop towering over the mono
-	// instruments. One-pole smoothed (~20 ms) so notes joining or leaving
-	// never step the level of already-sounding voices.
-	float compGain = 1.f;
+	// Polyphony compensation: the voice sum is scaled by 1/sqrt(N), so
+	// chords grow roughly equal-power (+~4 dB for six notes) instead of
+	// linearly (+13 dB measured) and stop towering over the mono
+	// instruments. N is the number of voices that MATTER, not a head-count
+	// (see process): a dying release tail no longer ducks the note played
+	// over it.
+	// The gain is held PER VOICE. A sounding voice glides to the new target
+	// (one-pole, ~20 ms), so notes joining or leaving never step its level;
+	// a voice starting from silence is BORN at the target (VoiceSlot
+	// compSnap), because it has no level to step. With one shared, smoothed
+	// gain a chord struck in one block played its first milliseconds
+	// uncompensated: six phase-locked saws peaked at +11.3 dBFS (measured)
+	// before the gain came down.
 	float compAlpha = 0.001f;
 	float compBuf[MAX_FRAMES] = {};
 
@@ -224,17 +239,32 @@ public:
 		// instead of snapping the pan gains.
 		smoothedSpread += 0.3f * (params[pi(ParamId::STEREO_SPREAD)] - smoothedSpread);
 		smoothedWidth += 0.3f * (params[pi(ParamId::STEREO_WIDTH)] - smoothedWidth);
+		smoothedUnisonDetune += 0.3f * (params[pi(ParamId::UNISON_DETUNE)] - smoothedUnisonDetune);
+		smoothedUnisonSpread += 0.3f * (params[pi(ParamId::UNISON_SPREAD)] - smoothedUnisonSpread);
+		// A raw 0 (an engine that has not been sent the param yet) reads
+		// as 1: unison off.
+		uint32_t unisonVoices = static_cast<uint32_t>(std::clamp(
+			std::lround(params[pi(ParamId::UNISON_VOICES)]), 1L,
+			static_cast<long>(PolyTicksConstants::unisonMaxVoices)));
 
-		// Releasing tails count too — they still carry energy into the sum.
-		int activeVoices = 0;
+		// Effective voice count = total envelope power over the loudest
+		// voice's power (a participation ratio). Voices at the same level
+		// count one each, so a chord is compensated exactly as before and —
+		// because the ratio ignores a common scale — its own decay is never
+		// "compensated" back up. A tail at a tenth of the level counts a
+		// hundredth of a voice: counting heads, a 16th-note line with any
+		// release played every note 2-4 dB under the first (measured).
+		float envPower = 0.f;
+		float loudestPower = 0.f;
 		for (auto &slot : voices) {
-			if (slot.active) ++activeVoices;
+			if (!slot.active) continue;
+			float level = slot.kernel.envelopeLevel();
+			float power = level * level;
+			envPower += power;
+			loudestPower = std::max(loudestPower, power);
 		}
-		float compTarget = 1.f / std::sqrt(static_cast<float>(std::max(1, activeVoices)));
-		for (unsigned s = 0; s < renderFrames; ++s) {
-			compGain += compAlpha * (compTarget - compGain);
-			compBuf[s] = compGain;
-		}
+		float effectiveVoices = (loudestPower > 1e-10f) ? envPower / loudestPower : 1.f;
+		float compTarget = 1.f / std::sqrt(std::max(1.f, effectiveVoices));
 
 		// Tempo sync, once per block and shared by every voice: each synced
 		// LFO's absolute clock phase at block start + per-sample increment.
@@ -297,15 +327,29 @@ public:
 			block.lfo2SyncInc = lfo2Sync.incPerSample;
 			block.lfo2SyncHz = lfo2Sync.hz;
 			block.pitchDrift = params[pi(ParamId::PITCH_DRIFT)];
+			block.unisonVoices = unisonVoices;
+			block.unisonDetune = smoothedUnisonDetune;
+			block.unisonSpread = smoothedUnisonSpread;
 
 			slot.kernel.setParameters(reinterpret_cast<uintptr_t>(&block));
 			slot.kernel.process(reinterpret_cast<uintptr_t>(voiceOutputBuf), stereoChannels);
+
+			if (slot.compSnap) {
+				slot.compGain = compTarget;
+				slot.compSnap = false;
+			}
+			float gain = slot.compGain;
+			for (unsigned s = 0; s < renderFrames; ++s) {
+				gain += compAlpha * (compTarget - gain);
+				compBuf[s] = gain;
+			}
+			slot.compGain = gain;
 
 			for (unsigned ch = 0; ch < stereoChannels; ++ch) {
 				const float *voiceChannel = voiceOutputBuf + ch * renderFrames;
 				float *outputChannel = output + ch * renderFrames;
 				for (unsigned s = 0; s < renderFrames; ++s) {
-					outputChannel[s] += voiceChannel[s];
+					outputChannel[s] += voiceChannel[s] * compBuf[s];
 				}
 			}
 
@@ -313,13 +357,6 @@ public:
 				slot.active = false;
 				slot.releasing = false;
 				slot.midiNote = -1;
-			}
-		}
-
-		for (unsigned ch = 0; ch < stereoChannels; ++ch) {
-			float *outputChannel = output + ch * renderFrames;
-			for (unsigned s = 0; s < renderFrames; ++s) {
-				outputChannel[s] *= compBuf[s];
 			}
 		}
 
@@ -441,8 +478,12 @@ private:
 
 		// A stolen voice is still audible — retrigger keeps it continuous. A
 		// free slot gets the full reset (repeatable phase-locked transients).
-		if (free) target->kernel.reset(driftAmount());
-		else target->kernel.retrigger();
+		if (free) {
+			target->kernel.reset(driftAmount());
+			target->compSnap = true;
+		} else {
+			target->kernel.retrigger();
+		}
 		target->midiNote = midi;
 		target->active = true;
 		target->releasing = false;
@@ -506,8 +547,12 @@ private:
 		if (!wasActive || isRetrigger()) {
 			// Includes the release-tail case (active but releasing): the voice
 			// is still audible, so re-attack instead of resetting to zero.
-			if (wasSounding) monoSlot().kernel.retrigger();
-			else monoSlot().kernel.reset(driftAmount());
+			if (wasSounding) {
+				monoSlot().kernel.retrigger();
+			} else {
+				monoSlot().kernel.reset(driftAmount());
+				monoSlot().compSnap = true;
+			}
 		}
 	}
 

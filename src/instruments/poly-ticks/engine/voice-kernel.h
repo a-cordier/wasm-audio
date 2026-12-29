@@ -28,9 +28,11 @@
 #include "sub-oscillator.h"
 #include "waveshaper.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace wasm_audio {
 namespace Voice {
@@ -135,6 +137,11 @@ namespace Voice {
 		float lfo2SyncHz;
 		// Continuous pitch drift depth (appended), raw 0..127.
 		float pitchDrift;
+		// Unison (appended): copies of the oscillator pair per note, then
+		// their detune and stereo fan, raw 0..127.
+		uint32_t unisonVoices;
+		float unisonDetune;
+		float unisonSpread;
 	};
 
 	class Kernel {
@@ -158,7 +165,18 @@ namespace Voice {
 			cutoffEnvelope(Envelope::Kernel{ sampleRate, 1.f, 0.f, 0.01f, 2.f, 0.f }),
 			state(State::DISPOSED),
 			sampleRate(sampleRate),
-			renderFrames(renderFrames) {}
+			renderFrames(renderFrames) {
+			driveBlendAlpha = 1.f - std::exp(-1.f / (0.005f * sampleRate));
+			unisonAlpha = driveBlendAlpha;
+			extras.reserve(PolyTicksConstants::unisonMaxVoices - 1);
+			for (int i = 1; i < PolyTicksConstants::unisonMaxVoices; ++i) {
+				extras.emplace_back(sampleRate);
+			}
+			// RC decay + exponential release (dsp/envelope.h Shape). The
+			// cutoff envelope decays to zero, where the two shapes are the
+			// same curve, so it stays on the original.
+			amplitudeEnvelope.setShape(Envelope::Shape::RC);
+		}
 
 		// Writes planar channels: channel n starts at outputPtr + n * renderFrames,
 		// matching the layout the worklet reads back out of the WASM heap.
@@ -219,6 +237,10 @@ namespace Voice {
 			subOsc.setOsc1Mode(static_cast<Oscillator::Mode>(block->osc1Mode));
 			osc2.setMode(static_cast<Oscillator::Mode>(block->osc2Mode));
 			subOsc.setOsc2Mode(static_cast<Oscillator::Mode>(block->osc2Mode));
+			for (auto &copy : extras) {
+				copy.osc1.setMode(static_cast<Oscillator::Mode>(block->osc1Mode));
+				copy.osc2.setMode(static_cast<Oscillator::Mode>(block->osc2Mode));
+			}
 			filter.setMode(static_cast<Filter::Mode>(block->filterMode));
 			setRouting(static_cast<OscRouting>(block->oscRouting));
 			lfo1.setMode(static_cast<Oscillator::Mode>(block->lfo1Mode));
@@ -276,6 +298,13 @@ namespace Voice {
 			osc1Pan = computePanGains(-width);
 			osc2Pan = computePanGains(width);
 			voicePan = computePanGains(std::max(-1.f, std::min(1.f, block->pan)));
+
+			// Squared taper on the detune: most of the throw sits in the
+			// 0-15 cent band where a stack thickens without going sour.
+			float detuneT = zeroOneRange.map(block->unisonDetune, midiRange);
+			layoutUnison(static_cast<int>(block->unisonVoices),
+			             detuneT * detuneT * PolyTicksConstants::unisonMaxCents,
+			             zeroOneRange.map(block->unisonSpread, midiRange));
 		}
 
 		void setOsc1Mode(Oscillator::Mode newMode) {
@@ -411,6 +440,13 @@ namespace Voice {
 			return state == State::STOPPED;
 		}
 
+		// The amplitude envelope's level at the end of the last block (1 on
+		// a voice that was just triggered, so its attack is counted before
+		// it sounds). Read by the engine's polyphony compensation.
+		float envelopeLevel() const {
+			return lastEnvLevel;
+		}
+
 		void reset() {
 			reset(0.f);
 		}
@@ -437,9 +473,28 @@ namespace Voice {
 			osc2.reset(drift * osc2.randomPhase());
 			lfo1.reset(drift * lfo1.randomPhase());
 			lfo2.reset(drift * lfo2.randomPhase());
+			// Unison copies start on FIXED phase offsets (constants.h
+			// unisonStartPhase): started together, N copies sum coherently
+			// for as long as the detune takes to pull them apart — a
+			// +sqrt(N) thump on every note (+8.5 dB at 7), the spike the
+			// polyphony compensation was reworked to remove. The offsets
+			// put the stack at its long-run level from the first sample
+			// and keep every note identical; PHASE randomises them on top,
+			// as it does the main pair.
+			for (size_t i = 0; i < extras.size(); ++i) {
+				float fan = PolyTicksConstants::unisonStartPhase[i] * Constants::twoPi;
+				extras[i].osc1.reset(fan + drift * extras[i].osc1.randomPhase());
+				extras[i].osc2.reset(fan + drift * extras[i].osc2.randomPhase());
+			}
+			unisonSnap = true;
 			subOsc.reset(drift);
 			noise.reset();
 			filter.reset();
+			driveLeft.reset();
+			driveRight.reset();
+			dryLeft.fill(0.f);
+			dryRight.fill(0.f);
+			driveSnap = true;
 			decimatorLeft.reset();
 			decimatorRight.reset();
 			dcBlockerLeft.reset();
@@ -460,6 +515,10 @@ namespace Voice {
 			float oscSampleRate = (routing == OscRouting::MIX) ? sampleRate : sampleRate * 2.f;
 			osc1.setSampleRate(oscSampleRate);
 			osc2.setSampleRate(oscSampleRate);
+			for (auto &copy : extras) {
+				copy.osc1.setSampleRate(oscSampleRate);
+				copy.osc2.setSampleRate(oscSampleRate);
+			}
 			decimatorLeft.reset();
 			decimatorRight.reset();
 		}
@@ -479,6 +538,16 @@ namespace Voice {
 			subOsc.setOsc2CentShift(sampleParameters.osc2CentShift);
 			osc2.setDutyCycle(sampleParameters.osc2Cycle);
 			subOsc.setOsc2Cycle(sampleParameters.osc2Cycle);
+			for (int i = 0; i < activeExtras; ++i) {
+				UnisonCopy &copy = extras[i];
+				copy.osc1.setSemiShift(sampleParameters.osc1SemiShift);
+				copy.osc1.setCentShift(sampleParameters.osc1CentShift);
+				copy.osc1.setDutyCycle(sampleParameters.osc1Cycle);
+				copy.osc2.setSemiShift(sampleParameters.osc2SemiShift);
+				copy.osc2.setCentShift(sampleParameters.osc2CentShift);
+				copy.osc2.setDutyCycle(sampleParameters.osc2Cycle);
+			}
+			advanceUnisonGains();
 			amplitudeEnvelope.setAttackTime(sampleParameters.amplitudeEnvelopeAttack);
 			amplitudeEnvelope.setDecayTime(sampleParameters.amplitudeEnvelopeDecay);
 			amplitudeEnvelope.setSustainLevel(sampleParameters.amplitudeEnvelopeSustain);
@@ -488,19 +557,33 @@ namespace Voice {
 		}
 
 		StereoSample computeSample() {
-			StereoSample raw = computeRawSample();
+			// DRIVE sits AHEAD of the filter (the mixer-overdrive position):
+			// the filter then rounds off the harmonics the saturator makes,
+			// which is what reads as weight instead of fizz. It used to be a
+			// 1x soft clipper after the filter.
+			StereoSample driven = applyDrive(computeRawSample());
 
 			float filteredLeft = 0.f;
 			float filteredRight = 0.f;
-			filter.nextSample(raw.left, raw.right,
+			filter.nextSample(driven.left, driven.right,
 			                  sampleParameters.cutoff, sampleParameters.resonance,
 			                  filteredLeft, filteredRight);
 
-			float shapedLeft = Waveshaper::softClip(filteredLeft, sampleParameters.overdrive);
-			float shapedRight = Waveshaper::softClip(filteredRight, sampleParameters.overdrive);
+			// With the drive ahead of the filter nothing bounds what the
+			// filter adds on top: a resonant peak rode a hotter, squarer
+			// input straight past full scale (+3.9 dBFS measured at full
+			// drive). A soft limit after the filter makes the resonance
+			// compress into the body instead, as it does on monolog. It
+			// carries no gain of its own, engages only with DRIVE, and its
+			// ceiling follows the drive's (infinite at 0, so it fades in).
+			if (driveLimit > 0.f) {
+				float inverse = 1.f / driveLimit;
+				filteredLeft = driveLimit * Waveshaper::tanhPade(filteredLeft * inverse);
+				filteredRight = driveLimit * Waveshaper::tanhPade(filteredRight * inverse);
+			}
 
-			float cleanLeft = dcBlockerLeft.process(shapedLeft);
-			float cleanRight = dcBlockerRight.process(shapedRight);
+			float cleanLeft = dcBlockerLeft.process(filteredLeft);
+			float cleanRight = dcBlockerRight.process(filteredRight);
 
 			// voiceGain: per-voice headroom, working with the ENGINE's
 			// 1/sqrt(N) polyphony compensation on the sum (synth-engine.h) —
@@ -528,15 +611,81 @@ namespace Voice {
 			// sub that re-enters against already-free-running mains).
 			float subOscSample = 0.f;
 			if (subLevel > 0.f) {
-				subOsc.setOsc2Amplitude(sampleParameters.osc2Amplitude);
+				subOsc.setMix(sampleParameters.osc1Amplitude, sampleParameters.osc2Gain);
 				subOscSample = subOsc.nextSample(sampleParameters.frequency) * subLevel;
 			}
 			float centre = subOscSample + noiseSample;
 
-			float headroom = 1.f - subLevel;
+			// The sub ADDS under the mains. It used to duck them by
+			// (1 - subLevel), which made SUB a crossfade: measured, the
+			// band below 150 Hz did not move from 0 to half throw and the
+			// whole voice got 1.2 dB quieter — the knob took away as much
+			// as it gave.
 			return StereoSample{
-				headroom * pair.left + centre,
-				headroom * pair.right + centre,
+				pair.left + centre,
+				pair.right + centre,
+			};
+		}
+
+		// Pre-filter drive: y = c * tanh(G * x / c), run at 2x (house rule:
+		// waveshapers are oversampled).
+		//   G = (1 + d) / (1 - d) is the small-signal gain — exactly the old
+		//       soft clipper's, so a preset's drive setting pushes as hard as
+		//       it did.
+		//   c = ceilingFloor + ceilingKnee / k (k = G - 1) is the ceiling. It
+		//       runs off to infinity as the knob reaches 0, so the stage
+		//       tends to a plain wire there instead of stepping in with a
+		//       fixed amount of colour, and settles on ceilingFloor as the
+		//       knob rises.
+		// At exactly 0 the oversampler is skipped altogether: no cost, and
+		// none of the top-octave loss its half-band filters carry. The dry
+		// path runs through a short delay beside the oversampler's own
+		// latency, and the two crossfade over ~5 ms, so a knob or an
+		// automation lane crossing zero mid-note never ticks.
+		StereoSample applyDrive(const StereoSample &raw) {
+			StereoSample dry{ dryLeft[dryIndex], dryRight[dryIndex] };
+			dryLeft[dryIndex] = raw.left;
+			dryRight[dryIndex] = raw.right;
+			dryIndex = (dryIndex + 1) % DRY_DELAY;
+
+			float d = sampleParameters.overdrive;
+			float target = (d > 0.f) ? 1.f : 0.f;
+			if (driveSnap) {
+				// Fresh voice: start where the knob is, so an attack is never
+				// half-driven for the length of the crossfade.
+				driveBlend = target;
+				driveSnap = false;
+			} else {
+				driveBlend += driveBlendAlpha * (target - driveBlend);
+			}
+			driveLimit = 0.f;
+			if (target == 0.f && driveBlend < 1e-4f) {
+				if (driveBlend != 0.f) {
+					driveBlend = 0.f;
+					driveLeft.reset();
+					driveRight.reset();
+				}
+				return dry;
+			}
+
+			bool linear = d <= 0.f;
+			float ceiling = 1.f;
+			float gainOverCeiling = 1.f;
+			if (!linear) {
+				float gain = (1.f + d) / (1.f - d);
+				ceiling = PolyTicksConstants::driveCeilingFloor
+					+ PolyTicksConstants::driveCeilingKnee / (gain - 1.f);
+				gainOverCeiling = gain / ceiling;
+				driveLimit = ceiling * PolyTicksConstants::driveLimitRatio;
+			}
+			auto shape = [=](float x) {
+				return linear ? x : ceiling * Waveshaper::tanhPade(x * gainOverCeiling);
+			};
+			float wetLeft = driveLeft.process(raw.left, shape);
+			float wetRight = driveRight.process(raw.right, shape);
+			return StereoSample{
+				dry.left + driveBlend * (wetLeft - dry.left),
+				dry.right + driveBlend * (wetRight - dry.right),
 			};
 		}
 
@@ -552,8 +701,24 @@ namespace Voice {
 			};
 		}
 
+		// The unison stack: the main pair plus the copies in play, each at
+		// its own detune ratio and stereo gains. With UNISON at 1 the ratio
+		// and both gains are exactly 1.f and no copy runs, so the output is
+		// bit-identical to the single pair it replaces.
 		StereoSample computeOscPair() {
 			float frequency = sampleParameters.frequency;
+			StereoSample pair = computePair(osc1, osc2, frequency * mainRatio);
+			StereoSample out{ pair.left * mainGain.left, pair.right * mainGain.right };
+			for (int i = 0; i < activeExtras; ++i) {
+				UnisonCopy &copy = extras[i];
+				pair = computePair(copy.osc1, copy.osc2, frequency * copy.ratio);
+				out.left += pair.left * copy.gain.left;
+				out.right += pair.right * copy.gain.right;
+			}
+			return out;
+		}
+
+		StereoSample computePair(Oscillator::Kernel &osc1, Oscillator::Kernel &osc2, float frequency) {
 			float osc1Sample = osc1.nextSample(frequency);
 			float osc2Sample = 0.f;
 
@@ -588,7 +753,7 @@ namespace Voice {
 			}
 
 			float a = primary * sampleParameters.osc1Amplitude;
-			float b = secondary * sampleParameters.osc2Amplitude;
+			float b = secondary * sampleParameters.osc2Gain;
 
 			// Opposing pan positions on the two oscillators: combined with the
 			// osc2 cent detune this buys real stereo width without a second
@@ -598,6 +763,111 @@ namespace Voice {
 				a * osc1Pan.left + b * osc2Pan.left,
 				a * osc1Pan.right + b * osc2Pan.right,
 			};
+		}
+
+		// Where copy `slot` of `count` sits, -1..1. Slots run from the
+		// centre outwards (0 is the main pair), so raising the count fades
+		// new copies in at the edges and never moves the one on pitch.
+		// Odd counts keep a copy dead centre; even counts straddle it.
+		static float unisonPosition(int slot, int count) {
+			if (count < 2) return 0.f;
+			float span = static_cast<float>(count - 1);
+			if (count & 1) {
+				if (slot == 0) return 0.f;
+				float magnitude = static_cast<float>((slot + 1) / 2) * 2.f / span;
+				return (slot & 1) ? -magnitude : magnitude;
+			}
+			float magnitude = static_cast<float>(2 * (slot / 2) + 1) / span;
+			return (slot & 1) ? magnitude : -magnitude;
+		}
+
+		// Per block: every copy's detune ratio and stereo gain targets.
+		//   detune  the copies bunch towards the centre (|position|^shape)
+		//           and the sharp side sits a hair short of the flat one.
+		//           Evenly spaced, mirrored detunes all drift back into
+		//           phase together and the whole stack swells and collapses
+		//           on a fixed cycle; uneven spacing never realigns.
+		//   pan     by distance from the centre, sides alternating with each
+		//           pair outwards, so both channels carry flat AND sharp
+		//           copies (flat-left / sharp-right pulls the image
+		//           sideways as the detune opens).
+		//   level   1/sqrt(count): detuned copies are uncorrelated, so the
+		//           stack holds the power of the one oscillator it replaces
+		//           — UNISON thickens and widens, the level stays put.
+		void layoutUnison(int count, float cents, float spread) {
+			count = std::max(1, std::min(count, PolyTicksConstants::unisonMaxVoices));
+			float level = 1.f / std::sqrt(static_cast<float>(count));
+			int rendered = 0;
+			for (int slot = 0; slot < PolyTicksConstants::unisonMaxVoices; ++slot) {
+				float &ratio = (slot == 0) ? mainRatio : extras[slot - 1].ratio;
+				PanGains &target = (slot == 0) ? mainTarget : extras[slot - 1].target;
+				const PanGains &gain = (slot == 0) ? mainGain : extras[slot - 1].gain;
+				PanGains next{ 0.f, 0.f };
+				if (count == 1) {
+					// Exactly the single pair: unit ratio, unit gains.
+					if (slot == 0) {
+						ratio = 1.f;
+						next = PanGains{ 1.f, 1.f };
+					}
+				} else if (slot < count) {
+					float position = unisonPosition(slot, count);
+					float magnitude = std::fabs(position);
+					float detune = std::pow(magnitude, PolyTicksConstants::unisonDetuneShape);
+					detune = (position < 0.f) ? -detune : detune * PolyTicksConstants::unisonAsymmetry;
+					ratio = (detune == 0.f) ? 1.f : std::exp2(cents * detune * (1.f / 1200.f));
+					// Pair index from the centre; odd pairs swap sides.
+					int pair = (count & 1) ? (slot + 1) / 2 : slot / 2;
+					float side = (pair & 1) ? -position : position;
+					PanGains pan = computePanGains(side * spread);
+					next = PanGains{ level * pan.left, level * pan.right };
+				}
+				if (next.left != target.left || next.right != target.right) {
+					target = next;
+					unisonMoving = true;
+				}
+				if (slot > 0 && (target.left != 0.f || target.right != 0.f
+				                 || gain.left != 0.f || gain.right != 0.f)) {
+					rendered = slot;
+				}
+			}
+			activeExtras = rendered;
+		}
+
+		// Per sample: gains glide to their targets (~5 ms), so stepping the
+		// count or sweeping the spread mid-note never clicks. A fresh voice
+		// is born on its targets. Costs nothing once settled.
+		void advanceUnisonGains() {
+			if (unisonSnap) {
+				mainGain = mainTarget;
+				for (auto &copy : extras) copy.gain = copy.target;
+				unisonSnap = false;
+				unisonMoving = false;
+				return;
+			}
+			if (!unisonMoving) return;
+			bool moving = glideGain(mainGain, mainTarget);
+			for (auto &copy : extras) {
+				moving = glideGain(copy.gain, copy.target) || moving;
+			}
+			unisonMoving = moving;
+		}
+
+		bool glideGain(PanGains &gain, const PanGains &target) const {
+			bool left = glideGain(gain.left, target.left);
+			bool right = glideGain(gain.right, target.right);
+			return left || right;
+		}
+
+		// Lands exactly on the target (a one-pole alone never does), so a
+		// settled gain of 1 or 0 is bit-exact.
+		bool glideGain(float &gain, float target) const {
+			if (gain == target) return false;
+			gain += unisonAlpha * (target - gain);
+			if (std::fabs(target - gain) < 1e-5f) {
+				gain = target;
+				return false;
+			}
+			return true;
 		}
 
 		void applyModulations() {
@@ -636,10 +906,17 @@ namespace Voice {
 			applyLFO(lfo1Destination, lfo1Mod);
 			applyLFO(lfo2Destination, lfo2Mod);
 			sampleParameters.cutoff = cutoffRange.clamp(sampleParameters.cutoff + cutoffMod);
-			// Re-derive the crossfade AFTER modulation: an LFO on the mix
+			// Derive the crossfade AFTER modulation: an LFO on the mix
 			// otherwise amplitude-modulates osc2 over a stale osc1 instead of
 			// crossfading, and the total level pumps.
-			sampleParameters.osc1Amplitude = 1.f - sampleParameters.osc2Amplitude;
+			// Equal-power (cos/sin), not linear: two detuned oscillators are
+			// uncorrelated, so a linear 50/50 blend summed to half the power
+			// of either alone (measured -4 dB) — detuning, the fat move, was
+			// the quiet setting. Both ends are exact (1/0 and 0/1), so a
+			// patch with the mix at either end is untouched.
+			float mixAngle = sampleParameters.osc2Amplitude * Constants::halfPi;
+			sampleParameters.osc1Amplitude = Oscillator::SineTable::lookup(mixAngle + Constants::halfPi);
+			sampleParameters.osc2Gain = Oscillator::SineTable::lookup(mixAngle);
 		}
 
 		void applyLFO(LfoDestination destination, float mod) {
@@ -695,6 +972,29 @@ namespace Voice {
 
 		Oscillator::Kernel osc1;
 		Oscillator::Kernel osc2;
+
+		// Unison: the main pair above is slot 0; these are slots 1..max-1.
+		struct UnisonCopy {
+			Oscillator::Kernel osc1;
+			Oscillator::Kernel osc2;
+			float ratio = 1.f;
+			PanGains target{ 0.f, 0.f };
+			PanGains gain{ 0.f, 0.f };
+
+			explicit UnisonCopy(float sampleRate) :
+				osc1(Oscillator::Kernel{ sampleRate }),
+				osc2(Oscillator::Kernel{ sampleRate }) {}
+		};
+		std::vector<UnisonCopy> extras;
+		// Copies to render this block: those in the stack or still fading out.
+		int activeExtras = 0;
+		float mainRatio = 1.f;
+		PanGains mainTarget;
+		PanGains mainGain;
+		float unisonAlpha;
+		bool unisonSnap = true;
+		bool unisonMoving = false;
+
 		Oscillator::NoiseKernel noise;
 		SubOsc subOsc;
 
@@ -725,6 +1025,20 @@ namespace Voice {
 
 		HalfBandDecimator decimatorLeft;
 		HalfBandDecimator decimatorRight;
+
+		// Pre-filter drive (applyDrive). The oversampler's round trip is 2.5
+		// samples; 3 is the nearest whole delay for the dry path.
+		static constexpr int DRY_DELAY = 3;
+		Oversampler2x driveLeft;
+		Oversampler2x driveRight;
+		std::array<float, DRY_DELAY> dryLeft{};
+		std::array<float, DRY_DELAY> dryRight{};
+		int dryIndex = 0;
+		float driveBlend = 0.f;
+		float driveBlendAlpha;
+		bool driveSnap = true;
+		// Post-filter soft-limit ceiling for this sample; 0 = off.
+		float driveLimit = 0.f;
 
 		Envelope::Kernel cutoffEnvelope;
 

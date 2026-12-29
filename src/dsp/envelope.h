@@ -36,6 +36,36 @@ namespace Envelope {
 		LINEAR
 	};
 
+	// How the decay and release stages move (Kernel::setShape).
+	//   RAMP: the original timelines. Decay interpolates geometrically from
+	//         peak to sustain over the whole decay time — a true exponential
+	//         only when sustain is 0, close to a straight line otherwise —
+	//         and release is a straight line to zero.
+	//   RC:   what a capacitor does. Decay closes the gap to sustain by a
+	//         fixed fraction per sample, so it drops fast and then settles:
+	//         the note keeps a transient whatever the sustain level. Release
+	//         is exponential: the body clears at once and a quiet tail
+	//         lingers, instead of the body holding and then stopping dead.
+	// RAMP stays the default, so an engine that does not opt in is
+	// bit-identical to what it was.
+	enum class Shape {
+		RAMP,
+		RC
+	};
+
+	// RC decay: the gap to sustain shrinks to this fraction over the decay
+	// time. 1e-6 is the level the RAMP decay reaches at the same moment with
+	// sustain at 0, so for those patches the two shapes are the same curve.
+	constexpr float rcDecaySpan = 1e-6f;
+	// RC release: falls 60 dB over this many release times. 2 keeps the
+	// -26 dB point — about where a note stops reading as sounding — where
+	// the straight-line release put it (0.87 against 0.95 of the knob time).
+	constexpr float rcReleaseStretch = 2.f;
+	// An RC stage never arrives, so it ends inside these distances: decay
+	// parks on sustain, release stops the voice (-80 dB).
+	constexpr float rcDecaySettled = 1e-5f;
+	constexpr float rcReleaseFloor = 1e-4f;
+
 	inline float epsilonIfZero(float x) {
 		return x == 0 ? Constants::epsilon : x;
 	}
@@ -132,9 +162,18 @@ namespace Envelope {
 		Kernel(float sampleRate, float peakLevel, float sustainLevel, float attackTime, float decayTime, float releaseTime) :
 			stage(Stage::OFF),
 			sampleRate(sampleRate),
+			peakLevel(peakLevel),
+			sustainLevel(sustainLevel),
 			attackTimeLine(TimeLine(RampType::LINEAR, attackTime * sampleRate, 0.f, peakLevel, Stage::ATTACK, Stage::DECAY)),
 			decayTimeLine(TimeLine(RampType::EXPONENTIAL, decayTime * sampleRate, peakLevel, sustainLevel, Stage::DECAY, Stage::SUSTAIN)),
-			releaseTimeLine(TimeLine(RampType::LINEAR, releaseTime * sampleRate, sustainLevel, 0.f, Stage::RELEASE, Stage::DONE)) {}
+			releaseTimeLine(TimeLine(RampType::LINEAR, releaseTime * sampleRate, sustainLevel, 0.f, Stage::RELEASE, Stage::DONE)) {
+			setRcDecayTime(decayTime);
+			setRcReleaseTime(releaseTime);
+		}
+
+		void setShape(Shape newShape) {
+			shape = newShape;
+		}
 
 		float nextLevel() {
 			switch (stage) {
@@ -143,10 +182,38 @@ namespace Envelope {
 					stage = attackTimeLine.next();
 					return level;
 				case Stage::DECAY:
+					if (shape == Shape::RC) {
+						if (decayFresh) {
+							// Same first sample as the timeline: the attack
+							// ramp stops one step short and decay opens ON
+							// the peak.
+							decayFresh = false;
+							level = peakLevel;
+							return level;
+						}
+						// Aimed at the LIVE sustain level, so a sustain move
+						// mid-decay bends the curve instead of stepping it.
+						level = sustainLevel + (level - sustainLevel) * rcDecayCoef;
+						if (std::fabs(level - sustainLevel) < rcDecaySettled) {
+							level = sustainLevel;
+							stage = Stage::SUSTAIN;
+						}
+						return level;
+					}
 					level = decayTimeLine.computeLevel();
 					stage = decayTimeLine.next();
 					return level;
 				case Stage::RELEASE:
+					if (shape == Shape::RC) {
+						// From wherever the note is: no anchor to set, so a
+						// release-time move mid-tail is just a new slope.
+						level *= rcReleaseCoef;
+						if (level < rcReleaseFloor) {
+							level = 0.f;
+							stage = Stage::DONE;
+						}
+						return level;
+					}
 					level = releaseTimeLine.computeLevel();
 					stage = releaseTimeLine.next();
 					return level;
@@ -166,6 +233,7 @@ namespace Envelope {
 			attackTimeLine.reset();
 			decayTimeLine.reset();
 			releaseTimeLine.reset();
+			decayFresh = true;
 			stage = Stage::ATTACK;
 		}
 
@@ -187,13 +255,16 @@ namespace Envelope {
 
 		void setDecayTime(float seconds) {
 			decayTimeLine.setSampleCount(seconds * sampleRate);
+			setRcDecayTime(seconds);
 		}
 
 		void setReleaseTime(float seconds) {
 			releaseTimeLine.setSampleCount(seconds * sampleRate);
+			setRcReleaseTime(seconds);
 		}
 
 		void setSustainLevel(float newLevel) {
+			sustainLevel = newLevel;
 			decayTimeLine.setEndLevel(newLevel);
 			// Never re-anchor a running release: enterReleaseStage captured the
 			// level the note actually had, and stomping it back to the sustain
@@ -210,6 +281,7 @@ namespace Envelope {
 		}
 
 		void setPeakLevel(float level) {
+			peakLevel = level;
 			attackTimeLine.setEndLevel(level);
 			decayTimeLine.setStartLevel(level);
 		}
@@ -230,13 +302,37 @@ namespace Envelope {
 			attackTimeLine.reset();
 			decayTimeLine.reset();
 			releaseTimeLine.reset();
+			decayFresh = true;
 			stage = Stage::OFF;
 			level = 0.f;
 		}
 
 		private:
+		// The setters run every sample from the engines' parameter fan-out,
+		// so each coefficient is recomputed only when its time moves.
+		void setRcDecayTime(float seconds) {
+			if (seconds == rcDecaySeconds) return;
+			rcDecaySeconds = seconds;
+			rcDecayCoef = std::exp(std::log(rcDecaySpan) / std::max(1.f, seconds * sampleRate));
+		}
+
+		void setRcReleaseTime(float seconds) {
+			if (seconds == rcReleaseSeconds) return;
+			rcReleaseSeconds = seconds;
+			rcReleaseCoef = std::exp(std::log(1e-3f) / std::max(1.f, rcReleaseStretch * seconds * sampleRate));
+		}
+
 		float sampleRate;
 		float level = 0.f;
+		float peakLevel;
+		float sustainLevel;
+
+		Shape shape = Shape::RAMP;
+		bool decayFresh = true;
+		float rcDecaySeconds = -1.f;
+		float rcDecayCoef = 0.f;
+		float rcReleaseSeconds = -1.f;
+		float rcReleaseCoef = 0.f;
 
 		Stage stage;
 		TimeLine attackTimeLine;

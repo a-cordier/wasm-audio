@@ -1371,4 +1371,142 @@ export const PresetOptions = new SelectOptions([
       },
     },
   },
+  {
+    name: "WIDE STACK",
+    value: {
+      osc1: {
+        mode: { value: 1 },
+        semiShift: { value: 63.5 },
+        centShift: { value: 63.5 },
+        cycle: { value: 63.5 },
+      },
+      osc2: {
+        mode: { value: 1 },
+        semiShift: { value: 63.5 },
+        centShift: { value: 63.5 },
+        cycle: { value: 63.5 },
+      },
+      osc2Amplitude: { value: 0 },
+      noiseLevel: { value: 0 },
+      envelope: {
+        attack: { value: 4 },
+        decay: { value: 40 },
+        sustain: { value: 100 },
+        release: { value: 44 },
+      },
+      filter: {
+        mode: { value: 1 },
+        cutoff: { value: 104 },
+        resonance: { value: 10 },
+        drive: { value: 20 },
+      },
+      cutoffMod: {
+        attack: { value: 0 },
+        decay: { value: 50 },
+        amount: { value: 18 },
+        velocity: { value: 30 },
+      },
+      lfo1: {
+        mode: { value: 0 },
+        destination: { value: 0 },
+        frequency: { value: 0 },
+        modAmount: { value: 0 },
+      },
+      lfo2: {
+        mode: { value: 0 },
+        destination: { value: 2 },
+        frequency: { value: 0 },
+        modAmount: { value: 0 },
+      },
+      voiceConfig: {
+        voiceMode: { value: VoiceMode.POLY },
+        glideTime: { value: 0 },
+        retrigger: { value: 1 },
+      },
+      routing: {
+        routing: { value: 0 },
+        fmIndex: { value: 0 },
+        subLevel: { value: 30 },
+      },
+      space: {
+        spread: { value: 30 },
+        width: { value: 0 },
+        drift: { value: 40 },
+      },
+      unison: {
+        voices: { value: 7 },
+        detune: { value: 56 },
+        spread: { value: 110 },
+      },
+    },
+  },
+  {
+    name: "THICK BASS",
+    value: {
+      osc1: {
+        mode: { value: 1 },
+        semiShift: { value: 63.5 },
+        centShift: { value: 63.5 },
+        cycle: { value: 63.5 },
+      },
+      osc2: {
+        mode: { value: 2 },
+        semiShift: { value: 31.75 },
+        centShift: { value: 63.5 },
+        cycle: { value: 63.5 },
+      },
+      osc2Amplitude: { value: 40 },
+      noiseLevel: { value: 0 },
+      envelope: {
+        attack: { value: 0 },
+        decay: { value: 30 },
+        sustain: { value: 92 },
+        release: { value: 14 },
+      },
+      filter: {
+        mode: { value: 1 },
+        cutoff: { value: 62 },
+        resonance: { value: 24 },
+        drive: { value: 60 },
+      },
+      cutoffMod: {
+        attack: { value: 0 },
+        decay: { value: 36 },
+        amount: { value: 50 },
+        velocity: { value: 40 },
+      },
+      lfo1: {
+        mode: { value: 0 },
+        destination: { value: 0 },
+        frequency: { value: 0 },
+        modAmount: { value: 0 },
+      },
+      lfo2: {
+        mode: { value: 0 },
+        destination: { value: 2 },
+        frequency: { value: 0 },
+        modAmount: { value: 0 },
+      },
+      voiceConfig: {
+        voiceMode: { value: VoiceMode.POLY },
+        glideTime: { value: 0 },
+        retrigger: { value: 1 },
+      },
+      routing: {
+        routing: { value: 0 },
+        fmIndex: { value: 0 },
+        subLevel: { value: 60 },
+      },
+      space: {
+        spread: { value: 0 },
+        width: { value: 0 },
+        drift: { value: 0 },
+      },
+      unison: {
+        voices: { value: 3 },
+        detune: { value: 40 },
+        spread: { value: 70 },
+      },
+    },
+  },
 ]);

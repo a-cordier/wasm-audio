@@ -28,4 +28,5 @@ export enum VoiceEvent {
   VOICE_CONFIG = "VOICE_CONFIG",
   ROUTING = "ROUTING",
   SPACE = "SPACE",
+  UNISON = "UNISON",
 }

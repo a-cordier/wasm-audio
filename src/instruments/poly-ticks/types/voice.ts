@@ -67,6 +67,19 @@ export interface SpaceState {
   pitchDrift: Control;
 }
 
+// Stacked, detuned copies of the oscillator pair on every note.
+export interface UnisonState {
+  // Copies per note, 1..UNISON_MAX_VOICES. 1 = off.
+  voices: Control;
+  detune: Control;
+  // How far the copies fan out across the stereo field.
+  spread: Control;
+}
+
+// Mirrors PolyTicksConstants::unisonMaxVoices / unisonMaxCents (dsp/constants.h).
+export const UNISON_MAX_VOICES = 7;
+export const UNISON_MAX_CENTS = 60;
+
 export interface VoiceState {
   osc1: OscillatorState;
   osc2: OscillatorState;
@@ -80,6 +93,7 @@ export interface VoiceState {
   voiceConfig: VoiceConfigState;
   routing: RoutingState;
   space: SpaceState;
+  unison: UnisonState;
 }
 
 // Full defaults double as the back-compat source: any field an old preset or
@@ -102,6 +116,10 @@ const DEFAULTS: VoiceState = {
   voiceConfig: { voiceMode: { value: 0 }, glideTime: { value: 0 }, retrigger: { value: 1 } },
   routing: { routing: { value: 0 }, fmIndex: { value: 0 }, subLevel: { value: 31.75 } },
   space: { spread: { value: 0 }, width: { value: 0 }, drift: { value: 0 }, pitchDrift: { value: 0 } },
+  // Off by default (one copy), so every older preset sounds as it did.
+  // DETUNE and STEREO rest where the stack sounds right the moment the
+  // count is stepped up: about +/-10 cents, most of the way wide.
+  unison: { voices: { value: 1 }, detune: { value: 52 }, spread: { value: 100 } },
 };
 
 function mergeControl(defaultControl: Control, saved?: Control): Control {
@@ -133,5 +151,6 @@ export function createVoiceState(src: Partial<VoiceState> = {}): VoiceState {
     voiceConfig: mergeSection(DEFAULTS.voiceConfig, src.voiceConfig),
     routing: mergeSection(DEFAULTS.routing, src.routing),
     space: mergeSection(DEFAULTS.space, src.space),
+    unison: mergeSection(DEFAULTS.unison, src.unison),
   };
 }

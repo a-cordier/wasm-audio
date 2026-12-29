@@ -211,6 +211,10 @@ export enum ControlID {
   VERB_MIX,
   TAPE_MIX,
   ST_MIX,
+
+  // POLY TICKS unison (stacked detuned copies per note) — appended
+  UNISON_DETUNE,
+  UNISON_SPREAD,
 }
 
 export interface ControlSignal {

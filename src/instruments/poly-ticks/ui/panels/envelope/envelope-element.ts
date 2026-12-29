@@ -66,8 +66,10 @@ export class Envelope extends SynthPanel {
     return css`
       :host {
         --panel-wrapper-background-color: var(--envelope-panel-color);
-        --fader-height: 90px;
-        --fader-width: 40px;
+        /* The Mod. panel's fader size (filter-envelope-element): the two
+           are a matched pair, and share a column width. */
+        --fader-height: 88px;
+        --fader-width: 32px;
         container-type: inline-size;
       }
 

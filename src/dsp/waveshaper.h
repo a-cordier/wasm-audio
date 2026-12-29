@@ -20,13 +20,6 @@
 namespace wasm_audio {
 namespace Waveshaper {
 
-	// Soft-knee overdrive (original poly-ticks algorithm).
-	// drive: 0..1 range (0 = clean, approaching 1 = hard clip).
-	inline float softClip(float sample, float drive) {
-		float k = 2.0f * drive / (1.0f - drive);
-		return (1.0f + k) * sample / (1.0f + k * std::fabs(sample));
-	}
-
 	// Tanh-based saturation (polynomial approximation, NOT bounded for large input).
 	// drive: multiplier applied before tanh (1 = subtle, 5+ = heavy).
 	inline float tanhDrive(float sample, float drive) {
@@ -41,6 +34,20 @@ namespace Waveshaper {
 	inline float tanhLimit(float sample, float drive) {
 		if (drive <= 0.0f) return sample;
 		return std::tanh(sample * drive);
+	}
+
+	// tanh by a 7/6 Pade approximant: bounded to [-1, 1], within 1e-4 of
+	// the true curve everywhere, no transcendental call. The approximant
+	// passes 1 just short of |x| = 5 and then runs away, so the argument is
+	// pinned there (tanh is 0.9999 by then). For per-sample saturators that
+	// want the real knee; the ladder models keep their own cruder curve.
+	inline float tanhPade(float x) {
+		if (x > 4.97f) x = 4.97f;
+		else if (x < -4.97f) x = -4.97f;
+		float x2 = x * x;
+		float num = x * (135135.f + x2 * (17325.f + x2 * (378.f + x2)));
+		float den = 135135.f + x2 * (62370.f + x2 * (3150.f + x2 * 28.f));
+		return num / den;
 	}
 
 	// Wavefolding distortion. Folds the signal back when it exceeds threshold.

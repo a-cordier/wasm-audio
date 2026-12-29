@@ -21,6 +21,12 @@ export enum RoutingEvent {
   SUB_LEVEL = "SUB_LEVEL",
 }
 
+export enum UnisonEvent {
+  VOICES = "VOICES",
+  DETUNE = "DETUNE",
+  SPREAD = "SPREAD",
+}
+
 export enum SpaceEvent {
   SPREAD = "SPREAD",
   WIDTH = "WIDTH",

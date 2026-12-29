@@ -21,6 +21,11 @@ before acting on old line numbers.
 | Sequencer step index teleported on tempo changes (position re-derived from the whole sample history); swung high-gate offs choked repeated pitches; click truncated on stop; per-step object allocation on the render thread | sequencer clock (`2eed3f2`) |
 | Template (the living reference) taught naive aliasing waveforms, ignored velocity, stepped its level | template DSP (this commit) |
 | Poly-ticks voices summed linearly (+13.3 dB for six notes, single notes 10 dB under monolog — the cut-only mixer couldn't bridge it) | 1/sqrt(N) polyphony compensation on the voice sum, ~20 ms smoothed, voiceGain 0.5 → 1.0 (this commit) |
+| Poly-ticks level laws took away what the knobs gave: SUB ducked the mains by (1 − level) (0 → half throw: band below 150 Hz flat, voice −1.2 dB); the osc MIX was a linear crossfade of two uncorrelated oscillators (50/50 detuned saws −3 dB under either alone); polyphony compensation counted heads, so release tails ducked the next note (a 16th line played every note 2–4 dB under the first) | fat pass (2026-12): SUB adds under the mains (+2.5 dB total, +3 dB below 150 Hz at half throw); equal-power cos/sin MIX, exact at both ends; effective voice count = Σenv² / max env² (a participation ratio — a tail at a tenth of the level counts a hundredth of a voice) |
+| Poly-ticks DRIVE was a 1× soft clipper AFTER the filter: fizz on top of the tone instead of weight under it, and it aliased (1 kHz saw, full drive: −27.7 dB residue) | fat pass: `c·tanh(G·x/c)` at 2× AHEAD of the filter, G = the old clipper's small-signal gain so presets push as hard, ceiling c → ∞ as the knob reaches 0 (no step-in colour), bypassed at exactly 0 behind a 3-sample dry delay + 5 ms crossfade; a drive-tied soft limit after the filter (the monolog idiom) because nothing else bounds resonance on a driven input (+3.9 dBFS measured without it). Aliasing −37.8 dB; level within 0.4 dB of the old drive; `tanhPade` (7/6, error < 1e-4) replaces `std::tanh` in the loop. The old `softClip` is removed |
+| Poly-ticks chord onset spike: one shared, smoothed compensation gain meant a chord struck in one block played its first milliseconds uncompensated (six phase-locked saws: +11.3 dBFS, +9.4 before the fat pass) | fat pass: the gain is held PER VOICE — a sounding voice glides to the new target, a voice starting from silence is born on it (`VoiceSlot::compSnap`). Onset +3.5 dBFS (what remains is phase-locked starts, < 1 ms); a note joining a held note still glides, no step |
+| Shared envelope decayed and released on straight lines: a decay to a non-zero sustain held near the peak for the whole decay time (DECAY 5 / sustain 80: −0.4 dB at 50 ms), a release held the body then stopped dead | fat pass: opt-in `Envelope::Shape::RC` (`dsp/envelope.h`) — decay closes the gap to sustain by a fixed fraction per sample, release is exponential to −80 dB over twice the knob time. Poly-ticks' AMP envelope only; `RAMP` stays the default and is bit-identical (fingerprinted), so monolog and the cutoff envelope are untouched. Same patch: −3.1 dB at 50 ms; RELEASE 20 reaches −6 dB in 40 ms (was 100) and −60 dB in 402 ms (was 202); sustain-0 patches are the same curve |
+| Poly-ticks had no way to stack a note | fat pass: UNISON — up to 7 detuned copies of the oscillator pair per voice, summed ahead of drive and filter (polyphony stays 16), sub and noise mono underneath; 3 appended params (VOICES / DETUNE / SPREAD, `PARAM_COUNT` 47). 1/sqrt(count) level (one note, 1 → 7: within ±0.7 dB), uneven detune spacing (`|pos|^1.6`, sharp side ×0.977 — evenly spaced copies realign and the stack swells on a fixed cycle), pans alternating by pair, gains gliding 5 ms so a count step never clicks. OFF is bit-identical in all four routings. 16 notes through the real worklet: 5 % → 10.4 % of realtime at 7 (17.3 % under FM) |
 
 ## Deferred — owned by a roadmap item
 
@@ -60,6 +65,29 @@ before acting on old line numbers.
 
 ## Deferred — no owner yet (pick up opportunistically)
 
+- **From the poly-ticks fat pass (2026-12)**:
+  - `Oversampler2x`'s 7-tap half-band is short: at MID drive with the
+    cutoff pulled down (drive 64, cutoff 90, 1 kHz saw) the residue got
+    worse than the old post-filter clipper (−63.7 → −52.8 dB) even as the
+    full-drive case improved 10 dB. Likely inaudible; a longer half-band
+    fixes it for every user of the oversampler (monolog dirt included) —
+    A/B it there too.
+  - Factory presets were NOT retuned for the RC envelope: any preset with
+    sustain above zero and a long decay now reaches sustain three to four
+    times sooner (ELECTRIC PIANO, RING MOD most; then FUNK BASS, GROWL
+    BASS, BRASS, SYNC STAB). Retune by ear. WIDE STACK and THICK BASS (the
+    two unison presets) were set by numbers, not by ear.
+  - Unison copies are equal-weight, so a low note fades deep as they beat
+    (7 copies, ±10 cents, A2: 8–10 dB swings over 50 ms windows; the mono
+    sub holds the bottom). A centre-vs-sides balance (the classic MIX
+    control) would anchor it — a fourth param, not built.
+  - A full chord can leave the instrument above 0 dBFS (six notes with
+    resonance and sub: +2.2 dBFS, +4.3 at full drive) — the per-voice
+    compensation is equal-power, not peak-safe; the master limiter is
+    what catches it.
+  - Monolog still uses the `RAMP` envelope shape. Flipping it to `RC` is
+    one line per envelope and changes every monolog patch's decay —
+    owner's call, by ear.
 - `tan()` per sample in every filter coefficient (the remaining transcendental
   hot spot). A rational prewarp approximation or block-rate coefficients with
   per-sample interpolation would cut real CPU; not attempted because it

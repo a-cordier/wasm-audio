@@ -66,9 +66,12 @@ export const ParamId = Object.freeze({
   LFO2_SYNC: 41,
   LFO2_DIV: 42,
   PITCH_DRIFT: 43, // continuous pitch wander, per-voice (dsp/drift.h)
+  UNISON_VOICES: 44, // discrete: copies of the oscillator pair per note, 1..7
+  UNISON_DETUNE: 45,
+  UNISON_SPREAD: 46,
 });
 
-const PARAM_COUNT = 44;
+const PARAM_COUNT = 47;
 // 256: a stopped sequencer releases its sounding notes in one synchronous
 // burst, and lookahead-scheduled events occupy slots between blocks — 64
 // overflowed under dense sequences.

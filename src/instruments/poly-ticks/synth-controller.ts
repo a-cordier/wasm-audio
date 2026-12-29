@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { SynthNode, ParamId, OscModeToCpp, FilterModeToCpp } from "./synth-node";
-import { VoiceState, createVoiceState } from "./types/voice";
+import { VoiceState, createVoiceState, UNISON_MAX_VOICES } from "./types/voice";
 import { OscillatorMode } from "./types/oscillator-mode";
 import { FilterMode } from "./types/filter-mode";
 import { LfoDestination } from "./types/lfo-destination";
@@ -173,6 +173,7 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
     this.dispatch(VoiceEvent.VOICE_CONFIG, { ...s.voiceConfig });
     this.dispatch(VoiceEvent.ROUTING, { ...s.routing });
     this.dispatch(VoiceEvent.SPACE, { ...s.space });
+    this.dispatch(VoiceEvent.UNISON, { ...s.unison });
   }
 
   getLearnableParams(): LearnableParam[] {
@@ -189,6 +190,7 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
       ControlID.FM_INDEX, ControlID.SUB_LEVEL,
       ControlID.STEREO_SPREAD, ControlID.STEREO_WIDTH, ControlID.PHASE_DRIFT,
       ControlID.PITCH_DRIFT,
+      ControlID.UNISON_DETUNE, ControlID.UNISON_SPREAD,
     ].map((id) => ({ id, name: ControlID[id].replace(/_/g, " ") }));
   }
 
@@ -363,6 +365,29 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
   setPitchDrift(newDrift: number) {
     this.state.space.pitchDrift.value = newDrift;
     this.sendParam(ParamId.PITCH_DRIFT, newDrift);
+    return this;
+  }
+
+  // --- Unison ---
+
+  // A selector (LCD stepper): whole copies, clamped to what the engine has.
+  setUnisonVoices(newVoices: number) {
+    const voices = Math.max(1, Math.min(UNISON_MAX_VOICES, Math.round(newVoices)));
+    this.state.unison.voices.value = voices;
+    this.sendParam(ParamId.UNISON_VOICES, voices);
+    this.dispatch(VoiceEvent.UNISON, { ...this.state.unison });
+    return this;
+  }
+
+  setUnisonDetune(newDetune: number) {
+    this.state.unison.detune.value = newDetune;
+    this.sendParam(ParamId.UNISON_DETUNE, newDetune);
+    return this;
+  }
+
+  setUnisonSpread(newSpread: number) {
+    this.state.unison.spread.value = newSpread;
+    this.sendParam(ParamId.UNISON_SPREAD, newSpread);
     return this;
   }
 
@@ -605,6 +630,11 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
       (v) => { this.state.space.drift.value = v; }, () => this.state.space);
     reg(ControlID.PITCH_DRIFT, ParamId.PITCH_DRIFT, VoiceEvent.SPACE,
       (v) => { this.state.space.pitchDrift.value = v; }, () => this.state.space);
+
+    reg(ControlID.UNISON_DETUNE, ParamId.UNISON_DETUNE, VoiceEvent.UNISON,
+      (v) => { this.state.unison.detune.value = v; }, () => this.state.unison);
+    reg(ControlID.UNISON_SPREAD, ParamId.UNISON_SPREAD, VoiceEvent.UNISON,
+      (v) => { this.state.unison.spread.value = v; }, () => this.state.unison);
   }
 
   private sendParam(id: number, value: number) {
@@ -658,5 +688,8 @@ export class SynthController extends EventTarget implements InstrumentPlugin, Mi
     this.sendParam(ParamId.STEREO_WIDTH, s.space.width.value as number);
     this.sendParam(ParamId.PHASE_DRIFT, s.space.drift.value as number);
     this.sendParam(ParamId.PITCH_DRIFT, s.space.pitchDrift.value as number);
+    this.sendParam(ParamId.UNISON_VOICES, s.unison.voices.value as number);
+    this.sendParam(ParamId.UNISON_DETUNE, s.unison.detune.value as number);
+    this.sendParam(ParamId.UNISON_SPREAD, s.unison.spread.value as number);
   }
 }

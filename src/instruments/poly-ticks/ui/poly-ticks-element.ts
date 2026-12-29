@@ -23,7 +23,7 @@ import { FilterEvent } from "../types/filter-event";
 import { FilterEnvelopeEvent } from "../types/filter-envelope-event";
 import { OscillatorEnvelopeEvent } from "../types/oscillator-envelope-event";
 import { LfoEvent } from "../types/lfo-event";
-import { RoutingEvent, SpaceEvent } from "../types/routing-event";
+import { RoutingEvent, SpaceEvent, UnisonEvent } from "../types/routing-event";
 import { OscRouting } from "../types/osc-routing";
 import { VoiceEvent } from "../types/voice-event";
 import { VoiceState } from "../types/voice";
@@ -102,6 +102,7 @@ export class WasmPoly extends LitElement {
   private onVoiceConfig = (e: Event) => { this.state.voiceConfig = (e as CustomEvent).detail; this.requestUpdate(); };
   private onRouting = (e: Event) => { this.state.routing = (e as CustomEvent).detail; this.requestUpdate(); };
   private onSpace = (e: Event) => { this.state.space = (e as CustomEvent).detail; this.requestUpdate(); };
+  private onUnison = (e: Event) => { this.state.unison = (e as CustomEvent).detail; this.requestUpdate(); };
 
   private registerVoiceHandlers() {
     const vm = this.voiceManager;
@@ -119,6 +120,7 @@ export class WasmPoly extends LitElement {
     vm.addEventListener(VoiceEvent.VOICE_CONFIG, this.onVoiceConfig);
     vm.addEventListener(VoiceEvent.ROUTING, this.onRouting);
     vm.addEventListener(VoiceEvent.SPACE, this.onSpace);
+    vm.addEventListener(VoiceEvent.UNISON, this.onUnison);
   }
 
   private unregisterVoiceHandlers() {
@@ -137,6 +139,7 @@ export class WasmPoly extends LitElement {
     vm.removeEventListener(VoiceEvent.VOICE_CONFIG, this.onVoiceConfig);
     vm.removeEventListener(VoiceEvent.ROUTING, this.onRouting);
     vm.removeEventListener(VoiceEvent.SPACE, this.onSpace);
+    vm.removeEventListener(VoiceEvent.UNISON, this.onUnison);
   }
 
   private get resolvedChannel(): Channel {
@@ -188,6 +191,15 @@ export class WasmPoly extends LitElement {
       case SpaceEvent.WIDTH: this.voiceManager.setStereoWidth(event.detail.value as number); break;
       case SpaceEvent.DRIFT: this.voiceManager.setPhaseDrift(event.detail.value as number); break;
       case SpaceEvent.PITCH_DRIFT: this.voiceManager.setPitchDrift(event.detail.value as number); break;
+      default: assertNever(event.detail.type);
+    }
+  }
+
+  onUnisonChange(event: SynthChangeEvent<UnisonEvent>) {
+    switch (event.detail.type) {
+      case UnisonEvent.VOICES: this.voiceManager.setUnisonVoices(event.detail.value as number); break;
+      case UnisonEvent.DETUNE: this.voiceManager.setUnisonDetune(event.detail.value as number); break;
+      case UnisonEvent.SPREAD: this.voiceManager.setUnisonSpread(event.detail.value as number); break;
       default: assertNever(event.detail.type);
     }
   }
@@ -288,6 +300,11 @@ export class WasmPoly extends LitElement {
                 .state=${this.state.osc2}
                 @change=${this.onOsc2Change}
               ></oscillator-element>
+              <unison-element
+                label="Unison"
+                .state=${this.state.unison}
+                @change=${this.onUnisonChange}
+              ></unison-element>
             </div>
           </row-element>
           <row-element label="Modulation">
@@ -392,7 +409,10 @@ export class WasmPoly extends LitElement {
       }
 
       .panels-row.upper {
-        grid-template-columns: 8fr 8fr 5fr 8fr;
+        /* Sums to the lower row's 25fr, with its last two columns: the
+           narrow panels (Unison over Space) share one right edge, and the
+           two fader panels (Envelope, Mod.) one width. */
+        grid-template-columns: 5.5fr 6.1fr 4.3fr 6.1fr 3fr;
       }
 
       .panels-row.lower {

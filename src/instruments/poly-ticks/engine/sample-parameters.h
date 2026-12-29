@@ -40,8 +40,12 @@ struct SampleParameters {
 	float osc2SemiShift = 0.f;
 	float osc2CentShift = 0.f;
 	float osc2Cycle = 0.5f;
+	// osc2Amplitude is the MIX position (0..1, what the knob and the LFO
+	// move); osc1Amplitude / osc2Gain are the equal-power gains the voice
+	// derives from it after modulation (applyModulations).
 	float osc2Amplitude = 0.f;
 	float osc1Amplitude = 1.f;
+	float osc2Gain = 0.f;
 	float noiseLevel = 0.f;
 	float amplitudeEnvelopeAttack = 0.f;
 	float amplitudeEnvelopeDecay = 0.f;
@@ -83,8 +87,6 @@ struct SampleParameters {
 
 		osc1Cycle = osc1CycleBase;
 		osc2Cycle = osc2CycleBase;
-
-		osc1Amplitude = 1.f - osc2Amplitude;
 	}
 
 	private:

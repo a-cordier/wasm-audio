@@ -54,5 +54,34 @@ namespace PolyTicksConstants {
 	// single note sits closer to the mono instruments, and an 8-note chord
 	// (sqrt(8) * this * max velocity) still clears the rails.
 	constexpr float voiceGain = 1.0f;
+	// Pre-filter drive ceiling, c = floor + knee / (gain - 1): where the
+	// tanh flattens out at full drive, and how fast the ceiling comes down
+	// to it as the knob leaves zero (voice-kernel.h applyDrive).
+	constexpr float driveCeilingFloor = 0.89f;
+	constexpr float driveCeilingKnee = 0.07f;
+	// Post-filter soft limit, as a multiple of the drive ceiling: room for
+	// a resonant peak to stand above the body before it compresses.
+	constexpr float driveLimitRatio = 1.3f;
+	// Unison (voice-kernel.h layoutUnison). Up to 7 copies of the
+	// oscillator pair per note; the outermost sit +/- unisonMaxCents from
+	// the note at full DETUNE.
+	constexpr int unisonMaxVoices = 7;
+	constexpr float unisonMaxCents = 60.f;
+	// Detune offsets follow |position|^shape, sharp side scaled by the
+	// asymmetry: close to the spacing the classic 7-saw stacks use
+	// (inner copies at ~0.18 and ~0.57 of the outer one, sharp side ~2%
+	// short), and never evenly spaced.
+	constexpr float unisonDetuneShape = 1.6f;
+	constexpr float unisonAsymmetry = 0.977f;
+	// Start phase of each copy after the main pair, in cycles. Found by
+	// search so that for EVERY count the stack's first ten harmonics start
+	// at the level they average once the detune has scattered them
+	// (saw-weighted: +2.8 dB at 2 copies, within 0.7 dB from 3 to 7).
+	// Do not "tidy" these into an even spread: phases spread evenly round
+	// the cycle cancel the fundamental (a golden-ratio fan started 9-17 dB
+	// down and every note swelled in), and copies started together thump.
+	constexpr float unisonStartPhase[unisonMaxVoices - 1] = {
+		0.9694f, 0.6477f, 0.1545f, 0.7309f, 0.7260f, 0.1175f,
+	};
 } // namespace PolyTicksConstants
 } // namespace wasm_audio
