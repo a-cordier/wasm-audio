@@ -93,6 +93,11 @@ const structuralTokens = `
     --rollmops-key-width: 34px;
     --rollmops-vel-height: 42px;
     --rollmops-lane-gap: 4px;
+    /* LEATHERFACE's panel and grid: px, scaled by --density where consumed. */
+    --leatherface-panel-width: 500px;
+    --leatherface-row-height: 22px;
+    --leatherface-name-width: 74px;
+    --leatherface-odds-width: 40px;
 `;
 
 /* DARK: Catppuccin Mocha on the TE hardware grammar. The structure of
@@ -177,7 +182,7 @@ const darkColors = `
     --main-panel-color: #181825;
     --main-panel-label-color: var(--lighter);
 
-    /* Poly-ticks: Mocha-base panels with a faint per-section tint,
+    /* Polyticks: Mocha-base panels with a faint per-section tint,
        unified by --poly-accent (sky). */
     --poly-accent: #89dceb;
     --oscillator-panel-color: #2d3140;
@@ -188,7 +193,7 @@ const darkColors = `
     --lfo-panel-color: #322d40;
     --voice-config-panel-color: #2f2d42;
     --space-panel-color: #2c313f;
-    /* Poly-ticks' hardware greys (buttons, LCD bezels, toggles). */
+    /* Polyticks' hardware greys (buttons, LCD bezels, toggles). */
     --poly-hw-label: #9399b2;
     --poly-hw-lcd-border: #585b70;
     --poly-hw-active-bg: #262637;
@@ -231,17 +236,17 @@ const darkColors = `
     --monolog-hw-border: #585b70;
     --monolog-hw-label: var(--text-dim);
 
-    /* DRUMLIN (drum synth): peach accent + per-voice camaïeu. */
-    --drumlin-accent: #fab387;
-    --drumlin-kick-panel-color: #332d3a;  /* warm red-brown — the boom */
-    --drumlin-snare-panel-color: #2b2f42; /* steel          — the crack */
-    --drumlin-clap-panel-color: #333040;  /* sand           — hand noise */
-    --drumlin-hats-panel-color: #2b3142;  /* cold metal     — the bank */
-    --drumlin-tom-panel-color: #322f3c;   /* earth          — skins */
-    --drumlin-rim-panel-color: #33303e;   /* wood on metal  — the stick */
-    --drumlin-ride-panel-color: #2d323e;  /* cool bronze    — the ping */
-    --drumlin-crash-panel-color: #343240; /* bright brass   — the wash */
-    --drumlin-out-panel-color: #2e2e40;   /* neutral        — output */
+    /* BEATNIK (drum synth): peach accent + per-voice camaïeu. */
+    --beatnik-accent: #fab387;
+    --beatnik-kick-panel-color: #332d3a;  /* warm red-brown — the boom */
+    --beatnik-snare-panel-color: #2b2f42; /* steel          — the crack */
+    --beatnik-clap-panel-color: #333040;  /* sand           — hand noise */
+    --beatnik-hats-panel-color: #2b3142;  /* cold metal     — the bank */
+    --beatnik-tom-panel-color: #322f3c;   /* earth          — skins */
+    --beatnik-rim-panel-color: #33303e;   /* wood on metal  — the stick */
+    --beatnik-ride-panel-color: #2d323e;  /* cool bronze    — the ping */
+    --beatnik-crash-panel-color: #343240; /* bright brass   — the wash */
+    --beatnik-out-panel-color: #2e2e40;   /* neutral        — output */
 
     /* DISCHORD (chord sequencer): mauve accent + per-zone camaïeu. */
     --dischord-accent: #cba6f7;
@@ -321,10 +326,13 @@ const darkColors = `
     --tape-motor-panel-color: #33313c;
     --tape-sampler-panel-color: #2b3144;
     --tape-head-panel-color: #332f3a;
-    --stutter-accent: #89b4fa;
-    --stutter-clock-panel-color: #2b2f46;
-    --stutter-burst-panel-color: #2e2e46;
-    --stutter-perform-panel-color: #2b3242;
+    --leatherface-accent: #89b4fa;
+    --leatherface-clock-panel-color: #2b2f46;
+    --leatherface-burst-panel-color: #2e2e46;
+    --leatherface-perform-panel-color: #2b3242;
+    --leatherface-cut-panel-color: #2c2d42;
+    --leatherface-cell-color: #14141c;
+    --leatherface-cell-alt-color: #484a60;
     /* Every effect's INSERT zone (the MIX blend) — one function, one tint. */
     --effect-insert-panel-color: #2c2e3c;
 
@@ -480,16 +488,16 @@ const lightColors = `
     --monolog-hw-border: #98968f;
     --monolog-hw-label: #57595c;
 
-    --drumlin-accent: #c25a16;
-    --drumlin-kick-panel-color: #e7ddd8;
-    --drumlin-snare-panel-color: #dde0e4;
-    --drumlin-clap-panel-color: #e6e4d6;
-    --drumlin-hats-panel-color: #d9e2e5;
-    --drumlin-tom-panel-color: #e5e0d6;
-    --drumlin-rim-panel-color: #e5ded8;
-    --drumlin-ride-panel-color: #dbe4e1;
-    --drumlin-crash-panel-color: #e8e4d4;
-    --drumlin-out-panel-color: #e1e1df;
+    --beatnik-accent: #c25a16;
+    --beatnik-kick-panel-color: #e7ddd8;
+    --beatnik-snare-panel-color: #dde0e4;
+    --beatnik-clap-panel-color: #e6e4d6;
+    --beatnik-hats-panel-color: #d9e2e5;
+    --beatnik-tom-panel-color: #e5e0d6;
+    --beatnik-rim-panel-color: #e5ded8;
+    --beatnik-ride-panel-color: #dbe4e1;
+    --beatnik-crash-panel-color: #e8e4d4;
+    --beatnik-out-panel-color: #e1e1df;
 
     --dischord-accent: #5f45d6;
     --dischord-panel-color: #e1e1df;
@@ -561,10 +569,13 @@ const lightColors = `
     --tape-motor-panel-color: #e6e3d8;
     --tape-sampler-panel-color: #dbe2e5;
     --tape-head-panel-color: #e6e0d5;
-    --stutter-accent: #0f6bff;
-    --stutter-clock-panel-color: #dbdfe8;
-    --stutter-burst-panel-color: #e0e0e8;
-    --stutter-perform-panel-color: #dae4e4;
+    --leatherface-accent: #0f6bff;
+    --leatherface-clock-panel-color: #dbdfe8;
+    --leatherface-burst-panel-color: #e0e0e8;
+    --leatherface-perform-panel-color: #dae4e4;
+    --leatherface-cut-panel-color: #dde0e6;
+    --leatherface-cell-color: #eceae6;
+    --leatherface-cell-alt-color: #d3d1cb;
     --effect-insert-panel-color: #dfe0e2;
 
     --automation-accent: #cf7500;

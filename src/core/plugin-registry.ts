@@ -27,7 +27,7 @@ export interface PluginRegistration {
    * free-running-capable devices (MOTION, sequencers) leave it off. */
   defaultSync?: boolean;
   /** A MIDI source's preferred default target: on mount it drives the first
-   * slot running this plugin id (RUDIMENT → "drumlin", whose receive notes
+   * slot running this plugin id (RUDIMENT → "beatnik", whose receive notes
    * its lanes default to), falling back to the first instrument. */
   preferredTarget?: string;
   /** Sample-store ids referenced by a saved state snapshot of this plugin.

@@ -2,7 +2,7 @@
 
 ROADMAP item 1 fixed the multi-instance/lifecycle/leak layer (per-instance
 worklet state, per-slot instantiation, full disposal chain, single MIDI-learn
-adapter, slot-scoped sequels storage, poly-ticks mergeSection, metering and
+adapter, slot-scoped sequels storage, polyticks mergeSection, metering and
 metronome routing, wasm heap growth, workletFiles conventions guard). The
 findings below were **deliberately deferred** to the roadmap item that owns
 them. Pointers, not specs — re-verify line numbers before acting.
@@ -161,7 +161,7 @@ Item 13 shipped (RUDIMENT, `src/instruments/rudiment`); dispositions:
   changes. Accepted.
 - **Two lanes on one note fire once at the louder velocity** (dedupe, so
   a gated target never gets on-on-off-off for one note) — layering two
-  DRUMLIN voices belongs on DRUMLIN's own receive notes.
+  BEATNIK voices belongs on BEATNIK's own receive notes.
 
 ## MIDI-learn (later item)
 - No persistence is wired (`exportBindings`/`importBindings` have no callers),
@@ -173,7 +173,7 @@ Item 13 shipped (RUDIMENT, `src/instruments/rudiment`); dispositions:
 - Moving a device between slots orphans its bindings (keyed by slot id).
 
 ## Cosmetic / known-acceptable
-- poly-ticks/monolog panel preset **menus** still share the module-level
+- polyticks/monolog panel preset **menus** still share the module-level
   cursor (`SelectOptions.currentOption`) across instances; controllers boot
   from `at(0)` so this is display-only.
 - Two sequels slots mounted before either saves both boot from the legacy

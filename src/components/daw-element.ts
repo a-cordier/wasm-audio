@@ -27,7 +27,7 @@ import { SlotConfig, createBranchSlot, createLeafSlot, collectLeafSlots, insertH
 import { pluginRegistry, PluginRegistration } from "../core/plugin-registry";
 import type { Plugin, InstrumentPlugin, MixerDevice, AudioEffect } from "../core/types";
 import { isInstrumentPlugin, isMixerDevice, isSlotAware, isAudioProducer, isAudioEffect, isAuxOutputProvider, isClockObserver, isMidiConsumer, isMidiSourcePlugin, isTransportChild } from "../core/types";
-import { RackSession, RackSlotEntry, loadRackSession, saveRackSession } from "../core/rack-storage";
+import { RackSession, RackSlotEntry, detachSession, loadRackSession, saveRackSession } from "../core/rack-storage";
 import {
   AppPreset,
   INIT_PRESET_ID,
@@ -72,10 +72,10 @@ import type { ThemeId } from "../theme/tokens.css";
 import type { PresetBar } from "./preset-bar";
 import "./output-strip";
 import "./control-readout-element";
-import "../instruments/poly-ticks/register";
+import "../instruments/polyticks/register";
 import "../instruments/monolog/register";
 import "../instruments/sequels/register";
-import "../instruments/drumlin/register";
+import "../instruments/beatnik/register";
 import "../instruments/dischord/register";
 import "../instruments/rudiment/register";
 import "../instruments/rollmops/register";
@@ -85,7 +85,7 @@ import "../devices/drive/register";
 import "../devices/chorus/register";
 import "../devices/verb/register";
 import "../devices/tape/register";
-import "../devices/stutter/register";
+import "../devices/leatherface/register";
 import "../devices/audio-in/register";
 import "../devices/automation/register";
 import "../devices/song/register";
@@ -675,7 +675,7 @@ export class Daw extends LitElement {
       // The default mixer ships mounted (fork D): mount-and-it-sounds means
       // every new device lands on a strip, never on the raw fall-through.
       createLeafSlot("slot-console", "CONSOLE", "console", {}),
-      createLeafSlot("slot-synth", "POLY TICKS", "poly-ticks", {
+      createLeafSlot("slot-synth", "POLYTICKS", "polyticks", {
         midiChannel: 0 as Channel,
       }),
       createLeafSlot("slot-monolog", "MONOLOG", "monolog", {
@@ -723,12 +723,14 @@ export class Daw extends LitElement {
    * Rebuild the rack from a stored session. The working copy (reload) lets
    * self-persisting devices restore from their own slot-scoped keys; a
    * preset (`fromPreset`) carries their state in the snapshot instead, and
-   * every device mounts fresh before replaying it.
+   * every device mounts fresh before replaying it. The rack is built from a
+   * detached copy: devices and strips keep what they are given, and a preset
+   * must not follow the edits made after it was opened.
    */
   private async restoreSession(session: RackSession, fromPreset = false) {
     this.restoringRack = true;
     try {
-      await this.restoreSessionInner(session, fromPreset);
+      await this.restoreSessionInner(detachSession(session), fromPreset);
     } finally {
       this.restoringRack = false;
     }
@@ -1459,7 +1461,7 @@ export class Daw extends LitElement {
     if (reg.descriptor.type === "control") return {};
     if (reg.descriptor.type === "midi-source") {
       // Drive the device's preferred target if one is mounted (RUDIMENT →
-      // DRUMLIN), else the first mounted instrument, mirroring the default
+      // BEATNIK), else the first mounted instrument, mirroring the default
       // sequels → monolog wiring.
       const slots = this.leafSlots();
       const preferred = reg.preferredTarget
@@ -1729,6 +1731,7 @@ export class Daw extends LitElement {
    * The whole workspace as a RackSession, EVERY device's state included
    * (self-persisting ones too) — the preset shape plus chrome. Key order
    * matches sanitizeRackSession so canonical JSON compares like for like.
+   * Detached: `getState()` may hand out live objects, a snapshot never does.
    */
   private snapshot(): RackSession {
     const slots: RackSlotEntry[] = [];
@@ -1758,7 +1761,7 @@ export class Daw extends LitElement {
         });
       }
     });
-    return {
+    return detachSession({
       version: 1,
       slotCounter: this.slotCounter,
       slots,
@@ -1770,7 +1773,7 @@ export class Daw extends LitElement {
         disabledInputs: [...this.disabledInputs],
         disabledOutputs: [...this.disabledOutputs],
       },
-    };
+    });
   }
 
   private saveSessionNow() {

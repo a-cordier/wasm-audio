@@ -47,8 +47,8 @@ inline float flushDenormal(float x) {
 	return (x > -1e-25f && x < 1e-25f) ? 0.f : x;
 }
 
-// Poly-ticks-specific constants (kept here temporarily for backward compatibility)
-namespace PolyTicksConstants {
+// Polyticks-specific constants (kept here temporarily for backward compatibility)
+namespace PolyticksConstants {
 	constexpr float subOscPresence = 0.25f;
 	// Sized with the engine's 1/sqrt(N) polyphony compensation in play: a
 	// single note sits closer to the mono instruments, and an 8-note chord
@@ -83,5 +83,5 @@ namespace PolyTicksConstants {
 	constexpr float unisonStartPhase[unisonMaxVoices - 1] = {
 		0.9694f, 0.6477f, 0.1545f, 0.7309f, 0.7260f, 0.1175f,
 	};
-} // namespace PolyTicksConstants
+} // namespace PolyticksConstants
 } // namespace wasm_audio

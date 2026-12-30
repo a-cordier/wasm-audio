@@ -29,9 +29,9 @@ pluginRegistry.register({
   controllerFactory: (ctx) => new RudimentController(ctx),
   elementTag: "rudiment-element",
   workletModules: ["rudiment-processor.js"],
-  // Lane notes default to DRUMLIN's receive notes: wire to one if mounted.
-  preferredTarget: "drumlin",
-  // Same shift as drumlin, so KB-armed capture fingers the same kit map
+  // Lane notes default to BEATNIK's receive notes: wire to one if mounted.
+  preferredTarget: "beatnik",
+  // Same shift as beatnik, so KB-armed capture fingers the same kit map
   // (W lands on the kick at 36, not an unmapped C3).
   keyboardOctaveShift: -12,
 });

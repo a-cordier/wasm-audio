@@ -19,8 +19,8 @@ import "../../../components/common/controls/control-learn-wrapper";
 import "../../../components/common/lcd/lcd-element";
 import "../../../components/common/panel-wrapper-element";
 import "../../../components/common/row-element";
-import "../../poly-ticks/ui/panels/oscillator/wave-selector-element";
-import { OscillatorMode } from "../../poly-ticks/types/oscillator-mode";
+import "../../polyticks/ui/panels/oscillator/wave-selector-element";
+import { OscillatorMode } from "../../polyticks/types/oscillator-mode";
 import { pressableStyles } from "../../../components/common/controls/pressable-styles";
 import "./filter-model-selector-element";
 
@@ -459,7 +459,7 @@ export class MonologElement extends LitElement {
         width: 100%;
       }
 
-      /* Asymmetric filter knobs (poly-ticks style): the three differ in size,
+      /* Asymmetric filter knobs (polyticks style): the three differ in size,
          but every knob is vertically centred on a shared line while the labels
          sit on one baseline below — each knob is centred in a flexible band
          above a fixed label row, and the row stretches all bands to equal
@@ -504,7 +504,7 @@ export class MonologElement extends LitElement {
       .filter-res { --knob-size: 34px; }
       .filter-drive { --knob-size: 28px; }
 
-      /* AMP envelope uses faders (poly-ticks style) instead of knobs. */
+      /* AMP envelope uses faders (polyticks style) instead of knobs. */
       .fader-row {
         display: flex;
         align-items: flex-end;

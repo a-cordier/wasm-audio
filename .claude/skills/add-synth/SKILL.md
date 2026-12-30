@@ -74,7 +74,7 @@ done. The list here is the contract it satisfies:
   `setAuxActive` (a full board reverts the toggle). The worklet renders one
   extra output per voice and crossfades route flips (~10 ms) so they never
   click; route flags live in device state, aux strip settings persist as
-  `RackSlotEntry.auxMixer`. Reference: `drumlin`.
+  `RackSlotEntry.auxMixer`. Reference: `beatnik`.
 - **Tempo-synced LFOs (optional)** — implement `ClockObserver`
   (`onClock(anchor, playing)`, `core/types.ts`); the shell observes it at
   mount. Keep `lastClock` and replay it in init; post `__clock`
@@ -87,7 +87,7 @@ done. The list here is the contract it satisfies:
   selectors; DIV is an LCD stepper driven by `stepDivision()`, RATE ghosts
   under SYNC and its **setter** returns early while synced (route the
   learn handler through it). Reference: the template's vibrato LFO (JS),
-  monolog / poly-ticks (C++).
+  monolog / polyticks (C++).
 - **Sequencers (midi-source)** — clone the nearest sequencer: `sequels`
   (mono steps), `dischord` (chords), `rudiment` (multi-lane drums),
   `rollmops` (piano roll — notes with their own lengths, a sorted
@@ -99,7 +99,7 @@ done. The list here is the contract it satisfies:
   CLICK-bus metronome, and `receive()` (even a no-op keeps KB arming). Any
   step that emits several notes follows the **chord-safe ring rules** in
   CLAUDE.md. Set `preferredTarget: "<plugin id>"` in the registration when
-  the device is built for one instrument (RUDIMENT → `drumlin`): the shell
+  the device is built for one instrument (RUDIMENT → `beatnik`): the shell
   wires a fresh mount's OUT to that slot, else the first instrument.
 - **Capture (step record)** — sequels is the reference (`recorder.ts` +
   `receive()`): the bus feeds `receive()` through the slot's IN filters;

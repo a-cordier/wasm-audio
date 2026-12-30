@@ -197,7 +197,7 @@ class RudimentProcessor extends AudioWorkletProcessor {
     this._ringData = null;
     this._ringCapacity = 0;
 
-    // Per-instance xorshift32 (the stutter idiom) — serves the per-lane
+    // Per-instance xorshift32 (the leatherface idiom) — serves the per-lane
     // HUMAN timing roll.
     let s = ((Math.random() * 0xffffffff) | 0) || 0x9e3779b9;
     this._rng = () => {

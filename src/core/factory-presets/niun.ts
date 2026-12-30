@@ -465,8 +465,8 @@ export const NIUN_SESSION: unknown = {
     },
     {
       "id": "slot-5",
-      "pluginId": "drumlin",
-      "name": "DRUMLIN",
+      "pluginId": "beatnik",
+      "name": "BEATNIK",
       "midiChannel": 1,
       "outputChannel": 0,
       "inputDevice": "internal",
@@ -713,8 +713,8 @@ export const NIUN_SESSION: unknown = {
     },
     {
       "id": "slot-7",
-      "pluginId": "stutter",
-      "name": "STUTTER",
+      "pluginId": "leatherface",
+      "name": "LEATHERFACE",
       "midiChannel": 3,
       "outputChannel": 0,
       "inputDevice": "internal",

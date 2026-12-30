@@ -66,7 +66,7 @@ The census read: 497 color literals, of which 287 were
 `var(--token, #hex)` fallbacks — dead weight, since the sheet is adopted
 before any element mounts — and ~55 real leaks. All gone: fallbacks
 stripped by codemod across 41 files, leaks hand-mapped to tokens
-(monolog/poly-ticks hardware-grey families became `--monolog-hw-*` /
+(monolog/polyticks hardware-grey families became `--monolog-hw-*` /
 `--poly-hw-*`; popover shadows → `--shadow-color`; learn states →
 `--learn-pending(-dim)` + LED tokens; selection washes → `--led-veil(-strong)`;
 `--rec-color`/miss colors/`--danger` hoisted; grainfield's canvas reads
@@ -157,7 +157,7 @@ as the TE language's night chassis, then (same session, owner's call:
 the TE hardware grammar**: crust/mantle/base surfaces, lavender-white
 text (`#cdd6f4`), MAUVE (`#cba6f7`) as the one lit state, Catppuccin
 blue for MIDI-learn, and every device accent drawn from the Mocha
-accent row (poly sky, monolog yellow, drumlin peach, dischord mauve,
+accent row (poly sky, monolog yellow, beatnik peach, dischord mauve,
 rudiment pink, grainfield green, verb sapphire, stutter blue, MOTION
 yellow, SONG teal…), so the whole rack reads as one palette. The
 camaïeu survives as Mocha-base tints nudged toward each zone's hue at
@@ -212,7 +212,7 @@ sizes interlock — tape, echo and verb sit in a line beside a synth at
 their own widths. Compact devices (tape, echo, drive, chorus, verb,
 stutter, motion, song, audio-in) declare `naturalWidth: true` on their
 registration descriptor and shrink to fit-content (tape 428px, echo
-402px vs the 698px slot); synths, sequencers and drumlin keep the full
+402px vs the 698px slot); synths, sequencers and beatnik keep the full
 footprint. Mount/eject/fold/density re-settle the desk (transform 0.25s,
 first paint un-animated, one ResizeObserver per row + children, rAF
 batched). Drop marker = a shelf line at the nearest device's gap, as

@@ -52,7 +52,7 @@ export class LCD extends LitElement {
         border: 1px solid var(--lcd-screen-border-color);
         background-color: var(--lcd-screen-background);
         /* Square by default. A device opts into rounded corners by setting
-           --lcd-screen-border-radius at its own root (poly-ticks sets 4px);
+           --lcd-screen-border-radius at its own root (polyticks sets 4px);
            the device-slot chrome and other instruments stay square. */
         border-radius: var(--lcd-screen-border-radius, 0);
 

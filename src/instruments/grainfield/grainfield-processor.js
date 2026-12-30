@@ -112,7 +112,7 @@ class GrainfieldProcessor extends AudioWorkletProcessor {
     this._gAmpL = new Float32Array(GRAINS);
     this._gAmpR = new Float32Array(GRAINS);
 
-    // Frame-stamped pending events (the drumlin idiom, but note-offs matter
+    // Frame-stamped pending events (the beatnik idiom, but note-offs matter
     // here — they gate the ADSR).
     this._pOff = new Int32Array(MAX_PENDING);
     this._pNote = new Int32Array(MAX_PENDING);

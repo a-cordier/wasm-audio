@@ -3,8 +3,8 @@ import { resolve } from "path";
 import { copyFileSync, mkdirSync, readFileSync } from "fs";
 
 const workletFiles: Record<string, string> = {
-  "synth-processor.js": "src/instruments/poly-ticks",
-  "voice-kernel.wasmmodule.js": "src/instruments/poly-ticks/engine",
+  "synth-processor.js": "src/instruments/polyticks",
+  "voice-kernel.wasmmodule.js": "src/instruments/polyticks/engine",
   "wasm-worklet-processor.js": "src/runtime",
   "worklet-drain.js": "src/midi/transport",
   "seq-processor.js": "src/instruments/sequels",
@@ -13,7 +13,7 @@ const workletFiles: Record<string, string> = {
   "template-processor.js": "src/instruments/template",
   "grainfield-processor.js": "src/instruments/grainfield",
   "grainfield-recorder.js": "src/instruments/grainfield",
-  "drumlin-processor.js": "src/instruments/drumlin",
+  "beatnik-processor.js": "src/instruments/beatnik",
   "dischord-processor.js": "src/instruments/dischord",
   "rudiment-processor.js": "src/instruments/rudiment",
   "rollmops-processor.js": "src/instruments/rollmops",
@@ -21,7 +21,7 @@ const workletFiles: Record<string, string> = {
   "song-processor.js": "src/devices/song",
   "verb-processor.js": "src/devices/verb",
   "tape-processor.js": "src/devices/tape",
-  "stutter-processor.js": "src/devices/stutter",
+  "leatherface-processor.js": "src/devices/leatherface",
 };
 
 const BASE = "/wasm-audio/";

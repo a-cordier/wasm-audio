@@ -80,15 +80,15 @@ What the numbers say:
 
 ## Gap analysis (2026-11 rack)
 
-Covered already: sub bass (monolog sub/glide/accent), FM blips (poly-ticks
-true PM, index 0–8, oversampled), filtered-noise percussion (drumlin), many
+Covered already: sub bass (monolog sub/glide/accent), FM blips (polyticks
+true PM, index 0–8, oversampled), filtered-noise percussion (beatnik), many
 saturation stages (tanh/fold/ladder models, DRIVE), open dynamics,
 tempo-locked modulation (ClockObserver), polymeter (RUDIMENT).
 
 | Fingerprint | Gap |
 |---|---|
 | Lo-fi tilt, tape warmth | No degrade device at all: no bitcrusher, sample-rate reducer, hiss, HF-loss stage, tape emulation. DRIVE is one clean tanh curve on a send. |
-| Pitch instability | Nothing drifts continuously. poly-ticks PHASE_DRIFT randomizes start phase once; ECHO bends pitch only while TIME moves. No smooth-random source in `src/dsp/`. |
+| Pitch instability | Nothing drifts continuously. polyticks PHASE_DRIFT randomizes start phase once; ECHO bends pitch only while TIME moves. No smooth-random source in `src/dsp/`. |
 | Granular / sampled material | Zero sample playback paths in the app (no `decodeAudioData`, no buffer sources, AUDIO IN is live-only). No granular engine. |
 | Micro-edit stutters | No buffer-repeat/stutter/freeze device. |
 | Stumbling rhythm | No per-step probability, ratchets, micro-timing or humanize in any sequencer (deferred in docs/scalability-audit.md). Swing is global. |
@@ -141,7 +141,7 @@ build (one ratio moving osc1 + detuned osc2 + sub together) was ear-rejected
 as inaudible solo, so each "VCO" rides its own trace: osc1 + sub on trace 1,
 the DETUNE unison osc2 on trace 2 (stored relative to trace 1, since the
 frequency osc2 reads already carries ratio 1), making the detune beat
-breathe (locked 1.08 Hz at drift 0 → 1.8–14 Hz wander at max); poly-ticks'
+breathe (locked 1.08 Hz at drift 0 → 1.8–14 Hz wander at max); polyticks'
 new param is named **PITCH_DRIFT** and the SPACE panel's start-phase knob
 relabeled DRIFT → PHASE (label only) because `drift` already meant
 start-phase randomization there; depth is a squared taper to ±50 cents
@@ -150,7 +150,7 @@ ROADMAP entry.
 
 New `src/dsp/drift.h`: smooth-random kernel (filtered sample-and-hold /
 bounded walk) + the JS twin in the template processor (the living reference).
-DRIFT param appended to monolog and poly-ticks (**per-voice independent**
+DRIFT param appended to monolog and polyticks (**per-voice independent**
 drift — chords decorrelate, width for free). PARAM_COUNT bumped in all
 three layers per synth; `mergeSection`
 defaults 0 so old presets load. TAPE's wow is the same algorithm in JS.
@@ -167,7 +167,7 @@ complexity bought nothing); a store miss on a factory id heals by fetching
 from the app's own origin and verifying the manifest hash, which is also
 what makes factory GRAINFIELD presets sound on first launch. The waveform
 canvas redraws from Lit `updated()` on prop change, no rAF — nothing
-animates continuously. Grain spawning keeps note-OFFs (unlike drumlin) —
+animates continuously. Grain spawning keeps note-OFFs (unlike beatnik) —
 they gate the amp ADSR. No per-grain markers in v1: position marker + SIZE
 window over 1024-bin min/max peaks. Measurements live in the ROADMAP entry.
 
@@ -178,7 +178,7 @@ restores (re-hashed — a forged id can't poison the store). Engine: JS
 worklet per the flavour rule (grain count may be the wasm/SIMD crossover —
 profile before porting). Hann-windowed grains: POSITION / SIZE (10–500 ms)
 / DENSITY / JITTER / PITCH (note + semis) / SPREAD (per-grain pan) /
-REVERSE chance / scan rate; amp ADSR; drumlin-style sample-accurate
+REVERSE chance / scan rate; amp ADSR; beatnik-style sample-accurate
 frame-stamped triggers so the sequencers drive it. Panel: waveform canvas
 with position/size markers + standard knob/LCD idioms. Still deferred:
 resampling AUDIO IN.

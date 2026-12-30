@@ -105,7 +105,7 @@ export enum ControlID {
   VERB_DECAY,
   VERB_DAMP,
 
-  // Drumlin (drum synth)
+  // Beatnik (drum synth)
   DRM_KICK_TUNE,
   DRM_KICK_PUNCH,
   DRM_KICK_DECAY,
@@ -179,12 +179,12 @@ export enum ControlID {
   GF_RELEASE,
   GF_LEVEL,
 
-  // STUTTER (beat repeat effect, ROADMAP item 17) — appended
-  ST_CHANCE,
-  ST_DECAY,
-  ST_PITCH,
-  ST_REV,
-  ST_TRIG,
+  // LEATHERFACE (beat repeat effect, ROADMAP item 17) — appended
+  LF_CHANCE,
+  LF_DECAY,
+  LF_PITCH,
+  LF_REV,
+  LF_TRIG,
 
   // Sequencer feel pack (ROADMAP item 18) — appended
   SEQ_HUMAN,
@@ -210,9 +210,9 @@ export enum ControlID {
   CHORUS_MIX,
   VERB_MIX,
   TAPE_MIX,
-  ST_MIX,
+  LF_MIX,
 
-  // POLY TICKS unison (stacked detuned copies per note) — appended
+  // POLYTICKS unison (stacked detuned copies per note) — appended
   UNISON_DETUNE,
   UNISON_SPREAD,
 
@@ -221,6 +221,29 @@ export enum ControlID {
   ROLL_SWING,
   ROLL_HUMAN,
   ROLL_STRUM,
+
+  // LEATHERFACE's blades (ROADMAP item 32) — appended
+  LF_REVERSE_CHANCE,
+  LF_REVERSE_TRIG,
+  LF_STOP_CHANCE,
+  LF_STOP_TRIG,
+  LF_STOP_CURVE,
+  LF_PEAK,
+  LF_CRUSH_CHANCE,
+  LF_CRUSH_TRIG,
+  LF_CRUSH_BITS,
+  LF_CRUSH_RATE,
+  LF_GATE_CHANCE,
+  LF_GATE_TRIG,
+  LF_GATE_DUTY,
+  LF_STRETCH_CHANCE,
+  LF_STRETCH_TRIG,
+  LF_SHUFFLE_CHANCE,
+  LF_SHUFFLE_TRIG,
+  LF_SAW_CHANCE,
+  LF_SAW_TRIG,
+  LF_SAW_FREQ,
+  LF_SAW_DEPTH,
 }
 
 export interface ControlSignal {

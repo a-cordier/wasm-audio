@@ -154,13 +154,33 @@ function sanitizeAuxMixer(raw: unknown): Record<string, ChannelStripState> | und
   return out;
 }
 
+/**
+ * Devices that changed name after sessions, presets and exports were
+ * written. Plugin ids are stored, so a rename is a translation on READ:
+ * the old id maps to the new one and the slot's name follows — slot names
+ * are never typed by hand (the device's name, auto-numbered), so the old
+ * name is recognized exactly. Append here; never remove an entry, old
+ * files stay in the wild.
+ */
+const RENAMED_PLUGINS: Record<string, { id: string; from: string; to: string }> = {
+  "poly-ticks": { id: "polyticks", from: "POLY TICKS", to: "POLYTICKS" },
+  drumlin: { id: "beatnik", from: "DRUMLIN", to: "BEATNIK" },
+  stutter: { id: "leatherface", from: "STUTTER", to: "LEATHERFACE" },
+};
+
 function sanitizeEntry(raw: unknown, index: number): RackSlotEntry | null {
   const e = raw as Partial<RackSlotEntry> | null;
   if (!e || typeof e.id !== "string" || typeof e.pluginId !== "string") return null;
+  const renamed = Object.hasOwn(RENAMED_PLUGINS, e.pluginId) ? RENAMED_PLUGINS[e.pluginId] : undefined;
+  const pluginId = renamed?.id ?? e.pluginId;
+  let name = typeof e.name === "string" ? e.name : pluginId.toUpperCase();
+  if (renamed && (name === renamed.from || name.startsWith(renamed.from + " "))) {
+    name = renamed.to + name.slice(renamed.from.length);
+  }
   return {
     id: e.id,
-    pluginId: e.pluginId,
-    name: typeof e.name === "string" ? e.name : e.pluginId.toUpperCase(),
+    pluginId,
+    name,
     midiChannel: e.midiChannel === "omni" ? "omni" : clampChannel(e.midiChannel, 0),
     outputChannel: clampChannel(e.outputChannel, 0),
     inputDevice: typeof e.inputDevice === "string" ? e.inputDevice : "internal",
@@ -187,6 +207,17 @@ function sanitizeEntry(raw: unknown, index: number): RackSlotEntry | null {
       : 0,
     state: e.state,
   };
+}
+
+/**
+ * A session that shares nothing with its source. Live objects (a device's
+ * state, a strip's EQ and sends) and stored ones (saved presets, the factory
+ * literals) meet in the shell only, and every session crossing between them
+ * goes through here, both ways, so a later edit cannot reach into a preset.
+ * JSON on purpose: the copy is exactly what storage would hand back.
+ */
+export function detachSession(session: RackSession): RackSession {
+  return JSON.parse(JSON.stringify(session));
 }
 
 export function saveRackSession(session: RackSession): void {

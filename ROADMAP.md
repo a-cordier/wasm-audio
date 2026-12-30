@@ -23,7 +23,7 @@ Everything below the future shell is now multi-instance-safe, leak-free, and
 guarded: per-instance worklet state (+ change-gated params), per-slot plugin
 instantiation keyed by slot id, full disposal chain with real teardown on
 unmount, one app-level MIDI-learn adapter, slot-scoped sequels storage,
-poly-ticks preset back-compat, routed-channels-only metering, metronome
+polyticks preset back-compat, routed-channels-only metering, metronome
 through the mixer, wasm heap growth (flags unified with CI), and a
 conventions guard for the workletFiles map. Verified live incl. a
 two-monolog multi-instance smoke test. **Deferred findings for items 3/5/6
@@ -188,7 +188,7 @@ deferred** — dispositions in
 [docs/scalability-audit.md](docs/scalability-audit.md).
 
 ### 9. [x] Drum synthesizer — done 2026-11-05
-Four QA'd batches. DRUMLIN (`src/instruments/drumlin`) is the first
+Four QA'd batches. BEATNIK (`src/instruments/beatnik`) is the first
 instrument born into the post-shell plugin contract — six analog-modeled
 one-shot voices (KICK, SNARE, CLAP, closed/open HAT, 3-pitch TOM),
 **pure-JS worklet by item 8's flavour rule** (a fixed 6-voice one-shot box
@@ -210,11 +210,11 @@ dsp-audit two-stage-fade idiom's first implementation. The control plane
 is one table: 20 ControlSpecs drive panel setters, MIDI-learn,
 ParamDirectory/MOTION and syncParams through a single `setControl` gate.
 EIGHT (boomy/loose) and NINE (punchy/bright) factory kits ride
-`createDrumlinState` defaults (append-only safe). Verified live: choke
+`createBeatnikState` defaults (append-only safe). Verified live: choke
 timing, tom pitch ratios, SNAP/TONE spectra, a 23-event polymetric bus
 burst, MIDI-learn + automation dispatch, kit persistence across reload.
 
-### 9b. [x] DRUMLIN expansion — new voices, note selectors, split hat tone, separate outs — done 2026-11-05
+### 9b. [x] BEATNIK expansion — new voices, note selectors, split hat tone, separate outs — done 2026-11-05
 Four QA'd batches, user-requested after the kit's first sessions. **RIM,
 RIDE and CRASH** join (9 voices): the 808 rimshot (two Q8 resonant bands
 rung by a 4 ms burst) and two cymbals, each owning a **MetalBank** — the
@@ -271,7 +271,7 @@ dispositions in [docs/scalability-audit.md](docs/scalability-audit.md).
 
 ### 11. [x] LFO clock sync — done 2026-11-06
 Three QA'd build batches. Every instrument LFO — the template's new
-vibrato reference, monolog's, poly-ticks' two — gets a per-LFO **SYNC**
+vibrato reference, monolog's, polyticks' two — gets a per-LFO **SYNC**
 toggle and a **DIV** LCD stepper over a shared, append-only
 `core/divisions.ts` (4B…1/32 plus dotted 3/4, 3/8, 3/16 and triplet 1/6,
 1/12, 1/24, walked by `stepDivision()` in beats order so steppers stay
@@ -286,10 +286,10 @@ phase **absolutely** each block — `frac(beats / divBeats)` off
 phase-continuous, master start snaps to the shared downbeat, and a
 stopped transport keeps cycling at the tempo rate (live playing still
 wobbles). The wasm engines take `*_set_clock(beats, bpm)` per block and
-run `LFOKernel::nextSampleAt`; poly-ticks computes one phase per block
+run `LFOKernel::nextSampleAt`; polyticks computes one phase per block
 for all voices, so chords wobble in unison. RATE ghosts under SYNC and
 is gated in its setter (MIDI-learn/automation inert too), monolog's old
-key-sync toggle renamed **KEY** and ghosts under SYNC. Poly-ticks swapped
+key-sync toggle renamed **KEY** and ghosts under SYNC. Polyticks swapped
 to the shared LFOKernel along the way (NOISE now S&H's once per cycle —
 the dsp-audit deferral closes). The conventions guard learned `*-node.ts`
 and explicit C++ `PARAM_COUNT` values, so both wasm synths get a real
@@ -325,7 +325,7 @@ by `SlotAware.forgetPersisted()`: slot-scoped keys are cleared after
 dispose on eject/switch and before init on every fresh mount (sequels'
 legacy unscoped-key fallback retired). Empty racks persist; the default
 rack is first-launch only. Verified live: an eight-device preset
-(sequels + DISCHORD patterns, EQ + echo send, drumlin kick on its own
+(sequels + DISCHORD patterns, EQ + echo send, beatnik kick on its own
 strip, MOTION on monolog CUTOFF, a SONG scene/chain at 133 BPM)
 round-trips byte-exact through INIT, another preset reusing `slot-1` for
 a different device, and a reload; leak counts (plugins, channels,
@@ -337,7 +337,7 @@ Three QA'd batches. SEQUELS speaks one note per step and DISCHORD speaks
 chords — neither could put a snare and a clap on the same step. RUDIMENT
 (`src/instruments/rudiment`) is the multi-lane form of the chord-safe
 ring rules: 11 lanes (KICK SNARE CLAP RIM CH OH LT MT HT RIDE CRASH)
-holding one velocity byte per step, defaulting to DRUMLIN's receive notes
+holding one velocity byte per step, defaulting to BEATNIK's receive notes
 (its tom at base ±2 gives three tom lanes) and editable per lane (NOTE,
 C4 = 60 names) for other kits. Each boundary collects every lane with a
 hit, reserves ons + offs before writing, fires all ons on the step's frame
@@ -358,7 +358,7 @@ inert under SYNC) through the ParamDirectory, and slot-scoped persistence
 with `forgetPersisted` (a DISCHORD reusing `slot-4` in another preset left
 no bleed; the preset round-trip and a reload came back byte-exact). The
 shell learned **`preferredTarget`** in the plugin registration: a fresh
-RUDIMENT wires its OUT to a mounted DRUMLIN instead of the first
+RUDIMENT wires its OUT to a mounted BEATNIK instead of the first
 instrument. **Step record, ratchets/probability and direction modes
 deferred** — dispositions in
 [docs/scalability-audit.md](docs/scalability-audit.md).
@@ -413,7 +413,7 @@ each "VCO" rides its own trace — osc1 + sub (its divider) on trace 1, the
 DETUNE unison osc2 on trace 2 (stored relative, `exp2(c·(v2−v1)/1200)`, so
 the pair's beat breathes: measured locked 1.08 Hz at drift 0 vs 1.8–14 Hz
 wander at max; a first coherent build was ear-rejected as inaudible solo).
-Poly-ticks gained `PITCH_DRIFT` with one kernel per voice: a held A3+E4
+Polyticks gained `PITCH_DRIFT` with one kernel per voice: a held A3+E4
 chord's traces wander ±~45 cents each at full throw with −0.11 correlation
 (independent) and dead flat at 0; the SPACE panel's start-phase knob
 **relabeled DRIFT → PHASE** (label only — ControlID/ParamId/state key
@@ -431,7 +431,7 @@ sample-manager item) — slot state carries only `{id, name}`, and decoded
 PCM reaches the worklet as the app's first transferable postMessage.
 Pure-JS grain engine: 8 note-keyed voices (steal-oldest) over one global
 64-grain pool, shared 2048-float Hann table, linear-interp wrapped reads,
-drumlin's frame-stamped trigger idiom with note-OFFs kept for the ADSR,
+beatnik's frame-stamped trigger idiom with note-OFFs kept for the ADSR,
 per-block SCAN playhead, overlap gain `1/√(density·size)`. 13 params, all
 learnable; sage accent; the panel's waveform is the app's first `<canvas>`
 (dpr-aware, redraws on update — nothing animates). Measured: C4→C5 doubles
@@ -498,7 +498,7 @@ SWING/GATE on all three): symmetric integer stamp offset, mean 0, capped at
 the others per step. **The ring discipline generalized** (CLAUDE.md +
 processor headers updated): stamps non-decreasing always; equal-stamp
 ons-before-offs is cross-note only; a note's off lands STRICTLY before that
-same note's next on (drumlin drops offs, but gated targets match by note).
+same note's next on (beatnik drops offs, but gated targets match by note).
 Rudiment's `_emitStep` became a sorted-event writer (preallocated 128-event
 list, insertion sort by stamp/on-before-off, one whole-step reservation)
 with everything clamped under `hardLimit` = next onset − next step's
@@ -607,10 +607,10 @@ permissions); its path is code-identical to the channel taps.
 
 ### 21. [x] NIUN revisited — the proof preset — done 2026-12-05
 Built the record's way: the rack played a groove, RESAMPLE bounced three
-2-bar loops off its own strips (drumlin, monolog, the VERB return — each
+2-bar loops off its own strips (beatnik, monolog, the VERB return — each
 exactly 4.615 s at 104), and the shipped preset plays the captures — a
 granular bed drifting the wash under DISCHORD chords, a re-chop grainfield
-slicing the drum loop (chance holes, stutter sends), live drumlin + sub
+slicing the drum loop (chance holes, stutter sends), live beatnik + sub
 underneath, dark desk + TAPE over all of it. The loops ship in
 `public/samples/niun-*.wav` through a new BAKED list in
 scripts/factory-samples.mjs (pre-rendered files hashed into the manifest
@@ -683,7 +683,7 @@ in the `add-synth` skill + CLAUDE.md; items 23/24 clone it.
 Play-tested and approved. Item 22's multi-lane clone
 (`recorder.ts`: DrumRecorder). Incoming
 notes route through the lane note assignments (first owning lane; velocity
-byte per hit; RUDIMENT's register gained drumlin's `keyboardOctaveShift:
+byte per hit; RUDIMENT's register gained beatnik's `keyboardOctaveShift:
 -12`, so KB-armed fingers land on the kit). The grid is polyphonic, so the
 slide/next-step legato went: hits struck while other pads are HELD land on
 the SAME cursor column, the cursor advancing once the whole hand lifts.
@@ -766,7 +766,7 @@ self-send excluded; MOTION riding LEVEL/EQ FREQ/SEND with the panel
 following; snapshot reading rest mid-sweep, park keeping it, a
 parked-edit becoming the new rest; refused DAG edge inert — no level,
 no tap; CC learn → PAN end-to-end through the bus, persisting as a user
-edit; eject mid-sweep releasing the address without errors; drumlin's
+edit; eject mid-sweep releasing the address without errors; beatnik's
 KICK aux strip registering, taking LEVEL through the fader law, and
 withdrawing on unroute). Passes the ear test.
 
@@ -960,8 +960,8 @@ The invariants the design must keep:
 - **The capture bus keeps its discipline**: each mixer advertises its
   strips' post-pan taps (publish in channel add, unpublish BEFORE
   removal's disconnects); OUTPUT advertises the master tap.
-- **Aux outs follow their feeder**: a drumlin voice strip lives on
-  whatever mixer drumlin feeds.
+- **Aux outs follow their feeder**: a beatnik voice strip lives on
+  whatever mixer beatnik feeds.
 - **Assignment needs an affordance, not a patchbay**: which mixer a
   device feeds is decided per strip (drag a nameplate between mixers,
   or an input picker on the mixer) — a design round of its own, judged
@@ -977,7 +977,7 @@ end-state.
 
 Landed in four stages (60ef288 split, d2f1f46 device, 6ef8651 desk
 pass, then submix polish): the drums-bus workflow runs end to end —
-DRUMLIN with separate outs into a second CONSOLE into the main one,
+BEATNIK with separate outs into a second CONSOLE into the main one,
 mixed on both layers, cross-console sends/solo/automation/learn/
 capture, presets and EXPORT/IMPORT round-tripping multi-console racks,
 legacy sessions and factory presets migrating. Stage 4 hardened three
@@ -1017,7 +1017,7 @@ The invariants the design must keep:
   the feeder's channel id, so inserts travel with the feeder across
   retargets and fall-through spells exactly like its strip settings,
   and every kind of feeder is a target for free: an instrument, a
-  drumlin `slot:voice` aux out, another effect's return (drive on the
+  beatnik `slot:voice` aux out, another effect's return (drive on the
   reverb's return without spending an effect→effect send edge), a
   submix console (bus processing), and the head console itself — its
   feed edge runs to OUT, which makes "TAPE on the whole mix" the same
@@ -1208,3 +1208,74 @@ by the owner's eye and ear on 2026-12-30. Left open:
 - **Auditions read as live playing** to any other REC-armed device on
   the same channel.
 - **Forward only** — no REV / ping-pong / RND.
+
+## Phase 10 — the effects learn to cut
+
+### 32. [ ] LEATHERFACE — STUTTER learns more cuts, and a pattern
+The owner's read: chance mode is right, and it wants company — a stepper
+in the spirit of Glitch, more effects, and odds per effect. Renamed at
+the end, because it chainsaws the input.
+
+**The shape.** One engine, two deciders. Eight BLADES in two classes:
+CUT blades move the one read head (REPEAT — the old stutter — REVERSE,
+STOP with BRAKE, STRETCH, SHUFFLE in a set order), so a step holds one; GRIND blades are
+per-sample (SAW, CRUSH, GATE) and layer over whatever feeds them. At
+every step boundary a resolver says which blades hold: STEP mode reads a
+drawn pattern (rows × steps, blocks with ties, DEPTH per block, 1–64
+steps at DIV, eight patterns, SONG-addressable); CHANCE mode rolls each
+blade's own odds — with PEAK up, only on the step after a loud one, heard
+on the device's input or on any strip (SOURCE; item 33 moves that pair
+into a module of its own).
+
+**What must not move.** A saved STUTTER state sounds the same: its
+`repeat` section translates on read, every new blade defaults to odds 0,
+and "CHANCE mode with the new blades at 0" stays bit-identical to the
+old processor for a given seed — checked in every batch.
+
+**Batches** (each ear-QA'd, uncommitted until passed): 1 the engine
+opens, no new sound · 2 STEP mode + REVERSE · 3 grid fluency (U8) ·
+4 STOP (SLICE was built, then cut on the owner's call: it read as random;
+PEAK and SOURCE were added in its place) · 5 CRUSH + GATE · 6 SHUFFLE (a set order, SWAP or BACK: the planned random
+pick was cut on the owner's call before it was built) + STRETCH + SAW ·
+7 patterns + SONG (PAT ×8; a mute rests the pattern and the rolls, TRIG
+stays live; five STEP fills among the device presets) · 8 the rename
+(`RENAMED_PLUGINS`). All eight are built (2026-12-30); the box stays open
+until the owner's ear and eye have passed them.
+
+**Not taken from Glitch**: its delay and distortion (ECHO and DRIVE
+exist), per-effect filter/pan/volume, scenes on MIDI notes, a colour per
+effect.
+
+The approved plan (design, panel mocks, state and old-save story, the
+eight open decisions at their recommendations) was written 2026-12-30;
+its text for `CLAUDE.md` is applied batch by batch as the device lands.
+
+### 33. [ ] PEAK — a controller that listens
+The owner's call (2026-12-30): the PEAK control STUTTER grew during item 32
+moves to a device of its own, a module beside MOTION. MOTION moves things
+by the clock; PEAK moves them when something gets loud. What you hear: the
+kick decides when the pad gets cut, on the grid.
+
+**What leaves STUTTER**: SOURCE (its own input or any capture-bus tap), the
+threshold and the light, with `PeakListener`, already written to know
+nothing of STUTTER. **What stays**: the question "was the last step loud?" —
+only a target knows its own steps.
+
+**How a hit travels.** As shared memory the target's worklet reads, deciding
+on its own next step: never an audio edge (nothing to loop, any source is
+legal, MASTER included), never a main-thread TRIG (late, and off the grid).
+Moving a knob by loudness, through `ParamDirectory.automate`, is an optional
+second road.
+
+**What must not move.** A STUTTER saved with PEAK up sounds the same: on
+load it gets its PEAK module, already pointed at it. `ST_PEAK` keeps its
+number, and its bindings follow the knob.
+
+**Steps**: 1 the module, driving nothing · 2 STUTTER reads it, both ways side
+by side · 3 load translation, then the controls leave STUTTER's panel ·
+4 optional: the knob road.
+
+**Open, for the owner**: one target or several; a low-end-only switch, so a
+loud snare never passes for a kick; whether a muted kick should count (the
+tap sits after the strip's fader and mute); when — proposed after item 32.
+Panel mocks, state by state, come with the plan proper.

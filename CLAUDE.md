@@ -149,10 +149,10 @@ an 80 ms capture group feeds `recognizeChord` (bass picks the degree,
 the bass-relative pc set the quality, nearest + step flash outside the
 vocabulary; hold = tie; played spread never writes STRUM).
 A MIDI source can name a `preferredTarget` plugin id in its registration
-(RUDIMENT → "drumlin", whose receive notes its lanes default to): the
+(RUDIMENT → "beatnik", whose receive notes its lanes default to): the
 mount wires its OUT to the first such slot, else the first instrument.
 Melodic instruments apply events at block start (constant ≤2.9 ms quantum —
-accepted, see docs/dsp-audit.md); **drumlin renders sample-exactly** — its
+accepted, see docs/dsp-audit.md); **beatnik renders sample-exactly** — its
 per-sample loop fires each trigger at its in-block offset, the pattern for
 any future percussive voice.
 **Engines hear the clock through ClockObserver** (`core/types.ts`,
@@ -274,7 +274,14 @@ after the master meter, never state), `teardownRack` (modules first) via
 blackout lifted. Slot ids repeat across presets by design (MOTION/SONG
 keep their references), so **slot-scoped keys never outlive their slot**:
 `SlotAware.forgetPersisted()` runs after dispose on eject/switch and
-before init on any fresh mount. An empty stored rack stays empty — the
+before init on any fresh mount. **Stored sessions and live objects never
+share references**: `getState()` may return live objects, and strips keep
+the objects they are given, so every session crossing the shell goes
+through `detachSession()` (`core/rack-storage.ts`) — out in `snapshot()`,
+in at `restoreSession()`. Never store `plugin.getState()` or hand a
+preset's session to the rack any other way: the preset would follow
+later edits (saved presets did, and opened factory presets followed send
+levels). An empty stored rack stays empty — the
 default rack is first-launch only.
 
 **The mixer is dynamic** (`src/mixer/`): one channel per mounted
@@ -333,7 +340,7 @@ shell reconciles channels keyed `slot:voice` against the device's routed
 set (`getAuxOutputs()` = desired, `"aux-outputs-changed"` announces,
 `setAuxActive` confirms — a full board bounces the toggle), persists aux
 strips per voice (`RackSlotEntry.auxMixer`) and sweeps them on eject;
-drumlin is the reference (route flips crossfade in-processor, no clicks).
+beatnik is the reference (route flips crossfade in-processor, no clicks).
 **Chaining is cycle-aware — the DAG rule**: a send tap on a return strip
 exists ⇔ that effect→effect edge keeps the send graph acyclic (`canSend`
 DFS). Return taps build lazily and are DELETED when zeroed (node existence
@@ -432,8 +439,8 @@ preset. SEND = full wet, node for node what it was; inserted = the device's
 MIX (a learnable `blend.mix` param per effect; MIX 0 nulls against the dry)
 through `core/insert-mix.ts` — equal-power for the decorrelated wets (ECHO,
 VERB, CHORUS), linear for the correlated colour boxes (DRIVE, TAPE — equal
-power would bump them mid-throw); STUTTER blends in-processor, because its
-dry must duck sample-exactly under the burst. MIX is on the `AudioEffect`
+power would bump them mid-throw); LEATHERFACE blends in-processor, because its
+dry must duck sample-exactly under the cut. MIX is on the `AudioEffect`
 contract (`getMix` / `setMix` / `defaultMix`, every change announced as
 `MIX_CHANGED` on the plugin): the strip's slot knob reads the EFFECT
 through its `InsertRef.effect` and follows that event — it never holds a
@@ -460,6 +467,71 @@ device sits in a translated desk unit, and `position: fixed` inside a
 transformed ancestor is positioned against THAT, not the viewport — a
 plain fixed panel hosted in a device lands offset by the device's desk
 position. Any future popover hosted inside a device does the same.
+**LEATHERFACE** (`src/devices/leatherface`, the glitch box — STUTTER
+renamed, `RENAMED_PLUGINS`) is the reference for an effect that carries a
+pattern. One engine, two deciders: at every step boundary a resolver
+names the BLADES that hold the step — read from the drawn pattern in
+STEP, rolled in CHANCE (an independent roll per blade, its own odds and
+LEN; a blade at odds 0 costs no RNG draw; with PEAK up, rolls happen only
+on the step after a loud one, heard on the device's input or on any strip
+via SOURCE — `peak-listener`). TRIG fires a blade off the grid for its
+LEN, frame-counted from the press. **Blades come in two classes and the
+class is the routing**: CUT blades (REPEAT, REVERSE, STOP, STRETCH,
+SHUFFLE) move the one read head through the history ring, so a step
+holds at most one — drawing a CUT block clears the other CUT rows under
+it; GRIND blades (SAW → CRUSH → GATE: the chain order, and the order of
+their rolls, after every CUT draw) are per-sample and layer over
+whatever feeds them. A cell is one byte — bits 0–6 DEPTH, bit 7 TIE —
+and **a tie continues a blade only if that blade is sounding when the
+step arrives**, which is the whole rule for the loop point, master start
+and pattern switches. **Timing is read, never counted**: the step is
+`(floor(beats / divBeats) − origin) mod steps` off the clock anchor,
+sub-step timing comes from the unrounded clock, and a lag that spans
+steps is the distance between two BOUNDARIES as the clock has them
+(`_boundaryFrame`) — never steps × frames; a stopped master free-wheels.
+**Sync first — a roll decides WHEN a blade fires, never WHAT it plays**
+(a block makes no random draw of its own; REPEAT's REV is the one
+committed exception), and time settings are shares of a step on a
+stepper, never free milliseconds (SLICE and SHUFFLE's random pick were
+cut for reading as random: SHUFFLE replays the steps before it in a set
+ORDER, SWAP or BACK). Joins are fade-to-zero (3 ms), one voice, not
+crossfades, so the engine PEEKS the next step 3 ms early — and **the
+peek looks THROUGH a pending switch or mute**, or a scene change tears
+the fade it falls on. Live-ring blades (STOP, STRETCH, SHUFFLE) copy
+nothing — the sound is `ring[w − 1 − lag]`, integer lags bit-exact, only
+STOP interpolates; the head never leaves `_reach` (a 2 s ring: SHUFFLE
+falls back to the longest whole-step lag that fits); one that starts at
+lag 0 comes in on a straight 3 ms line, the duck's mirror, so a fresh
+INSERT entry sums to the input, and no blade forces the duck. **GRIND
+works on the full-wet signal** `z = in·(1 − dryDepth·duck) + cut·depth`,
+each grinder crossfading linearly against its own input by an amount
+slewed over 3 ms to the block's DEPTH: inserted,
+`in·(1 − mix) + chain(z)·mix`; on a SEND,
+`chain(z) − Π(1 − a)·in·(1 − dryDepth·duck)` — exactly silent while
+nothing cuts or grinds; and while every amount is 0 the CUT-only path
+runs untouched. CRUSH's knobs are resolutions, clean at the top (RATE
+127 = OFF, the default). Eight patterns live in one SharedArrayBuffer
+(single-byte writes; status words for the playhead and row LEDs, read on
+rAF while visible) and are saved by blade NAME, so row order is free;
+PAT picks the one that plays and the grid edits that one. Continuous
+params stay port messages, and the `params` message never carries the
+pattern — a knob turned while a switch is in flight cannot undo it:
+`__pattern` by hand keeps the step position, `__pattern_at` from SONG
+lands the new pattern's first step on the first boundary at or past the
+frame by setting `origin` (a DIV change or a master start zeroes it),
+confirmed by `__pattern_applied` before the controller writes
+`clock.pattern`, as on the sequencers. **It is `PatternAddressable` —
+SONG's columns are every such device, effects included**: its mute rests
+both deciders (no block starts, no roll is drawn) and leaves TRIG to the
+hand; volatile, PAT reads `M` while it lasts. **The standing
+invariant**: CHANCE with PEAK off and every blade but REPEAT at odds 0
+is bit-identical to the pre-32 STUTTER processor for a given seed
+(`processorOptions.seed`, tests only), and each batch was bit-identical
+to the one before while its new features sat unused — keep both checks
+when the engine is touched. Old `repeat` states translate on read in the
+state factory. Panel: the blade strip is two steppers wide and one size
+for all blades (a third stepper goes on the knob row), and a knob whose
+name the grid also publishes sets `readoutLabel`.
 **RESAMPLE — the capture path** (`core/capture-bus.ts`): the ParamDirectory
 idea applied to audio. Owners ADVERTISE tappable nodes (the shell: MASTER
 post-limiter/pre-blackout; every mixer strip: its post-pan node, published
@@ -519,7 +591,8 @@ column walks ITS device's `patternCount`, so sequencer kinds mix freely)
 plus a chain of scene×bars entries
 mapped from the **absolute master bar** — a pure function of `beatsAt()`,
 never a counter, so manual launch takes over (CHAIN off) and re-engaging
-rejoins the song position. It drives sequencers through
+rejoins the song position. It drives sequencers — and any other device
+that implements it; LEATHERFACE is the first effect in a scene — through
 **PatternAddressable** (`core/types.ts`): `selectPatternAt(index, frame)` /
 `setMuteAt(muted, frame)` land sample-exactly on the frame (mod 2^24; 0 =
 now), `patternLabel(i)` names patterns in the device's own vocabulary —
@@ -590,8 +663,8 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   app-wide via `stepper-hold.ts` (one composed-path document listener): a
   stepper button IS one of the idiom classes `.inc-btn`/`.ch-btn`/`.note-btn`
   — use them and repeat comes free.
-- **One pattern grammar on every step grid** (U8, the three sequencer grids
-  + MOTION's step lane; shared helpers in
+- **One pattern grammar on every step grid** (U8, the three sequencer grids,
+  MOTION's step lane and LEATHERFACE's blade grid; shared helpers in
   `src/components/common/grid/step-gestures.ts`): Shift+press/drag =
   selection (plain press re-anchors, shift+click extends; ring + veil via
   `--grid-selection-*` tokens), vertical drag on a pad = velocity (1 MIDI/px,
@@ -605,7 +678,9 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   never the element's render mirror, and feel bytes (chance/ratchet,
   slide/tie) always travel; Shift+←/→ extend, ↑/↓ velocity, Escape clears,
   Backspace/CLEAR selection-aware. All of it armed-KB gated on sequencers;
-  MOTION's lane is focus-scoped (no KB arming on modules). Selection clears
+  MOTION's lane and LEATHERFACE's grid are focus-scoped (no KB arming on
+  modules or effects; on the blade grid the vertical drag is DEPTH and a
+  block is drawn with ties). Selection clears
   on pattern switch and never persists; grid edits are SAB writes — the
   `__pattern_applied` contract stays a pattern-SWITCH affair.
 
@@ -632,7 +707,8 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   outside the STEP shape, every instrument LFO's RATE under its own SYNC
   (DIV ghosts when free; monolog's KEY phase-reset ghosts under SYNC),
   ECHO's TIME under its SYNC, an insert waiting on an unrouted voice
-  strip.
+  strip, LEATHERFACE's grid, STEPS, PAT, pages and ROT under CHANCE and
+  its ODDS column and PEAK under STEP.
 - **No explainer copy in panels**: if a device panel or strip needs a caption
   to explain routing or behavior, the UX is wrong — fix the affordance
   (label, placement, ghosting, accent link) instead. `title=` tooltips on
@@ -641,7 +717,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 
 ## Panel / visual language
 
-- **Neutral charcoal panels + one Pantone accent per instrument** (monolog yellow, poly-ticks cyan, sequels green LCD, drumlin orange, dischord violet, rudiment magenta, rollmops rose).
+- **Neutral charcoal panels + one Pantone accent per instrument** (monolog yellow, polyticks cyan, sequels green LCD, beatnik orange, dischord violet, rudiment magenta, rollmops rose).
 - **Camaïeu**: a faint per-zone tint over the neutral base, distributed **by function** — same tonal weight, ~±5/channel.
 - **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits. **Color values live ONLY in `src/theme/tokens.css.ts`**, in EVERY theme sheet (guarded: no color literals outside `src/theme/`, sheet parity, no fallback-less `var()` nothing defines — and a fallback-less read is for THEME tokens only: a property a component defines exists only where its selector matches, and a `var()` that resolves to nothing voids the whole declaration silently (rudiment's CHNC/RTCH lost their lit fill that way), so component-local properties are always read with a fallback — and theme sheets are COLOR-ONLY — geometry, sizes, gaps, radii, border weights and fonts live in the shared `structuralTokens` block, identical for every skin; the `--pressable-*-brightness` factors are the one judged exception); components reference color tokens without fallbacks, canvas code reads them via `src/theme/read-token.ts`, and structural defaults (`var(--knob-size, 40px)`) keep their fallbacks.
 - **Compact-first**: dense, tidy layouts; borrow whitespace toward content.
@@ -680,14 +756,14 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   (semitones), waveshapers get oversampled (`Oversampler2x`), and per-sample
   maps use `exp2(c·log2 base)` over `pow`.
 - **Level laws: a knob never takes away what it gives.** A source that
-  joins ADDS (poly-ticks SUB); a blend of uncorrelated sources is
+  joins ADDS (polyticks SUB); a blend of uncorrelated sources is
   equal-power (cos/sin), a stack of N uncorrelated copies is scaled
   1/sqrt(N) (unison); polyphony compensation counts voices by envelope
   POWER (Σenv²/max env² — tails don't duck the next note) and is held per
   voice, born on its target (a shared smoothed gain plays every chord
-  onset uncompensated). Measure with params SETTLED — poly-ticks ramps
+  onset uncompensated). Measure with params SETTLED — polyticks ramps
   them from 0 in the first block, which hides onset spikes.
-- **Saturation sits ahead of the filter** on poly-ticks (`applyDrive`:
+- **Saturation sits ahead of the filter** on polyticks (`applyDrive`:
   2× tanh, ceiling running to ∞ at 0 so it never steps in, a drive-tied
   soft limit after the filter to bound resonance). `Envelope::Shape::RC`
   (`dsp/envelope.h`) is the percussive amp shape — opt-in per envelope;
@@ -706,6 +782,12 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 - **Append params, never reorder** — indices are baked into saved presets.
 - `PARAM_COUNT` must be identical in **all three**: the TS param enum, the C++ `ParamId`, and the `*-processor.js` const. A mismatch silently misaligns *every* param.
 - Backward-compat: new state fields get defaults and flow through `mergeSection` so old presets keep loading.
+- **A device rename is a translation on read.** Plugin ids are stored in
+  sessions, presets and exports, so a renamed device keeps loading through
+  `RENAMED_PLUGINS` (`core/rack-storage.ts`, applied in `sanitizeEntry`):
+  the old id maps to the new one and the slot's auto-numbered name follows
+  (poly-ticks → polyticks, drumlin → beatnik, stutter → leatherface).
+  Append there; never drop an entry.
 
 ## Verify before saying "done"
 

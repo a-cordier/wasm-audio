@@ -101,7 +101,7 @@ export class KeyboardController implements MidiSource {
     }
 
     // Dedupe: onKeyDown emits once per target, so two slots sharing a channel
-    // (e.g. SEQUELS recording what POLY TICKS plays) would otherwise double
+    // (e.g. SEQUELS recording what POLYTICKS plays) would otherwise double
     // every note — the synth retriggers and the recorder writes it twice.
     const seen = new Set<string>();
     this.targets = targets.filter((t) => {

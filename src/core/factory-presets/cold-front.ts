@@ -23,8 +23,8 @@ export const COLD_FRONT_SESSION: unknown = {
   "slots": [
     {
       "id": "slot-1",
-      "pluginId": "poly-ticks",
-      "name": "POLY TICKS",
+      "pluginId": "polyticks",
+      "name": "POLYTICKS",
       "midiChannel": 0,
       "outputChannel": 0,
       "inputDevice": "internal",
@@ -202,8 +202,8 @@ export const COLD_FRONT_SESSION: unknown = {
     },
     {
       "id": "slot-2",
-      "pluginId": "poly-ticks",
-      "name": "POLY TICKS 2",
+      "pluginId": "polyticks",
+      "name": "POLYTICKS 2",
       "midiChannel": 3,
       "outputChannel": 0,
       "inputDevice": "internal",
@@ -516,8 +516,8 @@ export const COLD_FRONT_SESSION: unknown = {
     },
     {
       "id": "slot-4",
-      "pluginId": "drumlin",
-      "name": "DRUMLIN",
+      "pluginId": "beatnik",
+      "name": "BEATNIK",
       "midiChannel": 2,
       "outputChannel": 0,
       "inputDevice": "internal",

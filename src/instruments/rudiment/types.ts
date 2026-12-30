@@ -52,8 +52,8 @@ export interface LaneSpec {
   note: number;
 }
 
-/** DRUMLIN's receive notes (its tom answers base ±2 at ∓/±5 st, hence three
- * tom lanes), so a fresh RUDIMENT drives a fresh DRUMLIN with no setup. */
+/** BEATNIK's receive notes (its tom answers base ±2 at ∓/±5 st, hence three
+ * tom lanes), so a fresh RUDIMENT drives a fresh BEATNIK with no setup. */
 export const DEFAULT_LANES: readonly LaneSpec[] = [
   { name: "KICK", note: 36 },
   { name: "SNARE", note: 38 },
@@ -206,7 +206,7 @@ export interface RudimentState {
   recordMode?: RecordMode;
 }
 
-/** C4 = 60 naming (the sequels / DRUMLIN convention: GM kick 36 = "C2"). */
+/** C4 = 60 naming (the sequels / BEATNIK convention: GM kick 36 = "C2"). */
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export function noteName(note: number): string {
   return `${NOTE_NAMES[note % 12]}${Math.floor(note / 12) - 1}`;

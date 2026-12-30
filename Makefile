@@ -1,4 +1,4 @@
-ENGINE = src/instruments/poly-ticks/engine
+ENGINE = src/instruments/polyticks/engine
 DSP = src/dsp
 OUT = $(ENGINE)/voice-kernel.wasmmodule.js
 

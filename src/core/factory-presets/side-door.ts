@@ -16,8 +16,8 @@
 
 /** Factory preset session: an E dorian funk vamp at 110 BPM — a syncopated
  * sub bass with octave pops and slides (monolog ← sequels), resonant chord
- * stabs under a clock-synced filter LFO (poly-ticks ← dischord) and a
- * swung 16th-hat break (drumlin ← rudiment). Stored in the RackSession
+ * stabs under a clock-synced filter LFO (polyticks ← dischord) and a
+ * swung 16th-hat break (beatnik ← rudiment). Stored in the RackSession
  * shape and sanitized on load like any saved preset. */
 export const SIDE_DOOR_SESSION: unknown = {
   "version": 1,
@@ -25,8 +25,8 @@ export const SIDE_DOOR_SESSION: unknown = {
   "slots": [
     {
       "id": "slot-synth",
-      "pluginId": "poly-ticks",
-      "name": "POLY TICKS",
+      "pluginId": "polyticks",
+      "name": "POLYTICKS",
       "midiChannel": 0,
       "outputChannel": 0,
       "inputDevice": "internal",
@@ -783,8 +783,8 @@ export const SIDE_DOOR_SESSION: unknown = {
     },
     {
       "id": "slot-2",
-      "pluginId": "drumlin",
-      "name": "DRUMLIN",
+      "pluginId": "beatnik",
+      "name": "BEATNIK",
       "midiChannel": 2,
       "outputChannel": 0,
       "inputDevice": "internal",
