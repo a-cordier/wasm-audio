@@ -215,6 +215,12 @@ export enum ControlID {
   // POLY TICKS unison (stacked detuned copies per note) — appended
   UNISON_DETUNE,
   UNISON_SPREAD,
+
+  // ROLLMOPS (the piano-roll sequencer) — appended
+  ROLL_BPM,
+  ROLL_SWING,
+  ROLL_HUMAN,
+  ROLL_STRUM,
 }
 
 export interface ControlSignal {

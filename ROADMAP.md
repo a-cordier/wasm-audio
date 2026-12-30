@@ -1155,3 +1155,56 @@ Left open, for a later round:
 - **TAPE at mid MIX combs** (its wet runs ≥2 ms late against the dry)
   — fine at both ends of the throw; a latency-matched dry is the fix
   if the ear wants the middle.
+
+---
+
+## Phase 9 — long notes (the sequencers learn to hold)
+
+### 31. [x] ROLLMOPS — the piano-roll sequencer — done 2026-12-30
+The owner's read, from playing pads off DISCHORD: long notes are
+possible there only by painting the same chord step after step with
+TIE on, an empty step is always a rest, and nothing can hold under a
+moving line. **A step table cannot carry that.** In every sequencer so
+far a note's length is the grid's (GATE ≤ one step, TIE joins
+neighbours), so two notes of different lengths in one pattern have
+nowhere to live.
+
+**The shape.** A fourth sequencer whose pattern is a LIST OF NOTES —
+start, length, pitch, velocity, chance, each its own — on a pitch ×
+time grid. Time is ticks (24 per beat), fixed; GRID is only what
+drawing and capture quantize against, so changing it never moves a
+note. Patterns are 1–8 bars, 256 notes, 40 per device in the house
+bank grammar, SONG-addressable like the others.
+
+**What DISCHORD's bundle becomes.** Transport, SYNC, REC/DUB, CLICK,
+SWING, HUMAN, STRUM, KEY, SCALE, ORDER and the pattern bank carry over
+as they are. Degree / quality / VOICES / ROOT｜SMOOTH turn into the
+**CHORD brush**: it stamps a chord in key at the pressed pitch and
+dragged length, voiced against the chord before it, and from then on
+the notes are ordinary notes. CHANCE moves from the step to the note,
+velocity to a lane under the grid. GATE and TIE are gone — length is
+the note. DISCHORD stays: its patterns follow KEY, stamped notes do
+not.
+
+**The engine rule it adds.** A note-off bars in the future cannot be
+written into the ring at note-on time (a future-stamped head blocks
+the FIFO), so the worklet keeps a sorted queue of pending events and
+releases each into the ring as it falls due. Abutting notes retrigger
+(the off lands a frame before the next on), overlapping notes are
+legato; stop, pause, mute and dispose leave nothing sounding.
+
+**Capture** is the short road to pads: play the chord, hold it — the
+hold IS the length (grid-quantized); stopped, REC step-writes at a
+cursor with Comma to lengthen.
+
+**Shipped** — engine, panel, capture, SONG addressing and three factory
+patterns (HARBOR, BRINE, EEL), verified against the live app and passed
+by the owner's eye and ear on 2026-12-30. Left open:
+- **A pad as long as its pattern is re-struck at every loop** (abutting
+  = retrigger). A tie across the loop point would need a rule that
+  tells it from a repeated note.
+- **Notes stop at the pattern's end** — no overhang past the loop.
+- **Moves are heard on release**, not while dragging.
+- **Auditions read as live playing** to any other REC-armed device on
+  the same channel.
+- **Forward only** — no REV / ping-pong / RND.

@@ -82,6 +82,45 @@ instrument's input ring and RUDIMENT's output ring): 11 lanes × 16 subs ×
 (on + off) = 352 events in one step, two steps in flight at fast tempi — a
 ring that cannot take an event drops it, and a dropped off is a stuck note.
 Raise the capacity BEFORE raising any source's burst.
+**ROLLMOPS** (`src/instruments/rollmops`, the piano roll) is the
+reference for notes that own their length: a pattern is a LIST of notes
+in fixed slots (24 ticks per beat, 1–8 bars, 256 notes — the slot index
+is the note's id, written word by word through `Atomics.store`,
+activation word last), and GRID only quantizes edits and capture — it
+never moves a note. An off can lie bars ahead, so it is never written
+beside its on (a future-stamped ring head blocks everything behind it):
+events wait in a **sorted queue inside the processor** and reach the
+ring only within the 24 ms lookahead. Each block generates EVERY tick
+(ticks are shorter than the lookahead — never "did the integer change")
+up to `flushFrontier + HUMAN cap + 256`, then flushes up to
+`flushFrontier`, so ring order is frame-monotonic by construction; the
+one exception, a tempo rise, is caught by clamping to the last flushed
+stamp (late by a few ms, never out of order). A full ring makes events
+wait — nothing is dropped, and a group that does not fit the queue is
+skipped whole. **Abutting notes retrigger, overlapping notes are
+legato**: an off lands one frame before its end tick and is pulled in
+further when HUMAN brings the next group early; a new on first releases
+its own pitch, so on-on-off cannot happen. Swing is a continuous time
+warp applied to ons AND offs (lengths stretch with it); the playhead
+and the recorder read the clock through its inverse. STRUM's rake
+always fits inside the group's shortest note; HUMAN rolls once per
+onset group, CHANCE per note. Stop, pause and dispose drop what has not
+started and release the rest at stamp 0; a pattern switch never cuts a
+sounding note; after `stop()` the controller discards the ring until
+the worklet acknowledges, so no stale on survives into the next start.
+Serialized notes are in musical order, never slot order — the dirty
+check compares JSON. Capture records the HOLD as the length (grid-
+rounded, closed at the pattern's end or when the take stops);
+step-write is the house cursor, with a key struck under held ones
+lengthening them. The panel is one canvas with the U8 grammar in two
+dimensions: gestures preview locally and write once on release, and
+the LAST write of a gesture resolves same-pitch overlaps
+(`addNote`/`updateNote(…, resolve)` — an earlier note is shortened, one
+starting inside is removed; a group move writes unresolved first so it
+never eats its own members). The CHORD brush stamps DISCHORD's
+vocabulary (`chords.ts`, imported, never copied) as ordinary notes —
+an EDIT-time tool: stamped notes do not follow KEY afterwards, which
+is why DISCHORD stays its own device.
 **The feel pack**: SEQUELS and DISCHORD carry per-step CHANCE (byte 0 =
 always; a failed roll IS a rest — it flows through the existing rest branch
 so slides/ties always release); RUDIMENT has none (removed on the owner's
@@ -602,7 +641,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 
 ## Panel / visual language
 
-- **Neutral charcoal panels + one Pantone accent per instrument** (monolog yellow, poly-ticks cyan, sequels green LCD, drumlin orange, dischord violet, rudiment magenta).
+- **Neutral charcoal panels + one Pantone accent per instrument** (monolog yellow, poly-ticks cyan, sequels green LCD, drumlin orange, dischord violet, rudiment magenta, rollmops rose).
 - **Camaïeu**: a faint per-zone tint over the neutral base, distributed **by function** — same tonal weight, ~±5/channel.
 - **Tokenize the look** — add a CSS custom property (per-device configurable), never hardcode a colour/radius/size. Restyle via vars, not edits. **Color values live ONLY in `src/theme/tokens.css.ts`**, in EVERY theme sheet (guarded: no color literals outside `src/theme/`, sheet parity, no fallback-less `var()` nothing defines — and a fallback-less read is for THEME tokens only: a property a component defines exists only where its selector matches, and a `var()` that resolves to nothing voids the whole declaration silently (rudiment's CHNC/RTCH lost their lit fill that way), so component-local properties are always read with a fallback — and theme sheets are COLOR-ONLY — geometry, sizes, gaps, radii, border weights and fonts live in the shared `structuralTokens` block, identical for every skin; the `--pressable-*-brightness` factors are the one judged exception); components reference color tokens without fallbacks, canvas code reads them via `src/theme/read-token.ts`, and structural defaults (`var(--knob-size, 40px)`) keep their fallbacks.
 - **Compact-first**: dense, tidy layouts; borrow whitespace toward content.

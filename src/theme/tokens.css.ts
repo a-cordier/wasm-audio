@@ -88,6 +88,11 @@ const structuralTokens = `
     --main-panel-label-font-family: "Bungee Outline", cursive;
     --button-border: 1px solid var(--button-border-stroke);
     --mixer-strip-border: 1px solid var(--medium);
+    /* ROLLMOPS' roll: px, scaled by --density where they are consumed. */
+    --rollmops-row-height: 9px;
+    --rollmops-key-width: 34px;
+    --rollmops-vel-height: 42px;
+    --rollmops-lane-gap: 4px;
 `;
 
 /* DARK: Catppuccin Mocha on the TE hardware grammar. The structure of
@@ -246,6 +251,19 @@ const darkColors = `
     --dischord-pattern-panel-color: #2b2f42;   /* steel  — pattern banks & slots */
     --dischord-steps-panel-color: #2e2e44;     /* cool   — step canvas */
     --dischord-miss-color: #f38ba8;
+
+    /* ROLLMOPS (piano roll): rosewater accent + per-zone camaïeu. */
+    --rollmops-accent: #f5e0dc;
+    --rollmops-panel-color: #2e2e40;
+    --rollmops-transport-panel-color: #33303e; /* warm  — transport / feel */
+    --rollmops-harmony-panel-color: #322d42;   /* onion — key, scale, brush */
+    --rollmops-roll-panel-color: #312e40;      /* rose  — the note canvas */
+    --rollmops-pattern-panel-color: #2b2f42;   /* steel — banks, length, view */
+    /* The canvas itself: scale rows, the rest sunk below, roots lifted. */
+    --rollmops-row-color: #262637;
+    --rollmops-row-out-color: #1b1b28;
+    --rollmops-row-root-color: #353142;
+    --rollmops-line-color: #7f849c;
 
     /* RUDIMENT (drum sequencer): pink accent + per-zone camaïeu. */
     --rudiment-accent: #f5c2e7;
@@ -480,6 +498,17 @@ const lightColors = `
     --dischord-pattern-panel-color: #dcdfe3;
     --dischord-steps-panel-color: #dfdfe8;
     --dischord-miss-color: #e03418;
+
+    --rollmops-accent: #a8574e;
+    --rollmops-panel-color: #e1e1df;
+    --rollmops-transport-panel-color: #e5e2da;
+    --rollmops-harmony-panel-color: #e4dde4;
+    --rollmops-roll-panel-color: #e5dfdd;
+    --rollmops-pattern-panel-color: #dcdfe3;
+    --rollmops-row-color: #eeece8;
+    --rollmops-row-out-color: #dad8d3;
+    --rollmops-row-root-color: #ecdcd7;
+    --rollmops-line-color: #7d7f82;
 
     --rudiment-accent: #cc2574;
     --rudiment-panel-color: #e1e1df;

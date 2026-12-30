@@ -78,6 +78,7 @@ import "../instruments/sequels/register";
 import "../instruments/drumlin/register";
 import "../instruments/dischord/register";
 import "../instruments/rudiment/register";
+import "../instruments/rollmops/register";
 import "../instruments/grainfield/register";
 import "../devices/echo/register";
 import "../devices/drive/register";

@@ -89,7 +89,10 @@ done. The list here is the contract it satisfies:
   learn handler through it). Reference: the template's vibrato LFO (JS),
   monolog / poly-ticks (C++).
 - **Sequencers (midi-source)** — clone the nearest sequencer: `sequels`
-  (mono steps), `dischord` (chords), `rudiment` (multi-lane drums). They
+  (mono steps), `dischord` (chords), `rudiment` (multi-lane drums),
+  `rollmops` (piano roll — notes with their own lengths, a sorted
+  pending-event queue in the processor instead of ring writes at
+  schedule time). They
   share the dual-clock scheduler (24 ms lookahead, frame-stamped ring,
   parked pre-roll for synced starts), `PatternAddressable` for SONG
   (worklet confirms `__pattern_applied` before the config write), the
