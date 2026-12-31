@@ -20,6 +20,13 @@ import { MidiRingBuffer, MIDI_QUEUE_CAPACITY } from "../../midi/transport/ring-b
 import { MidiEvent, MidiTarget, Status, Channel } from "../../midi/types";
 import { noteFrequency } from "../../midi/codec/notes";
 import { BeatnikParamId } from "./types/beatnik-params";
+import { DRUM_VOICES, DrumVoice } from "./types/beatnik-notes";
+
+/** Decoded audio for one voice, at the context rate; mono fills both sides. */
+export interface VoiceChannels {
+  left: Float32Array<ArrayBuffer>;
+  right: Float32Array<ArrayBuffer>;
+}
 
 /**
  * Main-thread handle to the "beatnik" AudioWorklet. Owns the two shared
@@ -63,5 +70,19 @@ export class BeatnikNode extends WasmProcessorNode implements MidiTarget {
 
   setParam(id: number, value: number) {
     this.params.set(id, value);
+  }
+
+  /** From here on the voice's triggers play this sample. The two arrays move
+   * to the audio thread: they must be distinct, and are empty here afterwards. */
+  setSample(voice: DrumVoice, { left, right }: VoiceChannels) {
+    this.port.postMessage(
+      { type: "__sample", voice: DRUM_VOICES.indexOf(voice), left, right, frames: left.length },
+      [left.buffer, right.buffer],
+    );
+  }
+
+  /** Back to the voice's synth. */
+  clearSample(voice: DrumVoice) {
+    this.send({ type: "__sample_clear", voice: DRUM_VOICES.indexOf(voice) });
   }
 }

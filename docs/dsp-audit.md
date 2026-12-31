@@ -69,6 +69,26 @@ before acting on old line numbers.
 
 ## Deferred — no owner yet (pick up opportunistically)
 
+- **From samples in BEATNIK (2026-12)**:
+  - A sample tuned UP is not band-limited: the read is 4-point Hermite at
+    up to 2× speed, so content above half Nyquist folds back. Bright
+    hits an octave up will show it; the cure is a half-band ahead of the
+    read at rates above 1, not a better interpolator.
+  - Two read heads per voice: a third trigger inside the 3 ms fade cuts
+    the head still fading. Sixteen ratchet sub-hits on a 16th stay above
+    3 ms apart up to about 310 BPM, so it takes a flam by hand to hear.
+  - An automation hold learns ONE state leaf per address, and TUN/TON,
+    DEC and LVL write a different leaf in sample mode. Changing a voice's
+    source under a running MOTION leaves the new leaf unheld: the sweep
+    dirties the preset and is saved, and the old leaf keeps its
+    flip-moment value on release. The fix belongs in
+    `ParamDirectory.automate` (relearn when a write moves a leaf the
+    hold does not know), not in BEATNIK.
+  - A loaded file cannot be taken off a device: the pool only sheds its
+    oldest unused entry past 32. A decode failure leaves the bytes in
+    the sample store, as on GRAINFIELD.
+  - A replaced sample buffer is released on the audio thread and
+    collected there. `process()` itself allocates nothing.
 - **From the BEATNIK fat pass (2026-12, all four batches landed)**:
   - Hats and cymbals are now the same on every hit, which is what closed
     the level swing. Fast 16ths have no hit-to-hit variation left; if

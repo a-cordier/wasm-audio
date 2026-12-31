@@ -20,6 +20,7 @@
 //
 //   npm run measure:beatnik                    every table
 //   npm run measure:beatnik -- --targets       the level check (exit 1 if off)
+//   npm run measure:beatnik -- --samples       the sample-voice checks (exit 1 if any fails)
 //   npm run measure:beatnik -- --wav <dir>     adds a folder of 16-bit WAVs
 //   node scripts/measure-beatnik.mjs <file>    measures another processor file
 //
@@ -40,14 +41,18 @@ const MAX_HIT_SECONDS = 12;
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
-  options: { targets: { type: "boolean", default: false }, wav: { type: "string" } },
+  options: {
+    targets: { type: "boolean", default: false },
+    samples: { type: "boolean", default: false },
+    wav: { type: "string" },
+  },
 });
 const processorPath = positionals[0] ?? join(ROOT, "src/instruments/beatnik/beatnik-processor.js");
 
 // ---------------------------------------------------------------- parameters
 
 // Param indices — mirrors src/instruments/beatnik/types/beatnik-params.ts.
-const PARAM_COUNT = 49;
+const PARAM_COUNT = 76;
 const P = {
   KICK_TUNE: 0, KICK_PUNCH: 1, KICK_DECAY: 2, KICK_LEVEL: 3,
   SNARE_TUNE: 4, SNARE_SNAP: 5, SNARE_DECAY: 6, SNARE_LEVEL: 7,
@@ -59,7 +64,7 @@ const P = {
   CRASH_TONE: 26, CRASH_DECAY: 27, CRASH_LEVEL: 28,
   KICK_NOTE: 29, SNARE_NOTE: 30, CLAP_NOTE: 31, CH_NOTE: 32, OH_NOTE: 33,
   TOM_NOTE: 34, RIM_NOTE: 35, RIDE_NOTE: 36, CRASH_NOTE: 37, OH_TONE: 38,
-  KICK_DRIVE: 48, // 39-47 are the route flags, left at 0 (main output)
+  KICK_DRIVE: 48,
 };
 
 // Mirrored BY HAND from the DEFAULTS in
@@ -109,6 +114,17 @@ const KITS = {
 // Voice order = the processor's `_mix` index order. The tom plays its base note.
 const VOICES = ["KICK", "SNARE", "CLAP", "CH", "OH", "TOM", "RIM", "RIDE", "CRASH"];
 
+// The per-voice param runs, in voice order, with their INIT values: the route
+// flags (0 = main output) and the sample voices' knobs.
+for (const [suffix, base, init] of [
+  ["ROUTE", 39, 0], ["SMP_TUNE", 49, 64], ["SMP_DECAY", 58, 127], ["SMP_LEVEL", 67, 100],
+]) {
+  VOICES.forEach((v, k) => {
+    P[`${v}_${suffix}`] = base + k;
+    INIT[`${v}_${suffix}`] = init;
+  });
+}
+
 // The level contract: INIT, velocity 127, MEDIAN peak on the main output, dBFS.
 // All nine are design targets. The metal voices start every hit from the same
 // phases, so theirs also hold for the MAX peak: a gap between the two means a
@@ -132,13 +148,15 @@ const paramsOf = (...overrides) => {
 const queue = [];
 const drain = {
   NOTE_ON: 0x90, status: 0, data1: 0, data2: 0, frame: 0,
-  dequeueBefore() {
+  // An event without a `frame` plays at the first sample of the next block.
+  dequeueBefore(limit) {
+    if (!queue.length || (queue[0].frame ?? 0) >= limit) return false;
     const e = queue.shift();
-    if (!e) return false;
     this.status = this.NOTE_ON;
     this.data1 = e.note;
     this.data2 = e.velocity;
-    return true; // frame stays 0: play at the first sample of the block
+    this.frame = e.frame ?? 0;
+    return true;
   },
 };
 
@@ -386,6 +404,203 @@ function checkTargets() {
   return misses === 0;
 }
 
+// ---------------------------------------------------------------- sample voices
+
+const FADE = Math.round(0.003 * SR); // the processor's SMP_FADE and SMP_HOLD
+const HOLD = Math.round(0.005 * SR);
+const T0 = BLOCK; // frame 0 of every take below: one idle block snaps the smoothers
+
+/** Render `seconds` from T0 on a fresh instance: every output, both channels.
+ * hits: [voice, frame after T0, note offset] · posts: [frame after T0, message],
+ * delivered ahead of the block that holds the frame, as a port would. */
+function take(params, { samples = {}, hits, posts = [], seconds }) {
+  const proc = new Beatnik();
+  const post = (data) => proc.port.onmessage({ data });
+  post({ type: "__init_sab", paramBuffer: params.buffer, midiBuffer: null });
+  for (const [v, s] of Object.entries(samples)) post(sampleMessage(v, s));
+  const total = Math.ceil((seconds * SR) / BLOCK) * BLOCK;
+  const outs = Array.from({ length: 10 }, () => [new Float32Array(total), new Float32Array(total)]);
+  for (const [v, at, offset = 0] of hits) {
+    queue.push({ note: params[P[`${v}_NOTE`]] + offset, velocity: 127, frame: T0 + at });
+  }
+  const due = [...posts];
+  clock.frame = 0;
+  for (let n = -T0; n < total; n += BLOCK) {
+    while (due.length && due[0][0] < n + BLOCK) post(due.shift()[1]);
+    const block = Array.from({ length: 10 }, () => [new Float32Array(BLOCK), new Float32Array(BLOCK)]);
+    proc.process([], block);
+    clock.frame += BLOCK;
+    if (n >= 0) block.forEach((o, k) => o.forEach((x, c) => outs[k][c].set(x, n)));
+  }
+  return outs;
+}
+
+const sampleMessage = (v, [left, right = left]) => ({
+  type: "__sample", voice: VOICES.indexOf(v), left: left.slice(), right: right.slice(), frames: left.length,
+});
+
+const sine = (hz, seconds, amp = 1) =>
+  new Float32Array(Math.round(seconds * SR)).map((_, i) => amp * Math.sin((2 * Math.PI * hz * i) / SR));
+const constant = (value, seconds) => new Float32Array(Math.round(seconds * SR)).fill(value);
+const noise = (seconds, seed) => {
+  let s = seed;
+  return new Float32Array(Math.round(seconds * SR)).map(() => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2147483648 - 1;
+  });
+};
+
+const maxDiff = (a, b, from, to) => {
+  let worst = 0;
+  for (let i = from; i < to; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+  return worst;
+};
+const maxAbs = (x, from = 0, to = x.length) => maxDiff(x, new Float32Array(x.length), from, to);
+const maxStep = (x, from, to) => {
+  let worst = 0;
+  for (let i = Math.max(1, from); i < to; i++) worst = Math.max(worst, Math.abs(x[i] - x[i - 1]));
+  return worst;
+};
+
+/** Frequency from the interpolated rising zero crossings of x[from..to). */
+function pitchOf(x, from, to) {
+  let first = -1;
+  let last = -1;
+  let cycles = -1;
+  for (let i = from + 1; i < to; i++) {
+    if (x[i - 1] >= 0 || x[i] < 0) continue;
+    last = i - x[i] / (x[i] - x[i - 1]);
+    if (first < 0) first = last;
+    cycles++;
+  }
+  return (cycles * SR) / (last - first);
+}
+
+function checkSamples() {
+  console.log("\n== sample voices, velocity 127 ==");
+  let failures = 0;
+  const check = (name, ok, reading) => {
+    if (!ok) failures++;
+    console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(46)} ${reading}`);
+  };
+  const full = (v) => ({ [`${v}_SMP_LEVEL`]: 127 });
+
+  // 1. The recorded level, on both channels, main and separate out.
+  const L = noise(0.2, 1);
+  const R = noise(0.2, 2);
+  const body = L.length - FADE;
+  const unity = { main: 0, out: 0, leak: 0, tail: 0 };
+  for (const v of VOICES) {
+    const k = VOICES.indexOf(v) + 1;
+    const play = { samples: { [v]: [L, R] }, hits: [[v, 0]], seconds: 0.25 };
+    const main = take(paramsOf(full(v)), play)[0];
+    const outs = take(paramsOf(full(v), { [`${v}_ROUTE`]: 1 }), play);
+    [L, R].forEach((x, c) => {
+      unity.main = Math.max(unity.main, maxDiff(main[c], x, 0, body));
+      unity.out = Math.max(unity.out, maxDiff(outs[k][c], x, 0, body));
+      unity.leak = Math.max(unity.leak, maxAbs(outs[0][c]));
+      unity.tail = Math.max(unity.tail, maxAbs(main[c], L.length));
+    });
+  }
+  check("unity, 9 voices, L and R, main output", unity.main === 0, `largest difference ${unity.main}`);
+  check("unity, 9 voices, L and R, separate out", unity.out === 0, `largest difference ${unity.out}`);
+  check("a routed voice leaves the main output", unity.leak === 0, `peak on main ${unity.leak}`);
+  const end = take(paramsOf(full("KICK")), { samples: { KICK: [constant(1, 0.05)] }, hits: [["KICK", 0]], seconds: 0.06 })[0][0];
+  const endStep = maxStep(end, 1, end.length);
+  check("the buffer's end fades over 3 ms", endStep <= 1.001 / FADE && unity.tail === 0,
+    `largest step ${endStep.toFixed(5)} from full scale (1/${FADE} = ${(1 / FADE).toFixed(5)})`);
+
+  // 2. Pitch.
+  const tone = [sine(1000, 1)];
+  const pitch = (name, v, tune, offset, semis) => {
+    const out = take(paramsOf(full(v), { [`${v}_SMP_TUNE`]: tune }), {
+      samples: { [v]: tone }, hits: [[v, 0, offset]], seconds: 0.45,
+    })[0][0];
+    const hz = pitchOf(out, 0, Math.round(0.4 * SR));
+    const want = 1000 * 2 ** (semis / 12);
+    const off = (hz / want - 1) * 100;
+    check(name, Math.abs(off) <= 0.1, `${hz.toFixed(2)} Hz, want ${want.toFixed(2)} (${off.toFixed(4)} %)`);
+  };
+  pitch("TUN 64: as recorded", "KICK", 64, 0, 0);
+  pitch("TUN 69: +1 st", "KICK", 69, 0, 1);
+  pitch("TUN 4: one octave down", "KICK", 4, 0, -12);
+  pitch("TUN 124: one octave up", "KICK", 124, 0, 12);
+  pitch("tom, base note - 2: -5 st", "TOM", 64, -2, -5);
+  pitch("tom, base note + 2: +5 st", "TOM", 64, 2, 5);
+
+  // 3. DECAY, read off a constant buffer: the output is the envelope.
+  const flat = [constant(1, 1)];
+  const decayed = (raw) => take(paramsOf(full("KICK"), { KICK_SMP_DECAY: raw }), {
+    samples: { KICK: flat }, hits: [["KICK", 0]], seconds: 1.1,
+  })[0][0];
+  const short = decayed(0);
+  const shortMs = ((short.findIndex((y) => y <= 1e-3) - HOLD) / SR) * 1000;
+  check("DECAY 0: full level through the hold", maxDiff(short, flat[0], 0, HOLD) === 0, `${(HOLD / SR) * 1000} ms`);
+  check("DECAY 0: T60 after the hold", Math.abs(shortMs - 30) <= 0.5, `${shortMs.toFixed(2)} ms, want 30`);
+  const long = decayed(126);
+  const longS = -60 / ((toDb(long[HOLD + SR / 2]) - toDb(long[HOLD])) * 2);
+  check("DECAY 126: T60", Math.abs(longS - 4) <= 0.01, `${longS.toFixed(3)} s, want 4`);
+  const whole = maxDiff(decayed(127), flat[0], 0, flat[0].length - FADE);
+  check("DECAY 127: no envelope", whole === 0, `largest difference ${whole}`);
+
+  // 4. LEVEL.
+  const level = take(paramsOf({ KICK_SMP_LEVEL: 100 }), { samples: { KICK: flat }, hits: [["KICK", 0]], seconds: 0.1 })[0][0];
+  check("LEVEL 100 on a full-scale buffer", level.every((y) => y === Math.fround(100 / 127)), `${level[SR / 20]}, want ${Math.fround(100 / 127)}`);
+
+  // 5. Releases. 125 Hz puts the sine on a peak 10 ms in, where a hard cut is
+  // a step of the whole amplitude; each head sounding adds its own slope.
+  const HZ = 125;
+  const AMP = 0.8;
+  const held = [sine(HZ, 1, AMP)];
+  const slope = (hz) => 2 * AMP * Math.sin((Math.PI * hz) / SR);
+  const ten = Math.round(0.01 * SR);
+  const clean = (v, s) => take(paramsOf(full(v)), { samples: { [v]: s }, hits: [[v, 0]], seconds: 0.1 })[0][0];
+  /** `from`: where the old head lets go · `next`: the take that should remain
+   * once it is gone, struck at `nextAt`. */
+  const release = (name, out, from, slopes, next = null, nextAt = 0) => {
+    const step = maxStep(out, from, from + FADE + BLOCK);
+    const bound = slopes + AMP / FADE;
+    let left = 0;
+    for (let i = from + FADE; i < from + FADE + ten; i++) {
+      left = Math.max(left, Math.abs(out[i] - (next ? next[i - nextAt] : 0)));
+    }
+    check(name, step <= bound && left === 0,
+      `largest step ${step.toFixed(5)} (bound ${bound.toFixed(5)}), old head 3 ms later ${left}`);
+  };
+  release("retrigger 10 ms in",
+    take(paramsOf(full("KICK")), { samples: { KICK: held }, hits: [["KICK", 0], ["KICK", ten]], seconds: 0.1 })[0][0],
+    ten, 2 * slope(HZ), clean("KICK", held), ten);
+  const swapAt = 4 * BLOCK; // messages land between blocks
+  const other = [sine(200, 1, AMP)];
+  release("__sample swap mid-ring",
+    take(paramsOf(full("KICK")), {
+      samples: { KICK: held }, hits: [["KICK", 0]], posts: [[swapAt, sampleMessage("KICK", other)]], seconds: 0.1,
+    })[0][0], swapAt, slope(HZ));
+  release("__sample swap, struck on the same frame",
+    take(paramsOf(full("KICK")), {
+      samples: { KICK: held }, hits: [["KICK", 0], ["KICK", swapAt]],
+      posts: [[swapAt, sampleMessage("KICK", other)]], seconds: 0.1,
+    })[0][0], swapAt, slope(HZ) + slope(200), clean("KICK", other), swapAt);
+  release("__sample_clear mid-ring",
+    take(paramsOf(full("KICK")), {
+      samples: { KICK: held }, hits: [["KICK", 0]],
+      posts: [[swapAt, { type: "__sample_clear", voice: VOICES.indexOf("KICK") }]], seconds: 0.1,
+    })[0][0], swapAt, slope(HZ));
+  const choke = (samples) => take(paramsOf(full("OH"), { CH_LEVEL: 0 }), {
+    samples: { OH: held, ...samples }, hits: [["OH", 0], ["CH", ten]], seconds: 0.1,
+  })[0][0];
+  release("a CH synth chokes an OH sample", choke({}), ten, slope(HZ));
+  release("a CH sample chokes an OH sample", choke({ CH: [constant(0, 0.05)] }), ten, slope(HZ));
+
+  // A CH sample on the OH synth: the same choke a CH synth gives it.
+  const synthChoke = (samples) => take(paramsOf({ CH_LEVEL: 0 }), { samples, hits: [["OH", 0], ["CH", ten]], seconds: 0.1 })[0][0];
+  const same = maxDiff(synthChoke({ CH: [constant(0, 0.05)] }), synthChoke({}), 0, ten * 5);
+  check("a CH sample chokes the OH synth alike", same === 0, `largest difference ${same}`);
+
+  console.log(failures ? `${failures} sample check(s) failed` : "all sample checks hold");
+  return failures === 0;
+}
+
 // 16-bit PCM WAV → mono Float32Array, or null when it is anything else.
 function readWav(path) {
   const b = readFileSync(path);
@@ -411,8 +626,10 @@ function readWav(path) {
   return null;
 }
 
-if (flags.targets) {
-  process.exitCode = checkTargets() ? 0 : 1;
+if (flags.targets || flags.samples) {
+  const targetsOk = !flags.targets || checkTargets();
+  const samplesOk = !flags.samples || checkSamples();
+  process.exitCode = targetsOk && samplesOk ? 0 : 1;
 } else {
   for (const velocity of [127, 100]) kitTable("INIT", {}, velocity);
 
@@ -432,6 +649,8 @@ if (flags.targets) {
   envelopeTable(["SNARE", "CLAP"]);
 
   metalSection();
+
+  if (!checkSamples()) process.exitCode = 1;
 }
 
 if (flags.wav) {

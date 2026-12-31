@@ -31,3 +31,8 @@ export type DrumVoice =
   | "rim"
   | "ride"
   | "crash";
+
+/** The one voice order: worklet outputs 1–9, and every per-voice param run. */
+export const DRUM_VOICES: readonly DrumVoice[] = [
+  "kick", "snare", "clap", "ch", "oh", "tom", "rim", "ride", "crash",
+];
