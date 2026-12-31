@@ -789,7 +789,7 @@ export const SIDE_DOOR_SESSION: unknown = {
       "outputChannel": 0,
       "inputDevice": "internal",
       "mixer": {
-        "gain": 1.9952623149688795,
+        "gain": 0.977,
         "pan": 0,
         "mute": false,
         "solo": false,
@@ -819,7 +819,7 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 38
           },
           "level": {
-            "value": 127
+            "value": 100
           },
           "note": {
             "value": 36
@@ -839,7 +839,7 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 42
           },
           "level": {
-            "value": 127
+            "value": 56
           },
           "note": {
             "value": 38
@@ -856,7 +856,7 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 35
           },
           "level": {
-            "value": 70
+            "value": 27
           },
           "note": {
             "value": 39
@@ -873,13 +873,13 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 28
           },
           "chLevel": {
-            "value": 95
+            "value": 42
           },
           "ohDecay": {
             "value": 45
           },
           "ohLevel": {
-            "value": 95
+            "value": 56
           },
           "chNote": {
             "value": 42
@@ -905,7 +905,7 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 60
           },
           "level": {
-            "value": 95
+            "value": 87
           },
           "note": {
             "value": 45
@@ -922,7 +922,7 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 35
           },
           "level": {
-            "value": 95
+            "value": 64
           },
           "note": {
             "value": 37
@@ -939,7 +939,7 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 55
           },
           "level": {
-            "value": 85
+            "value": 84
           },
           "note": {
             "value": 51
@@ -956,7 +956,7 @@ export const SIDE_DOOR_SESSION: unknown = {
             "value": 60
           },
           "level": {
-            "value": 90
+            "value": 99
           },
           "note": {
             "value": 49

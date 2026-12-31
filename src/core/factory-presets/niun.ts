@@ -471,7 +471,7 @@ export const NIUN_SESSION: unknown = {
       "outputChannel": 0,
       "inputDevice": "internal",
       "mixer": {
-        "gain": 0.9,
+        "gain": 0.363,
         "pan": 0,
         "mute": false,
         "solo": false,
@@ -524,7 +524,7 @@ export const NIUN_SESSION: unknown = {
             "value": 55
           },
           "level": {
-            "value": 100
+            "value": 52
           },
           "note": {
             "value": 38
@@ -541,7 +541,7 @@ export const NIUN_SESSION: unknown = {
             "value": 50
           },
           "level": {
-            "value": 100
+            "value": 45
           },
           "note": {
             "value": 39
@@ -558,13 +558,13 @@ export const NIUN_SESSION: unknown = {
             "value": 40
           },
           "chLevel": {
-            "value": 90
+            "value": 46
           },
           "ohDecay": {
             "value": 60
           },
           "ohLevel": {
-            "value": 90
+            "value": 62
           },
           "chNote": {
             "value": 42
@@ -590,7 +590,7 @@ export const NIUN_SESSION: unknown = {
             "value": 60
           },
           "level": {
-            "value": 95
+            "value": 106
           },
           "note": {
             "value": 45
@@ -607,7 +607,7 @@ export const NIUN_SESSION: unknown = {
             "value": 40
           },
           "level": {
-            "value": 95
+            "value": 80
           },
           "note": {
             "value": 37
@@ -624,7 +624,7 @@ export const NIUN_SESSION: unknown = {
             "value": 55
           },
           "level": {
-            "value": 85
+            "value": 102
           },
           "note": {
             "value": 51
@@ -641,7 +641,7 @@ export const NIUN_SESSION: unknown = {
             "value": 60
           },
           "level": {
-            "value": 90
+            "value": 121
           },
           "note": {
             "value": 49
