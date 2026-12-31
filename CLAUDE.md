@@ -797,6 +797,13 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   `dsp/constants.h`): together they thump (+sqrt(N)), spread evenly they
   cancel the fundamental (9–17 dB down, every note swells in). Detune
   spacing is uneven on purpose.
+- **A drum voice's level is a measured contract** (BEATNIK):
+  `npm run measure:beatnik -- --targets` renders the real processor file
+  offline (INIT, velocity 127, 32 hits per voice) and fails on a 0.3 dB
+  drift. `VOICE_TRIM` × `OUT_GAIN` in `_mix` is the ONE place a voice's
+  level is set (main sum and separate outs alike). Tune a drum to its
+  MEDIAN peak; never tune a free-running noisy voice (the metal banks) by
+  peak — it swings up to 9 dB from hit to hit.
 - Full findings ledger + deferred DSP work: `docs/dsp-audit.md`.
 - External technique lookup: `docs/dsp-references/` — digests of dspguide.com
   (filters, FFT, precision) and musicdsp.org Synthesis (57 entries, comment
