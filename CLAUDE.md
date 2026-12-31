@@ -571,6 +571,37 @@ frames (no backoff); a capture becomes a WAV via `core/wav.ts` and enters
 Capture settings are volatile (a gesture, not a setting); transport stop
 aborts (armed cancels, recording early-finishes, trailing-trimmed).
 
+**BEATNIK voices play samples**: each of the nine voices has a SOURCE —
+its synth, or a sample by reference (`samples.voices[voice] = {id, name}`;
+the bytes live in the sample store, GRAINFIELD's plumbing, and
+`collectSampleIds` makes exports carry them). The device keeps a POOL of
+the files loaded on it (cap 32, the oldest unused goes first); the SOURCE
+stepper walks SYNTH → `KIT_SOUNDS` (`kit-sounds.ts`, that voice's family
+first) → the pool. A state that omits `samples.pool` leaves the live pool
+alone, so stepping the kit presets keeps the loaded files
+(`getFactoryPresets()` strips it); the voices are always the state's own.
+**The worklet is the single authority on what a trigger plays**: it holds
+the buffer (`__sample` / `__sample_clear`, transferred), a trigger on a
+voice that holds one starts the sample and not the synth, and "sample
+mode" everywhere (knob values, ghosting, `setControl`) means "the worklet
+holds a sample", never the reference's status — a MISSING reference plays
+the synth and keeps its ref, so a later import heals it. **A sample has
+its own knob values** (`smpTune` / `smpDecay` / `smpLevel`, params 49–75
+in voice order, defaults = as recorded: 64, 127, 100) under the SAME
+ControlIDs: `setControl` routes TUN/TON, DEC and LVL to the set that is
+playing, and PCH, DRV and SNP are inert and ghost. **A sample's level
+contract is the recording**: no `VOICE_TRIM`, no `OUT_GAIN` — at TUNE 64
+(five raw steps per semitone, ±12 st, mirrored by hand in the panel's
+readout), DECAY 127 (no envelope; below it a 5 ms hold, then T60 30 ms to
+4 s), LEVEL 127 and velocity 127 the output is the buffer bit for bit, up
+to its 3 ms closing fade. `npm run measure:beatnik -- --samples` holds
+that, the pitch map, the fades and the routing. Read heads carry their
+own buffer: a retrigger, a swap, a clear and the OH choke all hand the
+playing head to a 3 ms linear fade (two heads per voice); stereo runs
+through the main sum and the separate outs; CH chokes OH whatever each
+one plays. With no sample loaded the processor is bit-identical to the
+synth-only one — keep that check when the engine is touched.
+
 **Modules are control-plane devices** (`kind:"module"`, descriptor
 `type:"control"`): no audio, no MIDI channels, no mixer channel —
 `routeSlot`/`defaultChannelsFor` skip them. The **ParamDirectory**

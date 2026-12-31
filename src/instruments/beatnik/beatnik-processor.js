@@ -16,7 +16,8 @@
 
 import { createMidiDrain } from "./worklet-drain.js";
 
-// BEATNIK — nine one-shot analog-modeled drum voices, pure-JS engine.
+// BEATNIK — nine one-shot analog-modeled drum voices, pure-JS engine. Any of
+// them can play a sample in its synth's place (SampleVoice).
 // Triggers land SAMPLE-ACCURATELY inside the block: frame-stamped events keep
 // their in-block offset (live events play at sample 0). Other instruments
 // apply events at block start (constant ≤2.9 ms quantum, see docs/dsp-audit.md)
@@ -69,7 +70,11 @@ const OH_TONE = 38; // CH kept index 11 when the hats' shared TONE split
 // renders to its own output (1 + voice index) instead of the main sum.
 const KICK_ROUTE = 39; // ..CRASH_ROUTE 47 (read as KICK_ROUTE + voice index)
 const KICK_DRIVE = 48;
-const PARAM_COUNT = 49;
+// Sample voices, three runs in voice order (read as base + voice index).
+const KICK_SMP_TUNE = 49; // ..CRASH_SMP_TUNE 57
+const KICK_SMP_DECAY = 58; // ..CRASH_SMP_DECAY 66
+const KICK_SMP_LEVEL = 67; // ..CRASH_SMP_LEVEL 75
+const PARAM_COUNT = 76;
 
 const TWO_PI = 2 * Math.PI;
 
@@ -393,6 +398,176 @@ const VOICE_TRIM = [
 ];
 const OUT_GAIN = 0.7; // seats the kit — the mixer strip owns the rest
 
+// Voice indices: worklet output − 1, VOICE_TRIM order, every per-voice param run.
+const KICK = 0;
+const SNARE = 1;
+const CLAP = 2;
+const CH = 3;
+const OH = 4;
+const TOM = 5;
+const RIM = 6;
+const RIDE = 7;
+const CRASH = 8;
+const VOICE_COUNT = 9;
+
+// Sample voices: any voice can hold a sample, and its triggers then play that
+// instead of the synth. Their level contract is the recording itself — no
+// VOICE_TRIM, no OUT_GAIN: at TUNE 64, DECAY 127, LEVEL 127 and velocity 127 the
+// output is the buffer, bit for bit, up to its closing fade.
+const SMP_FADE = Math.round(0.003 * sampleRate); // frames a released head, or the end of a buffer, takes to reach zero
+const SMP_HOLD = Math.round(0.005 * sampleRate); // frames at full level before the decay
+const SMP_RAW_PER_ST = 5; // TUNE: raw steps per semitone around 64...
+const SMP_ST_MAX = 12; // ...and its reach, either way
+const SMP_DECAY_OFF = 127; // raw DECAY that means the whole sample
+
+// One read head over a buffer. It holds its own references, so a head fading
+// out keeps reading the sample it started on after its voice holds another.
+class SampleHead {
+  constructor() {
+    this.active = false;
+    this.left = 0; // the frame last rendered
+    this.right = 0;
+    this._bufL = null;
+    this._bufR = null;
+    this._frames = 0;
+    this._pos = 0;
+    this._rate = 1;
+    this._tail = 1; // frames of the closing fade
+    this._hold = 0;
+    this._env = 1;
+    this._envK = 1;
+    this._gain = 0;
+    this._fadeLeft = 0; // frames left of a release; 0 = not released
+  }
+
+  // Whether it has rendered anything since `start`.
+  get started() {
+    return this._pos > 0;
+  }
+
+  start(sample, rate, envK, gain) {
+    this._bufL = sample.left;
+    this._bufR = sample.right;
+    this._frames = sample.frames;
+    this._tail = Math.min(SMP_FADE, sample.frames);
+    this._pos = 0;
+    this._rate = rate;
+    this._hold = SMP_HOLD;
+    this._env = 1;
+    this._envK = envK;
+    this._gain = gain;
+    this._fadeLeft = 0;
+    this.active = sample.frames > 0;
+  }
+
+  release() {
+    this._fadeLeft = SMP_FADE;
+  }
+
+  stop() {
+    this.active = false;
+    this._bufL = null;
+    this._bufR = null;
+  }
+
+  render() {
+    let g = this._gain * this._env;
+    const left = this._frames - this._pos;
+    if (left < this._tail) g *= left / this._tail;
+    if (this._fadeLeft > 0) {
+      this._fadeLeft--;
+      g *= this._fadeLeft / SMP_FADE;
+      if (this._fadeLeft === 0) {
+        this.left = 0;
+        this.right = 0;
+        this.stop();
+        return;
+      }
+    }
+    if (this._rate === 1) {
+      this.left = this._bufL[this._pos] * g;
+      this.right = this._bufR[this._pos] * g;
+    } else {
+      // 4-point, 3rd-order Hermite (Catmull-Rom); the ends repeat their sample.
+      const i1 = Math.floor(this._pos);
+      const t = this._pos - i1;
+      const last = this._frames - 1;
+      const i0 = i1 > 0 ? i1 - 1 : 0;
+      const i2 = i1 < last ? i1 + 1 : last;
+      const i3 = i2 < last ? i2 + 1 : last;
+      const w0 = ((2 - t) * t - 1) * t * 0.5;
+      const w1 = ((3 * t - 5) * t * t + 2) * 0.5;
+      const w2 = ((4 - 3 * t) * t + 1) * t * 0.5;
+      const w3 = (t - 1) * t * t * 0.5;
+      const l = this._bufL;
+      const r = this._bufR;
+      this.left = (w0 * l[i0] + w1 * l[i1] + w2 * l[i2] + w3 * l[i3]) * g;
+      this.right = (w0 * r[i0] + w1 * r[i1] + w2 * r[i2] + w3 * r[i3]) * g;
+    }
+    if (this._hold > 0) this._hold--;
+    else this._env *= this._envK;
+    this._pos += this._rate;
+    if (this._pos >= this._frames || this._env < ENV_FLOOR) this.stop();
+  }
+}
+
+// A voice's sample side: the sample it holds, one head playing, one fading out.
+class SampleVoice {
+  constructor() {
+    this.sample = null; // { left, right, frames }; null = the voice plays its synth
+    this.level = 0; // smoothed LEVEL
+    this.left = 0; // the frame last rendered
+    this.right = 0;
+    this._playing = new SampleHead();
+    this._fading = new SampleHead();
+  }
+
+  get sounding() {
+    return this._playing.active || this._fading.active;
+  }
+
+  // Swap what the next trigger plays. What sounds now fades out on its own buffer.
+  hold(sample) {
+    this.release();
+    this.sample = sample;
+  }
+
+  start(rate, envK, gain) {
+    // Two triggers on one frame are one hit: the first has made no sound to fade.
+    if (this._playing.started) this.release();
+    this._playing.start(this.sample, rate, envK, gain);
+  }
+
+  release() {
+    if (!this._playing.active) return;
+    const head = this._playing;
+    this._playing = this._fading;
+    this._fading = head;
+    this._playing.stop();
+    head.release();
+  }
+
+  drop() {
+    this.sample = null;
+    this._playing.stop();
+    this._fading.stop();
+  }
+
+  render(levelTarget) {
+    this.level += LVL_ALPHA * (levelTarget - this.level);
+    this.left = 0;
+    this.right = 0;
+    if (this._playing.active) this._add(this._playing);
+    if (this._fading.active) this._add(this._fading);
+  }
+
+  _add(head) {
+    head.render();
+    this.left += head.left * this.level;
+    this.right += head.right * this.level;
+  }
+}
+
 class BeatnikProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -526,8 +701,15 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     // Separate-out crossfades: per-voice main-mix share, one-pole smoothed
     // toward its target (1 = main sum, 0 = own output) so route flips never
     // click. Aux share is the complement.
-    this._mainMix = new Float32Array(9).fill(1);
-    this._mainTgt = new Float32Array(9).fill(1);
+    this._mainMix = new Float32Array(VOICE_COUNT).fill(1);
+    this._mainTgt = new Float32Array(VOICE_COUNT).fill(1);
+    // The in-block frame each crossfade last moved on: a voice's synth tail and
+    // its sample can share a frame, and the crossfade steps once.
+    this._mixedAt = new Int32Array(VOICE_COUNT).fill(-1);
+
+    // Sample voices, in voice order.
+    this._samples = Array.from({ length: VOICE_COUNT }, () => new SampleVoice());
+    this._smpTgt = new Float64Array(VOICE_COUNT); // LEVEL targets
 
     // Smoothed per-voice levels.
     this._lvlKick = 0;
@@ -544,9 +726,15 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       if (e.data && e.data.type === "__init_sab") {
         this._params = new Float32Array(e.data.paramBuffer);
         this._midi = createMidiDrain(e.data.midiBuffer);
+      } else if (e.data && e.data.type === "__sample") {
+        const { voice, left, right, frames } = e.data;
+        this._samples[voice].hold({ left, right, frames });
+      } else if (e.data && e.data.type === "__sample_clear") {
+        this._samples[e.data.voice].hold(null);
       } else if (e.data && e.data.type === "__dispose") {
         // Returning false from process() lets the node be garbage collected.
         this._alive = false;
+        for (const voice of this._samples) voice.drop();
       }
     };
   }
@@ -596,18 +784,50 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     // (a=0: every hit equal; a=1: full pow-0.6 dynamics).
     const a = p[ACCENT] / 127;
     const gain = 1 - a + a * Math.pow(vel / 127, 0.6);
-    if (note === (p[KICK_NOTE] | 0)) this._triggerKick(p, gain);
-    if (note === (p[SNARE_NOTE] | 0)) this._triggerSnare(p, gain);
-    if (note === (p[CLAP_NOTE] | 0)) this._triggerClap(p, gain);
-    if (note === (p[CH_NOTE] | 0)) this._triggerHat(p, gain, true);
-    if (note === (p[OH_NOTE] | 0)) this._triggerHat(p, gain, false);
+    if (note === (p[KICK_NOTE] | 0) && !this._playSample(KICK, p, gain, 0)) this._triggerKick(p, gain);
+    if (note === (p[SNARE_NOTE] | 0) && !this._playSample(SNARE, p, gain, 0)) this._triggerSnare(p, gain);
+    if (note === (p[CLAP_NOTE] | 0) && !this._playSample(CLAP, p, gain, 0)) this._triggerClap(p, gain);
+    if (note === (p[CH_NOTE] | 0)) {
+      this._chokeOpenHat();
+      if (!this._playSample(CH, p, gain, 0)) this._triggerHat(p, gain, true);
+    }
+    if (note === (p[OH_NOTE] | 0) && !this._playSample(OH, p, gain, 0)) this._triggerHat(p, gain, false);
     const tomBase = p[TOM_NOTE] | 0;
-    if (note === tomBase - 2) this._triggerTom(p, gain, -5);
-    else if (note === tomBase) this._triggerTom(p, gain, 0);
-    else if (note === tomBase + 2) this._triggerTom(p, gain, 5);
-    if (note === (p[RIM_NOTE] | 0)) this._triggerRim(p, gain);
-    if (note === (p[RIDE_NOTE] | 0)) this._triggerRide(p, gain);
-    if (note === (p[CRASH_NOTE] | 0)) this._triggerCrash(p, gain);
+    if (note === tomBase - 2) this._hitTom(p, gain, -5);
+    else if (note === tomBase) this._hitTom(p, gain, 0);
+    else if (note === tomBase + 2) this._hitTom(p, gain, 5);
+    if (note === (p[RIM_NOTE] | 0) && !this._playSample(RIM, p, gain, 0)) this._triggerRim(p, gain);
+    if (note === (p[RIDE_NOTE] | 0) && !this._playSample(RIDE, p, gain, 0)) this._triggerRide(p, gain);
+    if (note === (p[CRASH_NOTE] | 0) && !this._playSample(CRASH, p, gain, 0)) this._triggerCrash(p, gain);
+  }
+
+  _hitTom(p, gain, semis) {
+    if (!this._playSample(TOM, p, gain, semis)) this._triggerTom(p, gain, semis);
+  }
+
+  // Start the voice's sample, `semis` off its TUNE. False when it holds none:
+  // the hit is then the synth's.
+  _playSample(idx, p, gain, semis) {
+    const voice = this._samples[idx];
+    if (voice.sample === null) return false;
+    const tune = (p[KICK_SMP_TUNE + idx] - 64) / SMP_RAW_PER_ST;
+    const st = Math.max(-SMP_ST_MAX, Math.min(SMP_ST_MAX, tune)) + semis;
+    const decay = p[KICK_SMP_DECAY + idx];
+    // T60 30 ms at raw 0, 4 s at raw 126.
+    const envK = decay >= SMP_DECAY_OFF ? 1 : decayK(expMap((decay * 127) / 126, 0.03, 4));
+    voice.start(Math.pow(2, st / 12), envK, gain);
+    return true;
+  }
+
+  // A closed hat, synth or sample, closes the open one, synth or sample: a
+  // ~3 ms fade, never a hard cut (the two-stage-fade idiom). It starts at once,
+  // even inside the OH's hold.
+  _chokeOpenHat() {
+    this._samples[OH].release();
+    if (this._ohActive) {
+      this._ohK = HAT_CHOKE_K;
+      this._ohHold = 0;
+    }
   }
 
   // Trim one voice's sample, then split it between the main sum and its own
@@ -615,6 +835,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   _mix(idx, sample, outputs, i) {
     const v = sample * VOICE_TRIM[idx];
     const mm = (this._mainMix[idx] += LVL_ALPHA * (this._mainTgt[idx] - this._mainMix[idx]));
+    this._mixedAt[idx] = i;
     const am = 1 - mm;
     if (am > 1e-4) {
       const o = outputs[idx + 1];
@@ -625,6 +846,23 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       }
     }
     return v * mm;
+  }
+
+  // Split one sample voice's frame along the same crossfade, adding to whatever
+  // its synth tail has put in the voice's own output. Runs after every synth
+  // voice of the frame. Returns the main-sum share, a factor for both channels.
+  _mixSample(idx, voice, outputs, i) {
+    if (this._mixedAt[idx] !== i) this._mainMix[idx] += LVL_ALPHA * (this._mainTgt[idx] - this._mainMix[idx]);
+    const mm = this._mainMix[idx];
+    const am = 1 - mm;
+    if (am > 1e-4) {
+      const o = outputs[idx + 1];
+      if (o && o[0]) {
+        o[0][i] += voice.left * am;
+        if (o[1]) o[1][i] += voice.right * am;
+      }
+    }
+    return mm;
   }
 
   // RBJ bandpass (constant 0 dB peak gain): b0 = alpha, b1 = 0, b2 = -b0.
@@ -725,12 +963,6 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       this._chHold = HAT_HOLD;
       this._chGain = gain;
       this._chActive = true;
-      // Choke: a ~3 ms fade, never a hard cut (the two-stage-fade idiom). It
-      // starts at once, even inside the OH's hold.
-      if (this._ohActive) {
-        this._ohK = HAT_CHOKE_K;
-        this._ohHold = 0;
-      }
     } else {
       this._ohBank.strike(expMap(p[OH_TONE], 0.5, 2.0));
       this._ohK = decayK(expMap(p[OH_DECAY], 0.15, 1.2));
@@ -794,10 +1026,18 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     const tRim = p[RIM_LEVEL] / 127;
     const tRide = p[RIDE_LEVEL] / 127;
     const tCrash = p[CRASH_LEVEL] / 127;
-    for (let v = 0; v < 9; v++) this._mainTgt[v] = p[KICK_ROUTE + v] >= 0.5 ? 0 : 1;
+    let sampling = false;
+    for (let v = 0; v < VOICE_COUNT; v++) {
+      this._mainTgt[v] = p[KICK_ROUTE + v] >= 0.5 ? 0 : 1;
+      this._smpTgt[v] = p[KICK_SMP_LEVEL + v] / 127;
+      const voice = this._samples[v];
+      if (voice.sounding) sampling = true;
+      else voice.level = this._smpTgt[v]; // a silent voice has nothing to smooth
+    }
 
     if (
       pn === 0 &&
+      !sampling &&
       !this._kActive &&
       !this._sActive &&
       !this._cActive &&
@@ -822,6 +1062,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       return true;
     }
 
+    this._mixedAt.fill(-1);
     let pi = 0;
     for (let i = 0; i < blockLen; i++) {
       while (pi < pn && this._pOff[pi] <= i) {
@@ -975,8 +1216,18 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       }
 
       const y = sum * OUT_GAIN;
-      ch0[i] = y;
-      if (ch1) ch1[i] = y;
+      let left = y;
+      let right = y;
+      for (let v = 0; v < VOICE_COUNT; v++) {
+        const voice = this._samples[v];
+        if (!voice.sounding) continue;
+        voice.render(this._smpTgt[v]);
+        const share = this._mixSample(v, voice, outputs, i);
+        left += voice.left * share;
+        right += voice.right * share;
+      }
+      ch0[i] = left;
+      if (ch1) ch1[i] = right;
     }
 
     return true;

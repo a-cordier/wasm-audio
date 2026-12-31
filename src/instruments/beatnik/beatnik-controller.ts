@@ -14,16 +14,26 @@
  * limitations under the License.
  */
 
-import { BeatnikNode } from "./beatnik-node";
+import { BeatnikNode, VoiceChannels } from "./beatnik-node";
 import { BeatnikParamId as P } from "./types/beatnik-params";
-import { BeatnikState, BeatnikStatePartial, Field, createBeatnikState } from "./types/beatnik-state";
-import { BeatnikEvent } from "./types/beatnik-event";
+import {
+  BeatnikState,
+  BeatnikStatePartial,
+  Field,
+  SampleRef,
+  createBeatnikState,
+  sampleFields,
+  settleSamples,
+} from "./types/beatnik-state";
+import { BeatnikEvent, BeatnikSamplesDetail, VoiceSourceStatus } from "./types/beatnik-event";
+import { KIT_SOUNDS, sourcesFor } from "./kit-sounds";
 import { BeatnikFactoryPresets } from "./presets";
-import { DrumVoice } from "./types/beatnik-notes";
+import { DRUM_VOICES, DrumVoice } from "./types/beatnik-notes";
 import { MidiEvent, MidiTarget } from "../../midi/types";
 import { noteFrequency } from "../../midi/codec/notes";
 import { isNoteOn } from "../../midi/codec/decode";
 import { ControlID } from "../../control/types";
+import { getSample, putSampleFile, MAX_SAMPLE_BYTES, SampleRecord } from "../../core/sample-store";
 import {
   InstrumentPlugin,
   PluginDescriptor,
@@ -55,10 +65,34 @@ interface VoiceFieldSpec {
   section: (s: BeatnikState) => object;
 }
 
-/** Aux output order = params 39–47 order = worklet outputs 1–9. */
-const AUX_ORDER: DrumVoice[] = ["kick", "snare", "clap", "ch", "oh", "tom", "rim", "ride", "crash"];
+// What a control writes while its voice plays a sample: the voice's own sample
+// value, or nothing for a control only the synth has.
+interface SampleControlSpec {
+  voice: DrumVoice;
+  spec: ControlSpec | null;
+}
+
+/** Where one voice stands between its reference and the sound it plays. */
+interface VoiceSource {
+  /** Id of the sample the worklet holds for the voice; null = it plays the synth. */
+  held: string | null;
+  /** How the voice's reference resolved. */
+  status: "synth" | "loading" | "ready" | "missing" | "error";
+  /** A LOAD that failed: shown until the next source gesture, changes nothing. */
+  failure: "error" | "too-big" | null;
+  /** Name of the file a LOAD is still bringing in. */
+  incoming: string | null;
+  // Monotonic tokens: the latest gesture wins, and a decode finishing after
+  // its token moved on never lands. A LOAD answers to `gesture`; restoring the
+  // voice's reference answers to `restore`, which a LOAD moves only once it
+  // succeeds, so a failed one leaves a pending restore to land.
+  gesture: number;
+  restore: number;
+}
 
 const PAD_VELOCITY = 100;
+
+const MAX_SAMPLE_SECONDS = 10;
 
 /**
  * BEATNIK: 9-voice analog-modeled drum synth. One-shot voices — note-ons
@@ -85,6 +119,13 @@ export class BeatnikController
   private noteSpecs = new Map<DrumVoice, VoiceFieldSpec>();
   private routeSpecs = new Map<DrumVoice, VoiceFieldSpec>();
   private auxGains = new Map<DrumVoice, GainNode>();
+  private sampleSpecs = new Map<ControlID, SampleControlSpec>();
+  private sources = new Map<DrumVoice, VoiceSource>(
+    DRUM_VOICES.map((voice) => [
+      voice,
+      { held: null, status: "synth", failure: null, incoming: null, gesture: 0, restore: 0 },
+    ]),
+  );
 
   constructor(audioContext: AudioContext) {
     super();
@@ -94,6 +135,7 @@ export class BeatnikController
     this.initControlSpecs();
     this.initNoteSpecs();
     this.initRouteSpecs();
+    this.initSampleSpecs();
   }
 
   init() {
@@ -101,12 +143,13 @@ export class BeatnikController
     this.node.connect(this.output); // main mix = worklet output 0
     // One permanently-connected gain per separate out (worklet outputs 1–9);
     // the shell hangs a mixer channel off it only while the voice is routed.
-    AUX_ORDER.forEach((voice, k) => {
+    DRUM_VOICES.forEach((voice, k) => {
       const gain = new GainNode(this.audioContext);
       this.node!.connect(gain, k + 1, 0);
       this.auxGains.set(voice, gain);
     });
     this.syncParams();
+    this.restoreSources();
   }
 
   connectAudio(destination: AudioNode): void {
@@ -126,6 +169,10 @@ export class BeatnikController
   }
 
   dispose(): void {
+    for (const source of this.sources.values()) {
+      source.gesture++;
+      source.restore++;
+    }
     this.node?.dispose();
     this.node = null;
     this.output.disconnect();
@@ -138,7 +185,7 @@ export class BeatnikController
   /** The DESIRED set: only routed voices. The shell reconciles against it. */
   getAuxOutputs(): AuxOutput[] {
     const out: AuxOutput[] = [];
-    for (const voice of AUX_ORDER) {
+    for (const voice of DRUM_VOICES) {
       const spec = this.routeSpecs.get(voice)!;
       const gain = this.auxGains.get(voice);
       if (spec.field(this.state).value > 0 && gain) {
@@ -235,9 +282,171 @@ export class BeatnikController
     return out;
   }
 
+  // --- Voice sources: the synth, or a sample ---
+
+  /** What the voice's SOURCE stepper walks after SYNTH. */
+  sourcesFor(voice: DrumVoice): SampleRef[] {
+    return sourcesFor(voice, this.state.samples.pool);
+  }
+
+  /** SYNTH, then every source, wrapping both ways. */
+  stepVoiceSource(voice: DrumVoice, delta: number): void {
+    const sources = [null, ...this.sourcesFor(voice)];
+    const id = this.state.samples.voices[voice]?.id;
+    const at = id === undefined ? 0 : Math.max(0, sources.findIndex((ref) => ref?.id === id));
+    this.setVoiceSource(voice, sources[(at + delta + sources.length) % sources.length]);
+  }
+
+  setVoiceSource(voice: DrumVoice, ref: SampleRef | null): void {
+    this.assignSource(voice, ref);
+    this.restoreSource(voice);
+    this.dispatchSamples();
+  }
+
+  /** The panel's LOAD and drop: store, decode, then play it on this voice.
+   * Until all of that has worked the voice keeps the source it had. */
+  async loadVoiceSample(voice: DrumVoice, file: File): Promise<void> {
+    const source = this.sources.get(voice)!;
+    const token = ++source.gesture;
+    source.incoming = null;
+    source.failure = file.size > MAX_SAMPLE_BYTES ? "too-big" : null;
+    if (!source.failure) source.incoming = file.name;
+    this.dispatchSamples();
+    if (source.failure) return;
+    try {
+      const record = await putSampleFile(file);
+      if (token !== source.gesture) return;
+      const channels = await this.decode(record);
+      if (token !== source.gesture) return;
+      this.assignSource(voice, this.knownRef(record.id) ?? { id: record.id, name: file.name });
+      this.holdSample(voice, record.id, channels);
+    } catch (err) {
+      console.warn("beatnik: sample load failed", err);
+      if (token !== source.gesture) return;
+      source.incoming = null;
+      source.failure = "error";
+    }
+    this.dispatchSamples();
+  }
+
+  /** Everything the panel shows about sources (the SAMPLES event's detail). */
+  getSamples(): BeatnikSamplesDetail {
+    const status = {} as Record<DrumVoice, VoiceSourceStatus>;
+    const sampled = {} as Record<DrumVoice, boolean>;
+    const incoming: BeatnikSamplesDetail["incoming"] = {};
+    for (const [voice, source] of this.sources) {
+      status[voice] = source.failure ?? (source.incoming !== null ? "loading" : source.status);
+      sampled[voice] = source.held !== null;
+      if (source.incoming !== null) incoming[voice] = source.incoming;
+    }
+    return { ...settleSamples(this.state.samples), status, sampled, incoming };
+  }
+
+  /** A sample already on this device keeps the name it is known by. */
+  private knownRef(id: string): SampleRef | null {
+    const known = KIT_SOUNDS.find((k) => k.id === id) ?? this.state.samples.pool.find((ref) => ref.id === id);
+    return known ? { id: known.id, name: known.name } : null;
+  }
+
+  /** Write the voice's reference, ending whatever was still loading for it. */
+  private assignSource(voice: DrumVoice, ref: SampleRef | null) {
+    const { pool, voices } = this.state.samples;
+    this.state.samples = settleSamples({ pool, voices: { ...voices, [voice]: ref ?? undefined } });
+    this.settleSource(voice);
+  }
+
+  private settleSource(voice: DrumVoice) {
+    const source = this.sources.get(voice)!;
+    source.gesture++;
+    source.restore++;
+    source.incoming = null;
+    source.failure = null;
+  }
+
+  /** Make every voice play what the state says (init, preset, session). */
+  private restoreSources() {
+    for (const voice of DRUM_VOICES) {
+      this.settleSource(voice);
+      this.restoreSource(voice);
+    }
+  }
+
+  /** Bring the voice's referenced sample into the worklet. Until it lands the
+   * voice plays what it held. Without the bytes it plays its synth and keeps
+   * the reference: a later preset import can heal it. */
+  private restoreSource(voice: DrumVoice) {
+    const source = this.sources.get(voice)!;
+    const ref = this.state.samples.voices[voice];
+    if (!ref) {
+      this.releaseSample(voice, "synth");
+    } else if (source.held === ref.id) {
+      source.status = "ready";
+    } else {
+      source.status = "loading";
+      if (this.node) void this.fetchSample(voice, ref.id);
+    }
+  }
+
+  private async fetchSample(voice: DrumVoice, id: string): Promise<void> {
+    const source = this.sources.get(voice)!;
+    const token = source.restore;
+    try {
+      const record = await getSample(id);
+      if (token !== source.restore) return;
+      if (!record) {
+        this.releaseSample(voice, "missing");
+      } else {
+        const channels = await this.decode(record);
+        if (token !== source.restore) return;
+        this.holdSample(voice, id, channels);
+      }
+    } catch (err) {
+      console.warn("beatnik: sample restore failed", err);
+      if (token !== source.restore) return;
+      this.releaseSample(voice, "error");
+    }
+    this.dispatchSamples();
+  }
+
+  private holdSample(voice: DrumVoice, id: string, channels: VoiceChannels) {
+    const source = this.sources.get(voice)!;
+    this.node?.setSample(voice, channels); // empties `channels`
+    source.held = id;
+    source.status = "ready";
+  }
+
+  private releaseSample(voice: DrumVoice, status: "synth" | "missing" | "error") {
+    const source = this.sources.get(voice)!;
+    if (source.held !== null) this.node?.clearSample(voice);
+    source.held = null;
+    source.status = status;
+  }
+
+  private async decode(record: SampleRecord): Promise<VoiceChannels> {
+    // decodeAudioData detaches the buffer it is given: hand it a copy, so the
+    // record stays intact. Decoding also resamples to the context rate.
+    const decoded = await this.audioContext.decodeAudioData(record.bytes.slice(0));
+    const frames = Math.min(decoded.length, Math.round(MAX_SAMPLE_SECONDS * decoded.sampleRate));
+    // Fresh copies, one per side even for mono: the node transfers them.
+    const side = (c: number) => new Float32Array(decoded.getChannelData(c).subarray(0, frames));
+    return { left: side(0), right: side(decoded.numberOfChannels > 1 ? 1 : 0) };
+  }
+
+  private dispatchSamples() {
+    this.dispatch(BeatnikEvent.SAMPLES, this.getSamples());
+  }
+
+  /** The control's target: while its voice plays a sample, the sample's value,
+   * or nothing when only the synth has that control. */
+  private specFor(control: ControlID): ControlSpec | null {
+    const sample = this.sampleSpecs.get(control);
+    if (sample && this.sources.get(sample.voice)!.held !== null) return sample.spec;
+    return this.specs.get(control) ?? null;
+  }
+
   /** The one setter: panel knobs, MIDI-learn and automation all land here. */
   setControl(control: ControlID, value: number) {
-    const spec = this.specs.get(control);
+    const spec = this.specFor(control);
     if (!spec) return;
     spec.field(this.state).value = value;
     this.sendParam(spec.param, value);
@@ -248,13 +457,20 @@ export class BeatnikController
     this.setControl(controlId, value);
   }
 
-  getState() {
-    return { ...this.state };
+  getState(): BeatnikState {
+    return { ...this.state, samples: settleSamples(this.state.samples) };
   }
 
+  /** A state without a pool leaves the files loaded on this device in place;
+   * the voices are always the state's own. */
   setState(newState: unknown) {
-    this.state = createBeatnikState(newState as BeatnikStatePartial);
+    const partial = newState as BeatnikStatePartial;
+    this.state = createBeatnikState({
+      ...partial,
+      samples: { pool: this.state.samples.pool, ...partial.samples },
+    });
     this.syncParams();
+    this.restoreSources();
     this.notifyStateChange();
     return this.getState();
   }
@@ -266,8 +482,13 @@ export class BeatnikController
     }));
   }
 
+  /** The kits, without their (empty) pools: stepping through them keeps the
+   * files loaded on this device. */
   getFactoryPresets(): PresetEntry[] {
-    return BeatnikFactoryPresets;
+    return BeatnikFactoryPresets.map(({ name, state }) => {
+      const kit = state as BeatnikState;
+      return { name, state: { ...kit, samples: { voices: kit.samples.voices } } };
+    });
   }
 
   private sendParam(id: number, value: number) {
@@ -289,12 +510,16 @@ export class BeatnikController
     this.dispatch(BeatnikEvent.RIDE, { ...s.ride });
     this.dispatch(BeatnikEvent.CRASH, { ...s.crash });
     this.dispatch(BeatnikEvent.OUT, { ...s.out });
+    this.dispatchSamples();
   }
 
   private syncParams() {
     if (!this.node) return;
     for (const spec of this.specs.values()) {
       this.sendParam(spec.param, spec.field(this.state).value);
+    }
+    for (const { spec } of this.sampleSpecs.values()) {
+      if (spec) this.sendParam(spec.param, spec.field(this.state).value);
     }
     for (const spec of this.noteSpecs.values()) {
       this.sendParam(spec.param, spec.field(this.state).value);
@@ -342,6 +567,32 @@ export class BeatnikController
     n("rim", P.RIM_NOTE, E.RIM, (s) => s.rim.note, (s) => s.rim);
     n("ride", P.RIDE_NOTE, E.RIDE, (s) => s.ride.note, (s) => s.ride);
     n("crash", P.CRASH_NOTE, E.CRASH, (s) => s.crash.note, (s) => s.crash);
+  }
+
+  private initSampleSpecs() {
+    const C = ControlID;
+    const s = (voice: DrumVoice, tune: ControlID, decay: ControlID, level: ControlID) => {
+      const k = DRUM_VOICES.indexOf(voice);
+      const reg = (control: ControlID, base: number, field: ControlSpec["field"]) => {
+        const { event, section } = this.specs.get(control)!;
+        this.sampleSpecs.set(control, { voice, spec: { control, param: base + k, event, field, section } });
+      };
+      reg(tune, P.KICK_SMP_TUNE, (state) => sampleFields(state, voice).tune);
+      reg(decay, P.KICK_SMP_DECAY, (state) => sampleFields(state, voice).decay);
+      reg(level, P.KICK_SMP_LEVEL, (state) => sampleFields(state, voice).level);
+    };
+    s("kick", C.DRM_KICK_TUNE, C.DRM_KICK_DECAY, C.DRM_KICK_LEVEL);
+    s("snare", C.DRM_SNARE_TUNE, C.DRM_SNARE_DECAY, C.DRM_SNARE_LEVEL);
+    s("clap", C.DRM_CLAP_TONE, C.DRM_CLAP_DECAY, C.DRM_CLAP_LEVEL);
+    s("ch", C.DRM_CH_TONE, C.DRM_CH_DECAY, C.DRM_CH_LEVEL);
+    s("oh", C.DRM_OH_TONE, C.DRM_OH_DECAY, C.DRM_OH_LEVEL);
+    s("tom", C.DRM_TOM_TUNE, C.DRM_TOM_DECAY, C.DRM_TOM_LEVEL);
+    s("rim", C.DRM_RIM_TUNE, C.DRM_RIM_DECAY, C.DRM_RIM_LEVEL);
+    s("ride", C.DRM_RIDE_TONE, C.DRM_RIDE_DECAY, C.DRM_RIDE_LEVEL);
+    s("crash", C.DRM_CRASH_TONE, C.DRM_CRASH_DECAY, C.DRM_CRASH_LEVEL);
+    this.sampleSpecs.set(C.DRM_KICK_PUNCH, { voice: "kick", spec: null });
+    this.sampleSpecs.set(C.DRM_KICK_DRIVE, { voice: "kick", spec: null });
+    this.sampleSpecs.set(C.DRM_SNARE_SNAP, { voice: "snare", spec: null });
   }
 
   private initControlSpecs() {

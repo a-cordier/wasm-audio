@@ -16,6 +16,7 @@
 
 import { pluginRegistry } from "../../core/plugin-registry";
 import { BeatnikController } from "./beatnik-controller";
+import { BeatnikStatePartial, createBeatnikState } from "./types/beatnik-state";
 import "./ui/beatnik-element";
 
 // NOTE: "beatnik-processor.js" is served via vite.config.ts's `workletFiles`
@@ -34,4 +35,8 @@ pluginRegistry.register({
   // -12 puts the computer keyboard on 36..62: the whole GM drum map in reach
   // (w=KICK, x/c=SNARE, z=CLAP, e/r=CH, t=OH, v/b/n/q/s/d=TOMs).
   keyboardOctaveShift: -12,
+  collectSampleIds: (state) => {
+    const { pool, voices } = createBeatnikState((state ?? {}) as BeatnikStatePartial).samples;
+    return [...new Set([...pool, ...Object.values(voices)].map((ref) => ref.id))];
+  },
 });
