@@ -157,19 +157,63 @@ const KICK_CLICK_ALPHA = 1 - Math.exp((-TWO_PI * KICK_CLICK_LP_HZ) / sampleRate)
 // the free-running white burst it replaced. Rescale it if that trim moves.
 const KICK_CLICK_GAIN = 1.36;
 
-// Snare: the tonal pair rings ~110 ms regardless of DECAY (DECAY shapes the
-// noise tail, like the 808's SNAPPY); noise is bandpassed wide around 2 kHz.
-const SNARE_TONE_K = decayK(0.11);
-const SN_BP = (() => {
-  const w0 = (TWO_PI * 2000) / sampleRate;
-  const alpha = Math.sin(w0) / (2 * 0.8);
+// Snare: two sines that bend down onto their pitch, under full-band noise that
+// cracks (a short burst) and then trails off. SNAP balances the two. The tones
+// ring a fixed time; DECAY shapes the noise tail only, like the 808's SNAPPY.
+// Tones and tail hold at full level for a few ms, and the sum goes through a
+// saturator: at the same peak the unsaturated voice measured 2 dB thinner than
+// the one it replaced (the noise onset alone set the peak), and its peak
+// wandered 1.9 dB from hit to hit. Saturated it carries 6 dB more body and
+// every hit peaks alike.
+const SNARE_PARTNER_RATIO = 1.83; // second tone over the first, inharmonic, 808-ish
+const SNARE_PARTNER_GAIN = 0.8; // second tone's level against the first
+const SNARE_TONE_GAIN = 0.55; // level of the tone pair
+const SNARE_TONE_T60 = 0.15; // seconds the tones ring
+const SNARE_TONE_K = decayK(SNARE_TONE_T60);
+const SNARE_BEND_ST = 5; // semitones above pitch at the strike, both tones
+const SNARE_BEND_T60 = 0.03; // seconds the bend takes to settle
+const SNARE_BEND_K = decayK(SNARE_BEND_T60);
+const SNARE_NOISE_HP_HZ = 1000; // highpass corner: keeps the noise off the body
+const SNARE_NOISE_HP_Q = Math.SQRT1_2; // flat (Butterworth) highpass
+const SNARE_NOISE_LP_HZ = 8000; // one-pole lowpass: takes the edge off the fizz
+const SNARE_NOISE_ALPHA = 1 - Math.exp((-TWO_PI * SNARE_NOISE_LP_HZ) / sampleRate);
+const SNARE_CRACK_GAIN = 1.0; // the crack's level against the tail's
+const SNARE_CRACK_T60 = 0.02; // seconds the crack lasts
+const SNARE_CRACK_K = decayK(SNARE_CRACK_T60);
+const SNARE_HOLD = Math.round(0.006 * sampleRate); // samples at full level before tones and tail decay
+// tanh(SNARE_SAT · x) on the tone + noise sum, ahead of velocity and LEVEL, so
+// the colour is the same at every velocity. Runs at 1x like the rim's: the
+// tones are low and the rest is noise, whose aliases are more noise.
+const SNARE_SAT = 2;
+// Makes SNAP 0 (tones alone) and SNAP 127 (noise alone) equally loud THROUGH
+// the saturator: the same RMS over the first 50 ms at INIT. Refit it when any
+// constant above moves.
+const SNARE_NOISE_GAIN = 1.2;
+// RBJ highpass; b2 === b0.
+const SN_HP = (() => {
+  const w0 = (TWO_PI * SNARE_NOISE_HP_HZ) / sampleRate;
+  const cw = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * SNARE_NOISE_HP_Q);
   const a0 = 1 + alpha;
-  return { b0: alpha / a0, a1: (-2 * Math.cos(w0)) / a0, a2: (1 - alpha) / a0 };
+  return { b0: (1 + cw) / 2 / a0, b1: -(1 + cw) / a0, a1: (-2 * cw) / a0, a2: (1 - alpha) / a0 };
 })();
 
-// Clap: three strikes 11 ms apart (fast chop ~45 ms T60), then the tail.
-const CLAP_SPACING = Math.round(0.011 * sampleRate);
-const CLAP_STRIKE_K = decayK(0.045);
+// Clap: one noise source through two bandpasses at the same centre. The
+// STRIKES path is chopped into hands landing one after the other; the TAIL
+// path (the room) opens with the first hand and is the only one DECAY shapes.
+// The sum goes through a saturator, as on the snare and for the same reason;
+// the hands are cut short enough that the gaps between them stay 9 dB deep.
+const CLAP_STRIKES = 3; // hands
+const CLAP_SPACING = Math.round(0.011 * sampleRate); // samples between two hands
+const CLAP_STRIKE_Q = 0.9; // strikes bandpass width
+const CLAP_STRIKE_T60 = 0.015; // seconds, between two hands
+const CLAP_STRIKE_K = decayK(CLAP_STRIKE_T60);
+const CLAP_BODY_T60 = 0.12; // seconds, after the last hand
+const CLAP_BODY_K = decayK(CLAP_BODY_T60);
+const CLAP_TAIL_Q = 0.7; // tail bandpass width
+const CLAP_TAIL_GAIN = 0.25; // the tail's level against the strikes'
+const CLAP_GAIN = 1.8; // both paths, into the saturator
+const CLAP_SAT = 4; // tanh(CLAP_SAT · x) on the sum, at 1x: the source is noise
 
 // PolyBLEP residual — the house band-limiting idiom (template-processor.js /
 // dsp/oscillator.h). The hats' six squares alias audibly without it.
@@ -188,7 +232,8 @@ const HAT_CHOKE_K = decayK(0.003);
 const HAT_MAKEUP = 3.0; // the 10 kHz band keeps little of a square's energy
 
 // Rim: two parallel resonant bandpasses (f0 + 3.4·f0, Q 8) rung by a ~4 ms
-// noise burst — the 808 rimshot's clicky pitched knock.
+// noise burst — the 808 rimshot's clicky pitched knock. The burst is reseeded
+// at every trigger: over 4 ms, a different draw is a different level.
 const RIM_BURST = Math.round(0.004 * sampleRate);
 const RIM_MAKEUP = 10.0; // Q8 bands pass little of the burst; tanh soft-caps the onset
 
@@ -281,12 +326,12 @@ const MAX_PENDING = 64;
 // Check: npm run measure:beatnik -- --targets
 const VOICE_TRIM = [
   1.05, // kick
-  1.07, // snare
-  2.0, // clap
+  1.02, // snare
+  0.91, // clap
   1.0, // CH
   1.0, // OH
   1.14, // tom
-  1.46, // rim
+  1.56, // rim
   1.0, // ride
   1.0, // crash
 ];
@@ -320,10 +365,13 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._kNoise = makeNoise(KICK_CLICK_SEED);
     this._kDecim = new HalfBandDecimator();
 
-    // SNARE — two detuned sines + bandpassed noise, SNAP balances them.
+    // SNARE — two bending sines + full-band noise, SNAP balances them.
     this._sActive = false;
     this._sTEnv = 0;
+    this._sBend = 0; // semitones above pitch, both tones
     this._sNEnv = 0;
+    this._sCrack = 0;
+    this._sHold = 0;
     this._sP1 = 0;
     this._sP2 = 0;
     this._sF1 = 180;
@@ -332,23 +380,30 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._sNoiseShare = Math.SQRT1_2;
     this._sAmpK = 0;
     this._sGain = 0;
-    this._sZ1 = 0;
+    this._sZ1 = 0; // noise highpass
     this._sZ2 = 0;
+    this._sLp = 0; // noise lowpass
     this._sNoise = makeNoise(0x5ead00d5);
 
-    // CLAP — noise → resonant bandpass, 3 strikes then an exp tail.
+    // CLAP — one noise, two bandpasses: chopped strikes (s) + a parallel tail (t).
     this._cActive = false;
-    this._cEnv = 0;
+    this._cEnv = 0; // strikes
     this._cK = 0;
+    this._cStrikesLeft = 0;
+    this._cT = 0; // samples since the last strike
+    this._cTailEnv = 0;
     this._cTailK = 0;
-    this._cStrike = 0;
-    this._cT = 0;
     this._cGain = 0;
-    this._cB0 = 0;
-    this._cA1 = 0;
-    this._cA2 = 0;
-    this._cZ1 = 0;
-    this._cZ2 = 0;
+    this._cB0s = 0;
+    this._cA1s = 0;
+    this._cA2s = 0;
+    this._cZ1s = 0;
+    this._cZ2s = 0;
+    this._cB0t = 0;
+    this._cA1t = 0;
+    this._cA2t = 0;
+    this._cZ1t = 0;
+    this._cZ2t = 0;
     this._cNoise = makeNoise(0xc1a9c1a9);
 
     // Biquad coefficient scratch (bandpass; preallocated, written at trigger).
@@ -527,7 +582,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   _triggerSnare(p, gain) {
     const f1 = expMap(p[SNARE_TUNE], 160, 260);
     this._sF1 = f1;
-    this._sF2 = f1 * 1.83; // inharmonic 808-ish partner mode
+    this._sF2 = f1 * SNARE_PARTNER_RATIO;
     // Tone and noise are uncorrelated: an equal-power blend, so mid-SNAP
     // doesn't sag. The tone's cos(snap·π/2) is written as a sine, which lands
     // on exactly 0 at full SNAP.
@@ -538,21 +593,30 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._sP1 = 0;
     this._sP2 = 0;
     this._sTEnv = 1;
+    this._sBend = SNARE_BEND_ST;
     this._sNEnv = 1;
+    this._sCrack = SNARE_CRACK_GAIN;
+    this._sHold = SNARE_HOLD;
     this._sGain = gain;
     this._sActive = true;
   }
 
   _triggerClap(p, gain) {
-    this._bandpass(expMap(p[CLAP_TONE], 600, 2000), 2.0);
-    this._cB0 = this._bq[0];
-    this._cA1 = this._bq[1];
-    this._cA2 = this._bq[2];
-    this._cTailK = decayK(expMap(p[CLAP_DECAY], 0.05, 0.6));
-    this._cK = CLAP_STRIKE_K;
-    this._cStrike = 0;
+    const fc = expMap(p[CLAP_TONE], 600, 2000);
+    this._bandpass(fc, CLAP_STRIKE_Q);
+    this._cB0s = this._bq[0];
+    this._cA1s = this._bq[1];
+    this._cA2s = this._bq[2];
+    this._bandpass(fc, CLAP_TAIL_Q);
+    this._cB0t = this._bq[0];
+    this._cA1t = this._bq[1];
+    this._cA2t = this._bq[2];
+    this._cStrikesLeft = CLAP_STRIKES - 1; // this trigger is the first
+    this._cK = this._cStrikesLeft > 0 ? CLAP_STRIKE_K : CLAP_BODY_K;
     this._cT = 0;
     this._cEnv = 1;
+    this._cTailK = decayK(expMap(p[CLAP_DECAY], 0.05, 0.6));
+    this._cTailEnv = 1;
     this._cGain = gain;
     this._cActive = true;
   }
@@ -570,6 +634,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._rimK = decayK(expMap(p[RIM_DECAY], 0.025, 0.12));
     this._rimEnv = 1;
     this._rimBurst = RIM_BURST;
+    this._rimNoise.reset(); // the same burst on every hit
     this._rimGain = gain;
     this._rimActive = true;
   }
@@ -736,37 +801,49 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       }
 
       if (this._sActive) {
-        this._sTEnv *= SNARE_TONE_K;
-        this._sNEnv *= this._sAmpK;
-        this._sP1 += this._sF1 / sampleRate;
+        if (this._sHold > 0) this._sHold--;
+        else {
+          this._sTEnv *= SNARE_TONE_K;
+          this._sNEnv *= this._sAmpK;
+        }
+        // Flushed: both are short under a tail of up to 0.7 s.
+        this._sBend = flush(this._sBend * SNARE_BEND_K);
+        this._sCrack = flush(this._sCrack * SNARE_CRACK_K);
+        const bend = Math.pow(2, this._sBend / 12) / sampleRate;
+        this._sP1 += this._sF1 * bend;
         if (this._sP1 >= 1) this._sP1 -= 1;
-        this._sP2 += this._sF2 / sampleRate;
+        this._sP2 += this._sF2 * bend;
         if (this._sP2 >= 1) this._sP2 -= 1;
-        const tone = (Math.sin(TWO_PI * this._sP1) + 0.8 * Math.sin(TWO_PI * this._sP2)) * 0.55;
+        const tone = SNARE_TONE_GAIN * (Math.sin(TWO_PI * this._sP1) + SNARE_PARTNER_GAIN * Math.sin(TWO_PI * this._sP2));
         const x = this._sNoise();
-        const y = SN_BP.b0 * x + this._sZ1;
-        this._sZ1 = flush(-SN_BP.a1 * y + this._sZ2);
-        this._sZ2 = flush(-SN_BP.b0 * x - SN_BP.a2 * y);
-        const snr = tone * this._sToneShare * this._sTEnv + 1.6 * y * this._sNoiseShare * this._sNEnv;
+        const y = SN_HP.b0 * x + this._sZ1;
+        this._sZ1 = flush(SN_HP.b1 * x - SN_HP.a1 * y + this._sZ2);
+        this._sZ2 = flush(SN_HP.b0 * x - SN_HP.a2 * y);
+        this._sLp = flush(this._sLp + SNARE_NOISE_ALPHA * (y - this._sLp));
+        const noise = SNARE_NOISE_GAIN * this._sLp * (this._sNEnv + this._sCrack);
+        const snr = Math.tanh(SNARE_SAT * (tone * this._sToneShare * this._sTEnv + noise * this._sNoiseShare));
         sum += this._mix(1, snr * this._sGain * this._lvlSnare, outputs, i);
         if (this._sTEnv < ENV_FLOOR && this._sNEnv < ENV_FLOOR) this._sActive = false;
       }
 
       if (this._cActive) {
         this._cEnv *= this._cK;
-        this._cT++;
-        if (this._cStrike < 2 && this._cT >= CLAP_SPACING) {
-          this._cStrike++;
+        this._cTailEnv *= this._cTailK;
+        if (this._cStrikesLeft > 0 && ++this._cT >= CLAP_SPACING) {
           this._cT = 0;
-          this._cEnv = 1; // re-strike — the 808 clap's pre-echoes
-          if (this._cStrike === 2) this._cK = this._cTailK;
+          this._cEnv = 1; // the next hand
+          if (--this._cStrikesLeft === 0) this._cK = CLAP_BODY_K;
         }
         const x = this._cNoise();
-        const y = this._cB0 * x + this._cZ1;
-        this._cZ1 = flush(-this._cA1 * y + this._cZ2);
-        this._cZ2 = flush(-this._cB0 * x - this._cA2 * y);
-        sum += this._mix(2, 1.8 * y * this._cEnv * this._cGain * this._lvlClap, outputs, i);
-        if (this._cStrike === 2 && this._cEnv < ENV_FLOOR) this._cActive = false;
+        const ys = this._cB0s * x + this._cZ1s;
+        this._cZ1s = flush(-this._cA1s * ys + this._cZ2s);
+        this._cZ2s = flush(-this._cB0s * x - this._cA2s * ys);
+        const yt = this._cB0t * x + this._cZ1t;
+        this._cZ1t = flush(-this._cA1t * yt + this._cZ2t);
+        this._cZ2t = flush(-this._cB0t * x - this._cA2t * yt);
+        const clap = Math.tanh(CLAP_SAT * CLAP_GAIN * (ys * this._cEnv + CLAP_TAIL_GAIN * yt * this._cTailEnv));
+        sum += this._mix(2, clap * this._cGain * this._lvlClap, outputs, i);
+        if (this._cStrikesLeft === 0 && this._cEnv < ENV_FLOOR && this._cTailEnv < ENV_FLOOR) this._cActive = false;
       }
 
       if (this._chActive) {

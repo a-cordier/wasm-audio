@@ -28,6 +28,7 @@ before acting on old line numbers.
 | Polyticks had no way to stack a note | fat pass: UNISON — up to 7 detuned copies of the oscillator pair per voice, summed ahead of drive and filter (polyphony stays 16), sub and noise mono underneath; 3 appended params (VOICES / DETUNE / SPREAD, `PARAM_COUNT` 47). 1/sqrt(count) level (one note, 1 → 7: within ±0.7 dB), uneven detune spacing (`|pos|^1.6`, sharp side ×0.977 — evenly spaced copies realign and the stack swells on a fixed cycle), pans alternating by pair, gains gliding 5 ms so a count step never clicks. OFF is bit-identical in all four routings. 16 notes through the real worklet: 5 % → 10.4 % of realtime at 7 (17.3 % under FM) |
 | BEATNIK sat about 9 dB under the synths and its voices were never levelled: `OUT_GAIN` 0.35 was 9.1 dB of fixed headroom (kick + snare + clap + CH at full velocity peaked at −6.3 dBFS, while one polyticks note measures −4.5 dBFS peak / −10.8 RMS and one monolog note −0.5 / −6), the snare's body sat 12 dB under the kick's, and SNAP was a linear crossfade of tone and noise | BEATNIK fat pass (2026-12), batch 1: `OUT_GAIN` 0.70 and a `VOICE_TRIM` table applied in `_mix`, so the main sum and the separate outs both get it — kick and the four metal voices +6 dB, tom +7, rim +9, snare about +10, clap +12; SNAP equal-power, exact at both ends. Level-only: with the old constants the output is bit-identical. The drums are tuned to the MEDIAN peak over 32 hits at INIT, velocity 127 (kick −4, snare −5, clap −6, tom −5, rim −7 dBFS); the metal voices keep their relation to the kick, because their peak swings up to 9 dB from hit to hit and is no level to tune to. `npm run measure:beatnik -- --targets` (`scripts/measure-beatnik.mjs`, the real processor file against a mocked worklet scope) is the check |
 | BEATNIK's kick faded from its first sample, PUNCH added click and sweep but no weight (0 → 127: peak +5 dB, body RMS +0), and the click was a free-running noise burst, different on every hit | BEATNIK fat pass, batch 2: a two-stage pitch envelope (knock 36 st × PUNCH over a 40 ms T60, sag 10 st × PUNCH over 180 ms — the same onset pitch as before, a faster drop, a slow settle; PUNCH 0 is still a flat sine), a hold of min(30 ms, 0.15·T60) before the decay, a click that replays one seeded burst through a 5 kHz one-pole (matched to the old burst's 2–8 kHz energy; 8 hits are sample-identical), and DRIVE (appended param 48, `PARAM_COUNT` 49, default 0 = the old body): `tanh(1.8·2^(3·drive)·sin)` evaluated at two exact 2× points and decimated by the house half-band (`dsp/oversampling.h`, ported verbatim), the click joining after the shaper. INIT, velocity 127: peak −3.9 dBFS, RMS over the first 50 ms −11.6 → −7.6 (−6.0 at DRIVE 64); first 20 ms against the batch-1 kick: +2.5 dB below 60 Hz, +2.3 at 60–150, +1.0 at 150–500, +2.3 at 0.5–2 kHz (DRIVE 64: +3.7 / +3.7 / +4.6 / +5.6). Worst-case aliasing of the body (TUNE, PUNCH, DRIVE 127, first 10 ms): −49.7 dB at 2× against −40.9 at 1×. Kick-only cost 0.31 % → 0.39 % of realtime. The other eight voices are bit-identical. A first voicing (knock 30 st / 25 ms) measured 1.8 dB LESS at 150–500 Hz in the first 20 ms than the old kick, all its new weight below 60 Hz — a knock that short carries no energy |
+| BEATNIK's snare had no crack (noise band-limited around 2 kHz, −14 dB of its energy above 8 kHz, static tones, a 15 dB crest), its clap was narrow and its tail only existed after the last strike, and the rim's free-running burst moved its peak 2 dB from hit to hit | BEATNIK fat pass, batch 3, no param added. Snare: the two tones bend 5 st down over a 30 ms T60 and ring 150 ms (was 110); the noise is full-band (RBJ highpass 1 kHz, one-pole lowpass 8 kHz) under the DECAY tail plus a 20 ms crack; tones and tail hold 6 ms; the sum goes through `tanh(2·x)` ahead of velocity and LEVEL, so the colour is the same at every velocity. `SNARE_NOISE_GAIN` 1.2 makes SNAP 0 and SNAP 127 equally loud THROUGH the saturator (RMS within 0.1 dB and peak within 0.3 dB across the throw). Clap: one noise source through two bandpasses at TONE (strikes Q 0.9, tail Q 0.7), three hands 11 ms apart cut to a 15 ms T60 with a 120 ms body after the last, the DECAY tail in parallel from the first hand at 0.25, the sum through `tanh(4·x)`; the gaps between hands stay 9–11 dB deep, as before. Rim: the burst is reseeded on every trigger. INIT, velocity 127, peak median / max and RMS over the first 50 ms: snare −5.0 / −3.5 → −5.0 / −5.0, −19.7 → −12.5 dBFS; clap −6.0 / −3.1 → −6.0 / −6.0, −18.8 → −13.5; rim −7.0 / −5.0 → −7.0 / −7.0 (spaced hits differ by 3.6e-5, leftover resonator state). Snare share above 8 kHz −14 → −5 dB. Kick, tom and the four metal voices are bit-identical; the three voices cost 0.09 % → 0.16 % of realtime. The first build had no saturators and measured 2 dB LESS RMS than batch 1 at the same peak — the noise onset alone set the peak, so the trim fell 1.07 → 0.76 and took the tones down 3 dB with it; a transient added to a voice tuned by peak costs body unless something bounds the peak |
 
 ## Deferred — owned by a roadmap item
 
@@ -67,13 +68,13 @@ before acting on old line numbers.
 
 ## Deferred — no owner yet (pick up opportunistically)
 
-- **From the BEATNIK fat pass (2026-12, batches 1–2 of 4 landed)**:
+- **From the BEATNIK fat pass (2026-12, batches 1–3 of 4 landed)**:
   - Hat and cymbal peaks swing from hit to hit (velocity 127: CH median
     −16.5 dBFS, max −7.7; OH −13.8 / −7.6; ride and crash about 3 dB): a
     free-running metal bank under an instant attack. It is a real
     loudness wobble, not only a meter artefact — batch 4 owns it.
   - Kick + snare + CH on the same frame at full velocity peak at
-    +1.2 dBFS (median; max +2.5), so the master limiter works on those
+    +1.6 dBFS (median; max +2.2), so the master limiter works on those
     hits, as it does on polyticks chords. If it pumps, take the whole kit
     down with `OUT_GAIN`.
   - The factory workspaces that mount a BEATNIK (NIUN, COLD FRONT, SIDE
@@ -89,6 +90,15 @@ before acting on old line numbers.
   - The 7-tap half-band shows its limit again: a steady 907 Hz body at
     full DRIVE leaves −43.6 dB of residue, nearly all of it near
     23.5 kHz (−87.7 dB below 10 kHz). Same fix as the item below.
+  - The snare and clap saturators run at 1x, against the house rule
+    (waveshapers get oversampled), like the rim's: the tones are low and
+    the rest is noise, whose aliases are more noise. Not yet judged by
+    ear against a 2x version.
+  - The snare is brighter (−5 dB of its energy above 8 kHz, was −14) and
+    its tones longer (150 ms, was 110). `SNARE_NOISE_LP_HZ` and
+    `SNARE_TONE_T60` are the two constants to move if it fizzes or booms.
+  - The rim's 4 ms burst is a sample count of a seeded sequence, so its
+    level reads 0.3 dB higher at 44.1 kHz than at the harness's 48 kHz.
 - **From the polyticks fat pass (2026-12)**:
   - `Oversampler2x`'s 7-tap half-band is short: at MID drive with the
     cutoff pulled down (drive 64, cutoff 90, 1 kHz saw) the residue got
