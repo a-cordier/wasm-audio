@@ -20,3 +20,7 @@ Assemble a simple synth using in house (read "stolen here and there on the web")
 - Polish DSP algorithms
 - Add a MIDI device selector
 - Add a sequencer
+
+## :page_facing_up: Credits
+
+The 26 WAV files in `public/samples/amen` are the "Amen Drum kit" pack by [VEXST](https://freesound.org/people/VEXST/), licensed under [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/). They are not covered by this repository's Apache-2.0 licence. Sources for each file are in [CREDITS.md](public/samples/amen/CREDITS.md).

@@ -2,6 +2,8 @@
 // Render the factory sample bank: short mono WAVs synthesized right here
 // (licensing-free by construction — nothing is sampled from anywhere), in
 // the record's spirit: metallic debris, noise beds, tape-mangled chords.
+// The files in BAKED are not rendered: they are read as they are, and
+// third-party ones carry their own licence and credits next to them.
 //
 //   node scripts/factory-samples.mjs
 //
@@ -211,8 +213,8 @@ function toWav(samples) {
 
 const BANK = { rust, fog, murk, thud, grit, chime };
 
-// Pre-rendered bank files (NOT synthesized here): resampled captures and
-// other bounces, committed to public/samples and included in the manifest
+// Bank files NOT synthesized here: resampled captures, other bounces and
+// third-party packs, committed to public/samples and included in the manifest
 // by their byte hashes — the heal path treats them like any factory sample.
 // The bytes are read as-is so the hash matches the capture the preset
 // references.
@@ -220,6 +222,33 @@ const BAKED = [
   { name: "niun-drums", file: "samples/niun-drums.wav" },
   { name: "niun-bass", file: "samples/niun-bass.wav" },
   { name: "niun-wash", file: "samples/niun-wash.wav" },
+  // VEXST's Amen Drum kit, CC BY 3.0 (public/samples/amen/CREDITS.md).
+  { name: "amen-bass-stab", file: "samples/amen/26878__vexst__bass-stab.wav" },
+  { name: "amen-closed-hi-hat-1", file: "samples/amen/26879__vexst__closed-hi-hat-1.wav" },
+  { name: "amen-closed-hi-hat-2", file: "samples/amen/26880__vexst__closed-hi-hat-2.wav" },
+  { name: "amen-closed-hi-hat-3", file: "samples/amen/26881__vexst__closed-hi-hat-3.wav" },
+  { name: "amen-closed-hi-hat-4", file: "samples/amen/26882__vexst__closed-hi-hat-4.wav" },
+  { name: "amen-crash-snare", file: "samples/amen/26883__vexst__crash-snare.wav" },
+  { name: "amen-crash", file: "samples/amen/26884__vexst__crash.wav" },
+  { name: "amen-kick-1", file: "samples/amen/26885__vexst__kick-1.wav" },
+  { name: "amen-kick-2", file: "samples/amen/26886__vexst__kick-2.wav" },
+  { name: "amen-kick-3", file: "samples/amen/26887__vexst__kick-3.wav" },
+  { name: "amen-kick-4", file: "samples/amen/26888__vexst__kick-4.wav" },
+  { name: "amen-open-hi-hat", file: "samples/amen/26889__vexst__open-hi-hat.wav" },
+  { name: "amen-reverse-cl-hi-hat-2", file: "samples/amen/26890__vexst__reverse-cl-hi-hat-2.wav" },
+  { name: "amen-reverse-kick-4", file: "samples/amen/26891__vexst__reverse-kick-4.wav" },
+  { name: "amen-reverse-roll-4", file: "samples/amen/26892__vexst__reverse-roll-4.wav" },
+  { name: "amen-reverse-snare-3", file: "samples/amen/26893__vexst__reverse-snare-3.wav" },
+  { name: "amen-semi-kick-21", file: "samples/amen/26894__vexst__semi-kick-21.wav" },
+  { name: "amen-semi-kick-22", file: "samples/amen/26895__vexst__semi-kick-22.wav" },
+  { name: "amen-semi-snare-1", file: "samples/amen/26896__vexst__semi-snare-1.wav" },
+  { name: "amen-semi-snare-2", file: "samples/amen/26897__vexst__semi-snare-2.wav" },
+  { name: "amen-semi-snare-3", file: "samples/amen/26898__vexst__semi-snare-3.wav" },
+  { name: "amen-semi-snare-4", file: "samples/amen/26899__vexst__semi-snare-4.wav" },
+  { name: "amen-snare-1", file: "samples/amen/26900__vexst__snare-1.wav" },
+  { name: "amen-snare-2", file: "samples/amen/26901__vexst__snare-2.wav" },
+  { name: "amen-snare-3", file: "samples/amen/26902__vexst__snare-3.wav" },
+  { name: "amen-snare-4", file: "samples/amen/26903__vexst__snare-4.wav" },
 ];
 
 const outDir = join(ROOT, "public", "samples");

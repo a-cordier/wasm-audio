@@ -601,6 +601,22 @@ playing head to a 3 ms linear fade (two heads per voice); stereo runs
 through the main sum and the separate outs; CH chokes OH whatever each
 one plays. With no sample loaded the processor is bit-identical to the
 synth-only one — keep that check when the engine is touched.
+**A shipped kit is three lists and a credit** (AMEN is the reference):
+the files go under `public/samples/<kit>/` byte for byte, under their
+source's own file names, with a `CREDITS.md` beside them (author, pack
+URL, licence, a source URL per file) and a line in the README — a
+third-party file is never covered by the repository's licence; each
+file gets a `BAKED` entry in `scripts/factory-samples.mjs` (run it —
+the manifest is generated, never typed); `SOUNDS` in `kit-sounds.ts`
+gives each one a display name of at most 7 characters (the narrowest
+SOURCE LCD) and the family whose stepper reaches it first; the kit in
+`presets.ts` names its voices through `kitRef()` — never a hand-copied
+hash. Kit sounds never take a pool slot. A kit keeps its source's own
+balance — one LEVEL for the whole kit, trims only where a hit would
+crowd the sum, each with its measured reason. `check:conventions`
+holds the rest: every manifest file matches its hash, every kit sound
+and every sample id in a factory preset resolves, names fit and are
+unique, every voice has a family.
 
 **Modules are control-plane devices** (`kind:"module"`, descriptor
 `type:"control"`): no audio, no MIDI channels, no mixer channel —
