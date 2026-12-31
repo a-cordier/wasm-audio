@@ -162,12 +162,12 @@ namespace Voice {
 			filter(sampleRate),
 			dcBlockerLeft(sampleRate),
 			dcBlockerRight(sampleRate),
+			driveFade(sampleRate),
 			cutoffEnvelope(Envelope::Kernel{ sampleRate, 1.f, 0.f, 0.01f, 2.f, 0.f }),
 			state(State::DISPOSED),
 			sampleRate(sampleRate),
 			renderFrames(renderFrames) {
-			driveBlendAlpha = 1.f - std::exp(-1.f / (0.005f * sampleRate));
-			unisonAlpha = driveBlendAlpha;
+			unisonAlpha = 1.f - std::exp(-1.f / (0.005f * sampleRate));
 			extras.reserve(PolyticksConstants::unisonMaxVoices - 1);
 			for (int i = 1; i < PolyticksConstants::unisonMaxVoices; ++i) {
 				extras.emplace_back(sampleRate);
@@ -492,11 +492,10 @@ namespace Voice {
 			filter.reset();
 			driveLeft.reset();
 			driveRight.reset();
-			dryLeft.fill(0.f);
-			dryRight.fill(0.f);
-			driveSnap = true;
+			driveFade.reset();
 			decimatorLeft.reset();
 			decimatorRight.reset();
+			centreLine.fill(0.f);
 			dcBlockerLeft.reset();
 			dcBlockerRight.reset();
 			amplitudeEnvelope.reset();
@@ -614,7 +613,12 @@ namespace Voice {
 				subOsc.setMix(sampleParameters.osc1Amplitude, sampleParameters.osc2Gain);
 				subOscSample = subOsc.nextSample(sampleParameters.frequency) * subLevel;
 			}
-			float centre = subOscSample + noiseSample;
+			// The decimated pair comes out late; the centre waits for it. The
+			// line always runs, so a routing switch finds it full.
+			centreLine[centreIndex] = subOscSample + noiseSample;
+			int centreDelay = (routing == OscRouting::MIX) ? 0 : HalfBand::DECIMATOR_DELAY;
+			float centre = centreLine[(centreIndex + CENTRE_LINE - centreDelay) % CENTRE_LINE];
+			centreIndex = (centreIndex + 1) % CENTRE_LINE;
 
 			// The sub ADDS under the mains. It used to duck them by
 			// (1 - subLevel), which made SUB a crossfade: measured, the
@@ -637,35 +641,14 @@ namespace Voice {
 		//       tends to a plain wire there instead of stepping in with a
 		//       fixed amount of colour, and settles on ceilingFloor as the
 		//       knob rises.
-		// At exactly 0 the oversampler is skipped altogether: no cost, and
-		// none of the top-octave loss its half-band filters carry. The dry
-		// path runs through a short delay beside the oversampler's own
-		// latency, and the two crossfade over ~5 ms, so a knob or an
-		// automation lane crossing zero mid-note never ticks.
+		// At exactly 0 the oversampler is skipped: no cost. The dry path waits
+		// as long as the driven one takes and driveFade crosses between them,
+		// so a knob or an automation lane crossing zero mid-note never ticks.
 		StereoSample applyDrive(const StereoSample &raw) {
-			StereoSample dry{ dryLeft[dryIndex], dryRight[dryIndex] };
-			dryLeft[dryIndex] = raw.left;
-			dryRight[dryIndex] = raw.right;
-			dryIndex = (dryIndex + 1) % DRY_DELAY;
-
 			float d = sampleParameters.overdrive;
-			float target = (d > 0.f) ? 1.f : 0.f;
-			if (driveSnap) {
-				// Fresh voice: start where the knob is, so an attack is never
-				// half-driven for the length of the crossfade.
-				driveBlend = target;
-				driveSnap = false;
-			} else {
-				driveBlend += driveBlendAlpha * (target - driveBlend);
-			}
 			driveLimit = 0.f;
-			if (target == 0.f && driveBlend < 1e-4f) {
-				if (driveBlend != 0.f) {
-					driveBlend = 0.f;
-					driveLeft.reset();
-					driveRight.reset();
-				}
-				return dry;
+			if (!driveFade.step(d > 0.f)) {
+				return StereoSample{ driveLeft.bypass(raw.left), driveRight.bypass(raw.right) };
 			}
 
 			bool linear = d <= 0.f;
@@ -683,9 +666,11 @@ namespace Voice {
 			};
 			float wetLeft = driveLeft.process(raw.left, shape);
 			float wetRight = driveRight.process(raw.right, shape);
+			StereoSample dry{ driveLeft.dry(), driveRight.dry() };
+			float blend = driveFade.level();
 			return StereoSample{
-				dry.left + driveBlend * (wetLeft - dry.left),
-				dry.right + driveBlend * (wetRight - dry.right),
+				dry.left + blend * (wetLeft - dry.left),
+				dry.right + blend * (wetRight - dry.right),
 			};
 		}
 
@@ -1026,17 +1011,15 @@ namespace Voice {
 		HalfBandDecimator decimatorLeft;
 		HalfBandDecimator decimatorRight;
 
-		// Pre-filter drive (applyDrive). The oversampler's round trip is 2.5
-		// samples; 3 is the nearest whole delay for the dry path.
-		static constexpr int DRY_DELAY = 3;
+		// Sub and noise, held back to meet the decimated pair (computeRawSample).
+		static constexpr int CENTRE_LINE = HalfBand::DECIMATOR_DELAY + 1;
+		std::array<float, CENTRE_LINE> centreLine{};
+		int centreIndex = 0;
+
+		// Pre-filter drive (applyDrive).
 		Oversampler2x driveLeft;
 		Oversampler2x driveRight;
-		std::array<float, DRY_DELAY> dryLeft{};
-		std::array<float, DRY_DELAY> dryRight{};
-		int dryIndex = 0;
-		float driveBlend = 0.f;
-		float driveBlendAlpha;
-		bool driveSnap = true;
+		OversamplerFade driveFade;
 		// Post-filter soft-limit ceiling for this sample; 0 = off.
 		float driveLimit = 0.f;
 

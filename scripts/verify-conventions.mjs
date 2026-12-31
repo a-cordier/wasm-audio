@@ -120,6 +120,38 @@ if (!existsSync(registerTs) || !/id:\s*"template"/.test(readFileSync(registerTs,
   notes.push(`  template: registered (dev-gated in daw-element.ts)`);
 }
 
+// The half-band FIR is written out by hand in three files (a worklet cannot
+// include a header): same number of taps, same numbers, same order.
+{
+  const COPIES = [
+    ["src/dsp/oversampling.h", /\btaps\[PAIRS\]\s*=\s*\{([^}]*)\}/],
+    ["src/instruments/beatnik/beatnik-processor.js", /\bHALF_BAND_TAPS\s*=\s*\[([^\]]*)\]/],
+    ["src/devices/tape/tape-processor.js", /\bHALF_BAND_TAPS\s*=\s*\[([^\]]*)\]/],
+  ].map(([file, pattern]) => {
+    const source = readFileSync(join(ROOT, file), "utf-8");
+    const list = source.match(pattern)?.[1].replace(/\/\/.*$/gm, "") ?? "";
+    return { file, source, taps: list.split(",").map((t) => t.trim().replace(/f$/, "")).filter(Boolean).map(Number) };
+  });
+  const [header, ...mirrors] = COPIES;
+  const before = failures.length;
+  const length = Number(header.source.match(/\bLENGTH\s*=\s*(\d+)/)?.[1]);
+  if (!header.taps.length || header.taps.some(Number.isNaN)) {
+    failures.push(`half-band: no taps read from ${header.file}`);
+  } else if (header.taps.length !== (length + 1) / 4) {
+    failures.push(`half-band: ${header.file} lists ${header.taps.length} taps, LENGTH ${length} needs ${(length + 1) / 4}`);
+  }
+  for (const { file, taps } of mirrors) {
+    if (taps.length !== header.taps.length) {
+      failures.push(`half-band: ${file} has ${taps.length} taps, ${header.file} has ${header.taps.length}`);
+      continue;
+    }
+    taps.forEach((tap, i) => {
+      if (tap !== header.taps[i]) failures.push(`half-band: ${file} tap ${i} is ${tap}, ${header.file} has ${header.taps[i]}`);
+    });
+  }
+  if (failures.length === before) notes.push(`  half-band: ${header.taps.length} taps, the same in ${COPIES.length} files`);
+}
+
 // ---------------------------------------------------------------------------
 // The skin rules (UI-ROADMAP U1). A skin is one file: color literals live
 // only in src/theme/, and every theme sheet defines the same token names, so

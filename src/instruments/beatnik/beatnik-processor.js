@@ -109,33 +109,75 @@ const makeNoise = (seed) => {
   return next;
 };
 
-// Half-band 2x decimator — ported from dsp/oversampling.h (HalfBand +
-// HalfBandDecimator), coefficients verbatim. Taps 1 and 5 are zero.
-const HALF_BAND_OUTER = -0.03125;
-const HALF_BAND_INNER = 0.28125;
+// Half-band 2x decimator — mirrors dsp/oversampling.h (HalfBand, its History and
+// HalfBandDecimator), taps verbatim: the design recipe is there. The taps sit at
+// offsets ±1, ±3, ±5 ... from the centre; every other one is zero.
+const HALF_BAND_TAPS = [
+  0.316525837,
+  -0.0999303378,
+  0.0543916031,
+  -0.0326654286,
+  0.0206931645,
+  -0.0120864610,
+  0.00730537390,
+  -0.00423375073,
+];
 const HALF_BAND_CENTRE = 0.5;
-const HALF_BAND_LENGTH = 7;
+const HALF_BAND_PAIRS = HALF_BAND_TAPS.length;
+const HALF_BAND_SIZE = 2 * HALF_BAND_PAIRS;
+// Frames the output lags the first of the two samples it was made from.
+const HALF_BAND_DELAY = HALF_BAND_PAIRS - 1;
+
+// The last SIZE samples of a stream, newest at age 0. Every write lands twice,
+// SIZE apart, so a read never wraps and nothing is shifted.
+class HalfBandHistory {
+  constructor() {
+    this._x = new Float64Array(2 * HALF_BAND_SIZE);
+    this._head = 0;
+  }
+
+  push(sample) {
+    const head = (this._head === 0 ? HALF_BAND_SIZE : this._head) - 1;
+    this._x[head] = sample;
+    this._x[head + HALF_BAND_SIZE] = sample;
+    this._head = head;
+  }
+
+  at(age) {
+    return this._x[this._head + age];
+  }
+
+  // The odd-offset taps over the whole history.
+  convolve() {
+    const x = this._x;
+    const mid = this._head + HALF_BAND_PAIRS;
+    let sum = 0;
+    for (let i = 0; i < HALF_BAND_PAIRS; i++) sum += HALF_BAND_TAPS[i] * (x[mid - 1 - i] + x[mid + i]);
+    return sum;
+  }
+
+  reset() {
+    this._x.fill(0);
+    this._head = 0;
+  }
+}
 
 class HalfBandDecimator {
   constructor() {
-    this._h = new Float64Array(HALF_BAND_LENGTH); // [0] = the latest 2x sample
+    this._firsts = new HalfBandHistory();
+    this._seconds = new HalfBandHistory();
   }
 
   // Takes the two 2x-rate samples of one output frame, oldest first.
   decimate(first, second) {
-    const h = this._h;
-    h[6] = h[4];
-    h[5] = h[3];
-    h[4] = h[2];
-    h[3] = h[1];
-    h[2] = h[0];
-    h[1] = first;
-    h[0] = second;
-    return HALF_BAND_OUTER * (h[0] + h[6]) + HALF_BAND_INNER * (h[2] + h[4]) + HALF_BAND_CENTRE * h[3];
+    this._firsts.push(first);
+    this._seconds.push(second);
+    return this._seconds.convolve() + HALF_BAND_CENTRE * this._firsts.at(HALF_BAND_DELAY);
   }
 
   reset() {
-    this._h.fill(0);
+    this._firsts.reset();
+    this._seconds.reset();
   }
 }
 
@@ -609,6 +651,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._kSag = 0;
     this._kClick = 0;
     this._kClickLp = 0;
+    this._kClickWait = 0; // frames until the click starts
     this._kPhase = 0;
     this._kF0 = 50;
     this._kDrive = KICK_BODY_GAIN;
@@ -1046,6 +1089,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._kEnv = 1;
     this._kClick = punch * KICK_CLICK_GAIN; // PUNCH also mixes the click transient
     this._kClickLp = 0;
+    this._kClickWait = HALF_BAND_DELAY; // the body leaves its decimator that late
     this._kNoise.reset(); // the same burst on every hit
     this._kGain = gain;
     this._kActive = true;
@@ -1134,8 +1178,6 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       if (this._kActive) {
         this._kKnock *= KICK_KNOCK_K;
         this._kSag *= KICK_SAG_K;
-        // Flushed: 8 ms T60 under a tail of up to 2 s would sit in subnormals.
-        this._kClick = flush(this._kClick * KICK_CLICK_K);
         if (this._kHold > 0) this._kHold--;
         else this._kEnv *= this._kAmpK;
         // Exponential pitch modulation (semitones). The sine is synthesized,
@@ -1148,8 +1190,14 @@ class BeatnikProcessor extends AudioWorkletProcessor {
         );
         this._kPhase += inc;
         if (this._kPhase >= 1) this._kPhase -= 1;
-        // The click joins after the shaper, so DRIVE never chews it.
-        this._kClickLp += KICK_CLICK_ALPHA * (this._kNoise() - this._kClickLp);
+        // The click joins after the shaper, so DRIVE never chews it, and starts
+        // on the frame the body's first sample comes out of the decimator.
+        if (this._kClickWait > 0) this._kClickWait--;
+        else {
+          // Flushed: 8 ms T60 under a tail of up to 2 s would sit in subnormals.
+          this._kClick = flush(this._kClick * KICK_CLICK_K);
+          this._kClickLp += KICK_CLICK_ALPHA * (this._kNoise() - this._kClickLp);
+        }
         sum += this._mix(0, (body + this._kClick * this._kClickLp) * this._kEnv * this._kGain * this._lvlKick, outputs, i);
         if (this._kEnv < ENV_FLOOR) this._kActive = false;
       }

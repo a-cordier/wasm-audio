@@ -835,6 +835,15 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   ~10 ms one-poles; snap to targets on fresh voices so attacks stay
   percussive). Mixer/graph gains ramp via `setTargetAtTime`, never
   `setValueAtTime`.
+- **One half-band, three copies**: the 31-tap kernel lives in
+  `dsp/oversampling.h` (recipe there) and is mirrored by hand in BEATNIK's
+  and TAPE's processors (`check:conventions` compares the taps). It delays:
+  7 samples for a decimator, 15 up and down (`HalfBand::DECIMATOR_DELAY`,
+  `ROUND_TRIP_DELAY`). Anything mixed with an oversampled signal waits as
+  long. **A stage that is skipped at zero waits too, and crossfades in**
+  (`OversamplerFade`; `_stepSat` on TAPE): `bypass()` keeps the delay at no
+  cost, the fade starts only once the decimator has filled, and on the way
+  out the amount is held until the fade is done.
 - **Envelopes retrigger from their current level**; a full `reset()` is only
   for silent voices. Flush denormals at feedback-state writes
   (`flushDenormal` in `dsp/constants.h` — wasm has no FTZ).

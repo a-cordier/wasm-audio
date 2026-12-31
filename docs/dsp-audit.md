@@ -95,8 +95,9 @@ on its first day:
   Polyticks, 1 kHz saw: cutoff 90 at drive 0 / 64 / 127 = −70.4 / −50.8 /
   −46.4 dB; cutoff 127 = −38.9 / −39.7 / −38.2 dB. With the filter open
   the bare oscillator's own polyBLEP residue dominates (bare saw C7 −35.3,
-  square −37.2), so **judge a longer half-band at cutoff 90**, where drive
-  alone costs 20 dB. The drive-64 figure reads 2 dB worse than the −52.8
+  square −37.2), so a longer half-band was judged at cutoff 90, where drive
+  alone costs 20 dB (it turned out not to be the half-band's cost: see
+  "The half-band" below). The drive-64 figure reads 2 dB worse than the −52.8
   quoted below; the earlier patch and method were not recorded.
 - Hard sync (osc2 +7 st) at 220 / 440 / 880 / 1760 Hz: −44.3 / −41.2 /
   −38.0 / −34.8 dB — the number a BLEP at the sync instant has to move.
@@ -109,6 +110,98 @@ on its first day:
   costs twice the others, and none of it is worth a `tan()` rewrite.
 - Not covered: 44.1 kHz, knob moves mid-note, voices still in release in
   the CPU table's count.
+- The figures above are from the day the harness landed, with the 7-tap
+  half-band. The next section has the ones that moved.
+
+## The half-band (2026-12-31)
+
+The 7-tap half-band is a 31-tap one at all five sites (polyticks oscillator
+pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
+`dsp/oversampling.h`, mirrored by hand in the two JS processors.
+
+- **Why 31.** Equiripple designs with the passband edge at 0.42 × the base
+  rate; a half-band's ripple and stopband depth are one number. N = 11 / 15 /
+  19 / 23 / 31: ripple ±0.76 / 0.39 / 0.21 / 0.12 / 0.036 dB, stopband −21.6 /
+  −27.1 / −32.5 / −37.6 / −47.7 dB (7 taps: −3.3 dB at the edge, −10.0). Only
+  31 holds ±0.05 dB, and no shorter one stays within 1 dB of its residue
+  everywhere (TAPE, 5 kHz at SAT 127: 23 taps −44.9, 31 taps −46.5).
+- **Residue, before → after** (dB under the total): FM sine 1:2 at 3520 Hz
+  −40.9 → −57.9; hard sync 220 / 440 / 880 / 1760 Hz −44.3 → −47.1, −41.2 →
+  −44.2, −38.0 → −41.0, −34.8 → −37.6 (all of it above 10 kHz); monolog DIRT
+  127, MOOG / ACID / SCREAM / KORG −34.9 → −38.2, −29.9 → −33.1, −20.3 →
+  −23.5, −34.5 → −37.6; TAPE at SAT 127, −6 dBFS, 5 kHz −37.5 → −46.5, 1 kHz
+  −102.3 → −108.4; kick body at full DRIVE, steady 907 Hz −43.7 → −47.4,
+  first 10 ms with everything at 127 −46.6 → −49.6. FM saw 1:1 at 440 Hz
+  is 0.4 dB worse (−17.0 → −16.6): its products outrun 2x altogether.
+- **Polyticks DRIVE was never limited by the half-band**: −50.8 → −51.5 at
+  drive 64, −46.4 → −47.4 at 127 (cutoff 90). Fed a band-limited saw, the
+  same stage reads −54.0 → −66.4 at drive 64 and stays at −46 to −47 at
+  drive 127. So the floor is the 1x polyBLEP saw's own aliases going into
+  the shaper at mid drive, and the 2x rate itself at full drive. The next
+  lever is the oscillator (or 4x), not the filter.
+- **Top octave.** The old kernel lost 0.26 dB at 10 kHz and 1.2 dB at 15 kHz
+  per pass (48 kHz; 0.36 / 1.6 at 44.1), twice that up and down. Measured
+  gain at 10 / 15 kHz: polyticks drive 64 +0.4 / +1.6 dB, drive 127 +0.2 /
+  +1.0, sync and FM +0.3 / +1.2, TAPE SAT on a quiet sine +0.6 / +2.6 (+0.7 /
+  +3.5 at 44.1). Monolog DIRT goes both ways: +0.4 / +0.9 up to half throw,
+  +2 / −6 at 127, where the old round trip was making up treble (against a
+  16x fold it read 6.2 dB hot at 14–16 kHz, the new one 1.2).
+- **Alignment.** Delays are whole samples now: 7 for a decimator, 15 up and
+  down. `Oversampler2x` used to feed its interpolated point first, which
+  made the round trip 2.5 samples beside a dry delay of 3; the input sample
+  goes first now. Polyticks' dry path waits 15: a linear shaper at full
+  blend nulls against it at −49.0 dB (was −21.4) at cutoff 90. The sub and
+  noise wait 7 for the decimated oscillator pair (they ran one sample ahead;
+  now 0.004). The kick's click starts 7 frames in, with the body.
+- **A stage skipped at 0 crossfades in** (`OversamplerFade`; `_stepSat` on
+  TAPE). DIRT and SAT used to switch between an oversampled path and one
+  with no delay, through an empty or stale history; now the bypass waits the
+  same 15 samples (the interpolator's own history is the delay line), the
+  two cross over in ~5 ms, and at rest at 0 the stage still costs nothing.
+  The fade first waits 16 frames for the decimator to fill: without that,
+  polyticks' DRIVE, whose crossfade was the model, ticked too, and the
+  longer kernel had made it worse. On the way out the amount is held, so the
+  colour leaves with the fade. Largest step between two samples on a held
+  110 Hz sine, worst of 24 phases, 7 taps → 31 taps → now, against the
+  undisturbed tone:
+
+  | move | 7 taps | 31 taps | now | undisturbed |
+  |---|---|---|---|---|
+  | DIRT 0 → 1 | 0.233 | 0.249 | 0.014 | 0.014 |
+  | DIRT 1 → 0 | 0.017 | 0.068 | 0.014 | 0.014 |
+  | DIRT 0 → 127 | 0.246 | 0.249 | 0.022 | 0.022 |
+  | DIRT 127 → 0 | 0.362 | 0.371 | 0.020 | 0.022 |
+  | SAT 0 → 1 | 0.418 | 0.418 | 0.007 | 0.007 |
+  | SAT 1 → 0 | 0.035 | 0.098 | 0.007 | 0.007 |
+  | SAT 0 → 127 | 0.418 | 0.418 | 0.031 | 0.031 |
+  | SAT 127 → 0 | 0.579 | 0.631 | 0.032 | 0.031 |
+  | DRIVE 0 → 1 | 0.0077 | 0.0189 | 0.0073 | 0.0073 |
+
+- **SAT 0 → 1 was a dropout**: the first saturated sample came out of
+  histories full of zeros, so the output fell from 0.34 to 0.07 in one
+  sample, whatever the kernel. What is left is the voicing, now a 5 ms glide:
+  at SAT 1 the stage is already a tanh at unity gain, so a sine at 0.25 /
+  0.5 / full scale comes out 0.2 / 0.7 / 2.4 dB lower than at SAT 0.
+- **What moved in the baseline** since the 7-tap kernel: all 81. The 13
+  monolog scenarios with DIRT up and 36 polyticks ones moved with the
+  kernel. The other 15 polyticks (no drive, MIX routing) and 17 monolog
+  ones (no DIRT) only wait longer: the older sources with that delay alone
+  added render them bit for bit. TAPE at SAT 0 likewise, hiss and wow
+  included (the hiss joins after the saturator, so it is not delayed).
+- **CPU**: polyticks 16 × 7 10.2 → 10.4 % of realtime, with FM and drive
+  17.6 → 17.9; monolog unchanged on all four models, DIRT up or at 0; kick
+  unchanged; TAPE 0.61 → 0.74, at SAT 0 unchanged (0.30).
+- The three copies of the taps are held together by `check:conventions`.
+- **DIRT and SAT are smoothed above 0 too** (~10 ms one-poles, per sample).
+  DIRT was not smoothed at all and SAT's gain and bias moved once per block:
+  a jump from 127 to 1 stepped 0.37 and 0.24, now 0.020 and 0.031, the size
+  of the undisturbed tone's own. Both land on the target while the stage is
+  silent (a fresh voice, the start of the fade in), and every held setting
+  renders bit for bit as it did.
+- **Open: TAPE inserted at mid MIX combs**, as it always has: its dry is a
+  native node and its wet is at least 2 ms late. WOW and FLUTTER at 0, MIX
+  64: first notch 243 → 216 Hz, spacing 483 → 429 Hz, and at SAT 0 250 → 216.
+  No compensating delay was added.
 
 ## Deferred — no owner yet (pick up opportunistically)
 
@@ -179,9 +272,11 @@ on its first day:
   - A kick retriggered while it rings still restarts its phase (and now
     its decimator) on the spot — a step, as before the pass. The
     two-stage-fade idiom (the hat choke) would clean fast ratchets.
-  - The 7-tap half-band shows its limit again: a steady 907 Hz body at
+  - ~~The 7-tap half-band shows its limit again: a steady 907 Hz body at
     full DRIVE leaves −43.6 dB of residue, nearly all of it near
-    23.5 kHz (−87.7 dB below 10 kHz). Same fix as the item below.
+    23.5 kHz (−87.7 dB below 10 kHz).~~ *(31 taps: −47.4, and −96.7 below
+    10 kHz. What is left sits just under Nyquist, where any half-band is
+    only 6 dB down.)*
   - The snare and clap saturators run at 1x, against the house rule
     (waveshapers get oversampled), like the rim's: the tones are low and
     the rest is noise, whose aliases are more noise. Not yet judged by
@@ -192,12 +287,11 @@ on its first day:
   - The rim's 4 ms burst is a sample count of a seeded sequence, so its
     level reads 0.3 dB higher at 44.1 kHz than at the harness's 48 kHz.
 - **From the polyticks fat pass (2026-12)**:
-  - `Oversampler2x`'s 7-tap half-band is short: at MID drive with the
-    cutoff pulled down (drive 64, cutoff 90, 1 kHz saw) the residue got
-    worse than the old post-filter clipper (−63.7 → −52.8 dB) even as the
-    full-drive case improved 10 dB. Likely inaudible; a longer half-band
-    fixes it for every user of the oversampler (monolog dirt included) —
-    A/B it there too.
+  - At MID drive with the cutoff pulled down (drive 64, cutoff 90, 1 kHz
+    saw) the residue got worse than the old post-filter clipper (−63.7 →
+    −52.8 dB) even as the full-drive case improved 10 dB. Likely inaudible.
+    ~~A longer half-band fixes it~~ *(it does not: 31 taps buy 0.7 dB there.
+    The oscillator's own aliases set that floor — "The half-band" above.)*
   - Factory presets were NOT retuned for the RC envelope: any preset with
     sustain above zero and a long decay now reaches sustain three to four
     times sooner (ELECTRIC PIANO, RING MOD most; then FUNK BASS, GROWL
@@ -220,9 +314,9 @@ on its first day:
   changes filter tuning near Nyquist — do it with an A/B harness.
 - SampleParameters/`assignParameters` hoisting: ~20 per-sample setters and 8
   constant `Range::map`s per sample per voice could move to block rate.
-- `HalfBandDecimator::push` is a 7-element shift per sample (ring-buffer it);
-  hard sync has no BLEP at the sync instant; FM at high index outruns 2×
-  oversampling (worth 4× when an FM-heavy patch shows it).
+- ~~`HalfBandDecimator::push` is a 7-element shift per sample~~ *(double-write
+  history, 2026-12-31)*; hard sync has no BLEP at the sync instant; FM at high
+  index outruns 2× oversampling (worth 4× when an FM-heavy patch shows it).
 - ~~Poly LFO NOISE mode is still per-sample white noise~~ *(resolved in
   ROADMAP item 11, `ab62456`: poly's lfo1/lfo2 now run the shared
   LFOKernel, so NOISE samples-and-holds once per cycle like monolog's.)*

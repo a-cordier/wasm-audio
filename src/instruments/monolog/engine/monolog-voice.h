@@ -68,6 +68,7 @@ namespace Monolog {
 			lfo(sampleRate),
 			drift(sampleRate),
 			drift2(sampleRate),
+			dirtFade(sampleRate),
 			dcBlocker(sampleRate),
 			ampEnv(sampleRate, 1.f, 0.f, 0.01f, 0.3f, 0.5f),
 			// 50 ms filter-env release: with 0 the cutoff modulation vanished in
@@ -102,6 +103,7 @@ namespace Monolog {
 				sPulseWidth = pulseWidthBase;
 				sLfoAmount = lfoAmount;
 				sVelocity = velocity;
+				foldAmount = dirtAmount;
 				snapSmoothing = false;
 			}
 			sCutoff = smoothStep(sCutoff, cutoffBase, smoothAlpha);
@@ -154,20 +156,7 @@ namespace Monolog {
 			// is where a lot of monolog's loudness and grit comes from.
 			float mix = oscOut + subOut + noiseOut;
 
-			// Pre-filter wavefolder ("dirt"), run at 2x. The piecewise-linear
-			// foldback has unbounded bandwidth, and at 1x its products reflect
-			// straight back into the audio band as inharmonic grit that no
-			// downstream lowpass can remove. The dry/wet blend happens INSIDE
-			// the oversampler so both paths share its small group delay (a
-			// dry path outside would comb against the delayed wet one).
-			if (dirtAmount > 0.f) {
-				float threshold = 1.0f - 0.6f * dirtAmount;               // 1.0 -> 0.4
-				mix = dirtOversampler.process(mix, [&](float s) {
-					float safe = std::clamp(s, -4.f, 4.f);                // bound foldback's loop
-					float folded = Waveshaper::foldback(safe, threshold) * (1.0f + 0.5f * dirtAmount);
-					return (1.0f - dirtAmount) * s + dirtAmount * folded; // crossfade blend
-				});
-			}
+			mix = applyDirt(mix);
 
 			float filterEnvMod = filterEnvAmount * filterEnv.nextLevel();
 			float velMod = sVelocity * filterEnvVelocity;
@@ -267,6 +256,7 @@ namespace Monolog {
 			// Key sync on = LFO phase retriggers with the note; off = free-running.
 			if (lfoKeySync) lfo.reset();
 			dirtOversampler.reset();
+			dirtFade.reset();
 			dcBlocker.reset();
 			ampEnv.reset();
 			filterEnv.reset();
@@ -367,6 +357,36 @@ namespace Monolog {
 			return std::fabs(target - current) < 1e-4f ? target : current;
 		}
 
+		// Pre-filter wavefolder ("dirt"), run at 2x. The piecewise-linear
+		// foldback has unbounded bandwidth, and at 1x its products reflect
+		// straight back into the audio band as inharmonic grit that no
+		// downstream lowpass can remove. The knob's own dry/wet blend happens
+		// INSIDE the oversampler, so both shares come out equally late.
+		//
+		// At exactly 0 the oversampler is skipped and the signal only waits as
+		// long as it would have taken. dirtFade crosses between the two; on
+		// the way out the folder keeps the last amount it had, or its colour
+		// would drop out in one sample ahead of the fade. Above 0 the amount
+		// follows the knob over ~10 ms like every other param; on the way in
+		// it lands on it while the fade is still silent.
+		float applyDirt(float raw) {
+			bool on = dirtAmount > 0.f;
+			if (!dirtFade.step(on)) return dirtOversampler.bypass(raw);
+
+			float blend = dirtFade.level();
+			if (blend == 0.f) foldAmount = dirtAmount;
+			else if (on) foldAmount = smoothStep(foldAmount, dirtAmount, smoothAlpha);
+			float threshold = 1.0f - 0.6f * foldAmount;               // 1.0 -> 0.4
+			float wet = dirtOversampler.process(raw, [&](float s) {
+				float safe = std::clamp(s, -4.f, 4.f);                // bound foldback's loop
+				float folded = Waveshaper::foldback(safe, threshold) * (1.0f + 0.5f * foldAmount);
+				return (1.0f - foldAmount) * s + foldAmount * folded; // crossfade blend
+			});
+			if (blend == 1.f) return wet;
+			float dry = dirtOversampler.dry();
+			return dry + blend * (wet - dry);
+		}
+
 		void startIfNecessary() {
 			if (state == VoiceState::DISPOSED) {
 				ampEnv.enterAttackStage();
@@ -420,6 +440,7 @@ namespace Monolog {
 		DriftKernel drift;
 		DriftKernel drift2;
 		Oversampler2x dirtOversampler;
+		OversamplerFade dirtFade;
 		DCBlocker dcBlocker;
 
 		Envelope::Kernel ampEnv;
@@ -453,6 +474,7 @@ namespace Monolog {
 		float sVelocity = 0.0f;
 
 		float accentAmount = 0.0f;
+		float foldAmount = 0.0f; // applyDirt: the smoothed amount, the last one above 0 on the way out
 		float dirtAmount = 0.0f;
 		float detuneCents = 0.0f;
 		float driftDepthCents = 0.0f;
