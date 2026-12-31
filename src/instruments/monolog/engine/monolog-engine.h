@@ -282,7 +282,10 @@ namespace Monolog {
 
 		// --- Note stack (last-note priority) ---
 
+		// One entry per pitch: a repeated note-on moves the held entry to the top.
+		// A second entry would outlive the pitch's single note-off.
 		void noteStackPush(int midi, float frequency) {
+			noteStackRemove(midi);
 			if (noteStackTop < NOTE_STACK_SIZE - 1) {
 				++noteStackTop;
 				noteStack[noteStackTop] = midi;

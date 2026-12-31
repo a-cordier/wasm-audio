@@ -12,7 +12,12 @@ SHELL := /bin/bash
 # em++, not emcc: recent emscripten links as C when invoked as emcc, dropping
 # the C++ runtime (undefined __cxa_* symbols at link). Overridable so CI
 # (native emsdk) can run the same targets: make build EMCC=em++
-EMCC ?= docker run --rm -v $(CURDIR):/src -u $(shell id -u):$(shell id -g) emscripten/emsdk em++
+# Pinned: scripts/engine-baselines.json holds renders of kernels THIS version
+# built, and another compiler may move their samples. To change it: rebuild the
+# untouched sources, npm run measure:engines -- --check, and --snapshot what
+# moved in the same commit.
+EMSDK_IMAGE = emscripten/emsdk:7.0.5
+EMCC ?= docker run --rm -v $(CURDIR):/src -u $(shell id -u):$(shell id -g) $(EMSDK_IMAGE) em++
 
 # ALLOW_MEMORY_GROWTH: all instances of one engine share a single wasm heap;
 # without growth a _malloc failure aborts the whole AudioWorkletGlobalScope,

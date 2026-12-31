@@ -2,7 +2,7 @@
   "engines": {
     "polyticks": {
       "paramCount": 47,
-      "kernel": "b5bf0c0df62b4506db546af415f44d2b2215b2ddcbf52f4570b544065604b93f",
+      "kernel": "60c373e141f7687920c3c6f9912c16f08c41e383d7ca474aef58732678abef98",
       "scenarios": {
         "preset INIT": {
           "sha256": "e955e9c7193bc045a8d2683bfb122f37e934978141b2f66d101a58974e2f887c",
@@ -347,6 +347,90 @@
           "peak": 1.184213399887085,
           "rms": 0.1904181229207396
         },
+        "poly: tie (on, off)": {
+          "sha256": "d794bf01b991d8287b80e6113ed92777ebfcdfb80638c0609dc321d261883313",
+          "inputs": "f243654533a2de4c0eab8d429cc6e0b3e8891c495bf45b3bbc7314f222592f31",
+          "frames": 75392,
+          "peak": 0.5138423442840576,
+          "rms": 0.18562634734658556
+        },
+        "poly: LEGACY tie (on, on+off, off)": {
+          "sha256": "691d3fc042167c5b6167d51cf3a07d49c6c4d0c8b34494cef0a9ca01c17a0adf",
+          "inputs": "d2553943f32026600af86f93c7396e79783912bc7e1452830822947626fce814",
+          "frames": 75392,
+          "peak": 0.5136009454727173,
+          "rms": 0.11070382385003183
+        },
+        "poly: A B A, off A, off B": {
+          "sha256": "4fa3acbcb1faaa368b8a4714d58bbde360702c6d12dcab7c2e2a51221b5c770c",
+          "inputs": "2572941e09618d33877cff72f5772c29f316fc9dff86b6d7238ae0e5452927c7",
+          "frames": 84992,
+          "peak": 0.6362714767456055,
+          "rms": 0.1855996576595184
+        },
+        "poly: A A, off A": {
+          "sha256": "66b94c9596607d86bcca54011dc001a67473669f28a42518121b32c415e7115d",
+          "inputs": "bdcb8ddf512c50b978991194f58abffed0a771f0ce82afec5a4df2bda8a5e2ec",
+          "frames": 65792,
+          "peak": 0.5138125419616699,
+          "rms": 0.16507481400095114
+        },
+        "mono: tie (on, off)": {
+          "sha256": "d794bf01b991d8287b80e6113ed92777ebfcdfb80638c0609dc321d261883313",
+          "inputs": "e56399152fa731b0091988b1744b924d287fd1bf0c6c779663d5f894f8d1eefb",
+          "frames": 75392,
+          "peak": 0.5138423442840576,
+          "rms": 0.18562634734658556
+        },
+        "mono: LEGACY tie (on, on+off, off)": {
+          "sha256": "691d3fc042167c5b6167d51cf3a07d49c6c4d0c8b34494cef0a9ca01c17a0adf",
+          "inputs": "82bed49aeef163fe077b7ec68054ce811bd0d73b6908a53b557d80c508452650",
+          "frames": 75392,
+          "peak": 0.5136009454727173,
+          "rms": 0.11070382385003183
+        },
+        "mono: A B A, off A, off B": {
+          "sha256": "5c48a00ae23e3ed03a0526a24ed6959d449ef4001f56459547efd3d231d5ae06",
+          "inputs": "49ae2427eae2aede74fc8a6f4761eacbdc55336841661be92d55a789d088fd8f",
+          "frames": 84992,
+          "peak": 0.5137017965316772,
+          "rms": 0.18936444861940002
+        },
+        "mono: A A, off A": {
+          "sha256": "66b94c9596607d86bcca54011dc001a67473669f28a42518121b32c415e7115d",
+          "inputs": "0d61344958540fdf3e1658b0c4c33d2f509308f37c0c9c749ca4f25174ce7182",
+          "frames": 65792,
+          "peak": 0.5138125419616699,
+          "rms": 0.16507481400095114
+        },
+        "retrig: tie (on, off)": {
+          "sha256": "d794bf01b991d8287b80e6113ed92777ebfcdfb80638c0609dc321d261883313",
+          "inputs": "513493a967cc8e812644175bb3073f224d45d8288585cd9535db6f086781376e",
+          "frames": 75392,
+          "peak": 0.5138423442840576,
+          "rms": 0.18562634734658556
+        },
+        "retrig: LEGACY tie (on, on+off, off)": {
+          "sha256": "691d3fc042167c5b6167d51cf3a07d49c6c4d0c8b34494cef0a9ca01c17a0adf",
+          "inputs": "3cbbd0d07b3aca56c64d5bd9f3223198733f51e8a419fdda2f8c7edeb83a681e",
+          "frames": 75392,
+          "peak": 0.5136009454727173,
+          "rms": 0.11070382385003183
+        },
+        "retrig: A B A, off A, off B": {
+          "sha256": "5c48a00ae23e3ed03a0526a24ed6959d449ef4001f56459547efd3d231d5ae06",
+          "inputs": "7a76310fc544ee4a90767abed811a84f0edf556fbef94fe3fffdda306ec80199",
+          "frames": 84992,
+          "peak": 0.5137017965316772,
+          "rms": 0.18936444861940002
+        },
+        "retrig: A A, off A": {
+          "sha256": "66b94c9596607d86bcca54011dc001a67473669f28a42518121b32c415e7115d",
+          "inputs": "69e93fcb977f0f2cd6b72801ee1ea4cbd1766c42d4982976dd0a841bf16432ad",
+          "frames": 65792,
+          "peak": 0.5138125419616699,
+          "rms": 0.16507481400095114
+        },
         "stress: 16 voices x unison 7": {
           "sha256": "82fefa5351b01f8e7b9b3c48f4fdd4db460d56ad09183a88de147e01047c7bdb",
           "inputs": "25d29f8cd34d78cb478047cfb1995229eb783c77632cde316e2e52d8d2aae2b6",
@@ -365,7 +449,7 @@
     },
     "monolog": {
       "paramCount": 32,
-      "kernel": "2e6a506b469c5ce6f25b3812fe137c257debb35b43520554275199df0a1447b9",
+      "kernel": "e98ebf173722c8cc4f22464e6e2ba806ab43cba0e5b53760fdfd1e6cd30038d9",
       "scenarios": {
         "preset INIT": {
           "sha256": "319423258c5a655f19ae695315cf8399eb1589d43d9db747d8b4f161cf304226",
@@ -548,6 +632,62 @@
           "frames": 132992,
           "peak": 0.7205260992050171,
           "rms": 0.3130752568070756
+        },
+        "legato off: tie (on, off)": {
+          "sha256": "bfb2d0c39f54d5a4b33c0a3af360dd576a082fa1596342dbd419b409f6641abb",
+          "inputs": "e6e6b6121b516886bcbcb93ce2b109d521eb1c0892bb428808dfbba1d5bf7e29",
+          "frames": 75392,
+          "peak": 0.5861181616783142,
+          "rms": 0.28773358806368204
+        },
+        "legato off: LEGACY tie (on, on+off, off)": {
+          "sha256": "2b7e30f859e9a334501e5ad1882a84f3d3653a3507d589bba2453904c0b443e6",
+          "inputs": "8abbb5888b60d160624bd1ef36205ae1c31b483df82721b844dd196737c47052",
+          "frames": 75392,
+          "peak": 0.5861020088195801,
+          "rms": 0.17722162572006764
+        },
+        "legato off: A B A, off A, off B": {
+          "sha256": "0ba81878e7fc14bdb0a656b1af4f31b739af4a5ba334b7bb87d128b8fbab6f83",
+          "inputs": "35a40c4168688d2295a6e4b6b5c71490f764fd884475a88e69ce6c592bf8a5b5",
+          "frames": 84992,
+          "peak": 0.5894322991371155,
+          "rms": 0.29246311792376
+        },
+        "legato off: A A, off A": {
+          "sha256": "eb32215eb58decabee3127197b34965d9e3eaae677dec0e8e6b25741472f1708",
+          "inputs": "9defa194a509c2e72f6bde755862bab957f530e5708941dc91e987f6bfd9d012",
+          "frames": 65792,
+          "peak": 0.5861117839813232,
+          "rms": 0.258101127712121
+        },
+        "legato on: tie (on, off)": {
+          "sha256": "bfb2d0c39f54d5a4b33c0a3af360dd576a082fa1596342dbd419b409f6641abb",
+          "inputs": "2a969d62fa875d65956c6ff4092eee9c448d9c25938ccbd222dc2e0513b360dd",
+          "frames": 75392,
+          "peak": 0.5861181616783142,
+          "rms": 0.28773358806368204
+        },
+        "legato on: LEGACY tie (on, on+off, off)": {
+          "sha256": "2b7e30f859e9a334501e5ad1882a84f3d3653a3507d589bba2453904c0b443e6",
+          "inputs": "6665e8587a958afdce520169ee363f90286490ee047e4606365b0d3552175d86",
+          "frames": 75392,
+          "peak": 0.5861020088195801,
+          "rms": 0.17722162572006764
+        },
+        "legato on: A B A, off A, off B": {
+          "sha256": "0ba81878e7fc14bdb0a656b1af4f31b739af4a5ba334b7bb87d128b8fbab6f83",
+          "inputs": "06b47e22b92527e9f1801b2e47a8f7a4392658d30a932bb43c1ed43da0236153",
+          "frames": 84992,
+          "peak": 0.5894322991371155,
+          "rms": 0.29246311792376
+        },
+        "legato on: A A, off A": {
+          "sha256": "eb32215eb58decabee3127197b34965d9e3eaae677dec0e8e6b25741472f1708",
+          "inputs": "fd99d7fa83b9b55cbafe2eea2b0e4412fc91e46a067ca90d7ecad22650b667aa",
+          "frames": 65792,
+          "peak": 0.5861117839813232,
+          "rms": 0.258101127712121
         },
         "stress: MOOG, everything on": {
           "sha256": "b5e747c25f8a2f2436942e1a80d6022ac8f672367ed9ad95e0355cfe1991bc54",

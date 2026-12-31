@@ -62,7 +62,10 @@ reserve the whole burst before writing any of it; stamps non-decreasing in
 write order, always; at EQUAL stamps ons before offs — across DIFFERENT
 notes only (the slide/legato idiom) — and a note's off strictly before that
 same note's next on (a same-frame on-then-off kills the note just started
-on gated targets). DISCHORD (`src/instruments/dischord`, the chord
+on gated targets). A slide or tie into a pitch already SOUNDING sends
+nothing, neither on nor off (SEQUELS' tie, DISCHORD's common tones): on,
+on, off releases the note it meant to hold, and the mono note stacks keep
+one entry per pitch. DISCHORD (`src/instruments/dischord`, the chord
 sequencer: degree+quality steps expanded in-processor at schedule time) is
 the reference, and RUDIMENT (`src/instruments/rudiment`, the drum
 sequencer) is its multi-lane form: 11 lanes × velocity bytes, per-hit
@@ -888,12 +891,13 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   clap saturators, ahead of velocity so the colour never moves.
 - **A wasm engine change is held to a render, not to a reading**
   (`scripts/measure-engines.mjs`): `npm run measure:engines -- --check`
-  re-renders 81 fixed scenarios through the real controller → processor →
+  re-renders 101 fixed scenarios through the real controller → processor →
   kernel chain and fails on any sample that moved; `measure:polyticks` /
   `measure:monolog` print level, inharmonic residue and CPU. A change that
   should not sound passes `--check`; one that should says which scenarios
   moved and why, then `--snapshot`s. The kernels are git-ignored build
-  output and the emscripten image is unpinned: when a hash moves
+  output from a pinned emscripten (`EMSDK_IMAGE` in the Makefile; the
+  Pages workflow installs its own version): when a hash moves
   unexpectedly, build the untouched sources in a scratch folder first and
   `--check --wasm` that, so the compiler is ruled out. A new scenario
   joins the set with the feature it covers.

@@ -534,8 +534,13 @@ class SeqProcessor extends AudioWorkletProcessor {
 
           // Fire the new note ON first. If the previous step slid, its note
           // is still held, so this overlap makes a legato monolog glide.
-          this._enqueueNoteOn(played, velocity, channel, emitOnsetH);
-          if (heldSlide >= 0) this._enqueueNoteOff(heldSlide, channel, emitOnsetH);
+          // Sliding into the pitch already SOUNDING is a tie: the note goes
+          // on, so neither event is sent (DISCHORD's common-tone rule) — an
+          // on, on, off on one pitch would release what the tie holds.
+          if (heldSlide !== played) {
+            this._enqueueNoteOn(played, velocity, channel, emitOnsetH);
+            if (heldSlide >= 0) this._enqueueNoteOff(heldSlide, channel, emitOnsetH);
+          }
 
           if (slide) {
             // Tie: hold this note open (no gated off) until the next note-on.

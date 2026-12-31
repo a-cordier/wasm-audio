@@ -226,6 +226,31 @@ const MONO_PHRASE = {
   ]),
 };
 
+// One pitch struck again while it is held. `heard` says which note sounds in a
+// window (seconds, null = silence); a render that disagrees fails, whatever its
+// hash. The LEGACY stream is what SEQUELS sent for a tie until 2026-12-31: with
+// one stack entry per pitch its first off releases the note.
+const REPEATS = {
+  "tie (on, off)": {
+    seconds: 1.4, events: [on(0, 48), off(0.75, 48)],
+    heard: [[0.05, 0.25, 48], [0.55, 0.75, 48], [1.2, 1.4, null]],
+  },
+  "LEGACY tie (on, on+off, off)": {
+    seconds: 1.4, events: [on(0, 48), on(0.25, 48), off(0.25, 48), off(0.75, 48)],
+    heard: [[0.05, 0.25, 48], [0.6, 0.75, null], [1.2, 1.4, null]],
+  },
+  "A B A, off A, off B": {
+    seconds: 1.6, events: [on(0, 48), on(0.2, 55), on(0.4, 48), off(0.6, 48), off(0.9, 55)],
+    heard: [[0.75, 0.9, 55], [1.4, 1.6, null]],
+  },
+  "A A, off A": {
+    seconds: 1.2, events: [on(0, 48), on(0.25, 48), off(0.5, 48)],
+    heard: [[0.3, 0.5, 48], [1, 1.2, null]],
+  },
+};
+const repeats = (mode, scenario) =>
+  Object.entries(REPEATS).map(([name, phrase]) => ({ name: `${mode}: ${name}`, ...phrase, ...scenario }));
+
 async function polyticks() {
   const dir = pathToFileURL(join(SRC, "instruments/polyticks")).href;
   const { SynthController } = await import(`${dir}/synth-controller.ts`);
@@ -297,6 +322,10 @@ async function polyticks() {
         },
       },
 
+      ...repeats("poly", { state: plain(), setup: (c) => c.setVoiceMode(VoiceMode.POLY) }),
+      ...repeats("mono", { state: plain(), voices: 1, setup: (c) => c.setVoiceMode(VoiceMode.MONO).setRetrigger(0) }),
+      ...repeats("retrig", { state: plain(), voices: 1, setup: (c) => c.setVoiceMode(VoiceMode.MONO).setRetrigger(1) }),
+
       {
         name: "stress: 16 voices x unison 7", seconds: 2, events: chord16,
         state: plain({ osc2Amplitude: { value: 64 }, filter: filter(100, 0), unison: stack, routing: routing({ subLevel: 64 }) }),
@@ -356,6 +385,9 @@ async function monolog() {
         name: "synced LFO on pitch", ...MONO_PHRASE,
         state: plain({ lfo: v({ mode: Osc.SQUARE, amount: 60, destination: MonologLfoDestination.PITCH, sync: 127, div: 5 }) }),
       },
+
+      ...repeats("legato off", { state: plain({ performance: v({ glide: 0, legato: 0 }) }) }),
+      ...repeats("legato on", { state: plain({ performance: v({ glide: 0, legato: 127 }) }) }),
 
       ...models.map(([name, model]) => ({
         name: `stress: ${name}, everything on`, seconds: 2, events: [on(0, 36, 127)],
@@ -454,6 +486,29 @@ function run(node, frames, out) {
   return performance.now() - started;
 }
 
+const SILENT = 0.01; // RMS; the held note sits near 0.3
+const noteHz = (note) => 440 * 2 ** ((note - 69) / 12);
+
+/** What `scenario.heard` promises and the render does not do. The note in a
+ * window is the struck one whose fundamental is strongest there. */
+function misheard(scenario, channel) {
+  const struck = [...new Set(scenario.events.map((e) => e.note))];
+  return (scenario.heard ?? []).flatMap(([from, to, expected]) => {
+    const x = channel.subarray(WARMUP + Math.round(from * SR), WARMUP + Math.round(to * SR));
+    const level = Math.sqrt(x.reduce((sum, s) => sum + s * s, 0) / x.length);
+    const strength = (note) => {
+      const step = (2 * Math.PI * noteHz(note)) / SR;
+      let re = 0;
+      let im = 0;
+      x.forEach((s, i) => { re += s * Math.cos(step * i); im += s * Math.sin(step * i); });
+      return Math.hypot(re, im);
+    };
+    const note = level < SILENT ? null : struck.reduce((a, b) => (strength(b) > strength(a) ? b : a));
+    const word = (n) => (n === null ? "silence" : `note ${n}`);
+    return note === expected ? [] : [`${from}-${to} s: ${word(note)} (rms ${level.toFixed(3)}), expected ${word(expected)}`];
+  });
+}
+
 /** One render in a scope of its own: `data` is the channels end to end. */
 async function render(engine, scenario) {
   await openScope(engine);
@@ -472,7 +527,7 @@ async function render(engine, scenario) {
   }
   // RMS over what follows the silent warm-up.
   const rms = Math.sqrt(sum / ((frames - WARMUP) * CHANNELS));
-  return { data, channels, inputs, frames, peak, rms, sha256: sha256(bytesOf(data)) };
+  return { data, channels, inputs, frames, peak, rms, sha256: sha256(bytesOf(data)), wrong: misheard(scenario, channels[0]) };
 }
 
 const maxDiff = (a, b) => {
@@ -681,6 +736,7 @@ async function snapshot(name, engine) {
     const first = await render(engine, scenario);
     const second = await render(engine, scenario);
     writeOutputs(name, scenario, first);
+    if (first.wrong.length) fail(`"${scenario.name}" ${first.wrong.join("; ")}`);
     if (first.sha256 !== second.sha256) {
       loose.push(scenario.name);
       scenarios[scenario.name] = { nonDeterministic: true };
@@ -721,6 +777,7 @@ async function check(name, engine) {
     if (before.nonDeterministic) { console.log(`SKIP ${scenario.name}: NON-DETERMINISTIC, not covered`); continue; }
     const after = await render(engine, scenario);
     writeOutputs(name, scenario, after);
+    if (after.wrong.length) { miss(scenario.name, after.wrong.join("; ")); continue; }
     if (after.sha256 === before.sha256) continue;
     if (after.inputs !== before.inputs) {
       miss(scenario.name, "the INPUTS moved (preset, state mapping or phrase edited): says nothing about the engine");

@@ -71,21 +71,24 @@ before acting on old line numbers.
 
 `npm run measure:polyticks` / `measure:monolog` (`scripts/measure-engines.mjs`)
 run the real chain in plain Node — controller, node, param buffer, MIDI
-ring, processor, wasm kernel — over 51 + 30 fixed scenarios (every factory
-preset on a fixed phrase, plus the focused cases the items below name) and
+ring, processor, wasm kernel — over 63 + 38 fixed scenarios (every factory
+preset on a fixed phrase, plus the focused cases the items below name; the
+20 that repeat a held pitch also state which note must be heard when) and
 print level, inharmonic residue and CPU. `npm run measure:engines -- --check`
 holds every scenario to a bit-exact baseline (`scripts/engine-baselines.json`,
 4.5 s). It is what the engine items below were waiting for. What it taught
 on its first day:
 
-- **The kernels are build output** (`*.wasmmodule.js` is git-ignored) and
-  the Makefile's `emscripten/emsdk` image is unpinned, so a hash can move
-  because the COMPILER did. Before judging a source change, build the
-  untouched sources (`git archive HEAD` into a scratch folder, `make build`
-  there) and `--check --wasm` that: on 2026-12-31 (emscripten 7.0.5) the
+- **The kernels are build output** (`*.wasmmodule.js` is git-ignored), so a
+  hash can move because the COMPILER did. Before judging a source change,
+  build the untouched sources (`git archive HEAD` into a scratch folder,
+  `make build` there) and `--check --wasm` that: on 2026-12-31 (emscripten 7.0.5) the
   control build was byte-identical to the kernels in place, and the
   dead-code sweep then rendered all 81 scenarios bit-identically from
-  smaller kernels. Pinning the image is open.
+  smaller kernels. ~~Pinning the image is open.~~ *(Pinned the same day:
+  `EMSDK_IMAGE = emscripten/emsdk:7.0.5` in the Makefile; a forced rebuild
+  gives the same bytes. Open: the Pages workflow still installs emsdk
+  6.0.2, so the deployed kernels are not the measured ones.)*
 - **Noise, drift and phase seeds are counters that live as long as the
   wasm instance** — one per AudioWorkletGlobalScope — so a second synth in
   a scope does not render what the first did. The harness opens a scope
@@ -333,24 +336,40 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   three envelope RampType setters and `TimeLine::setType`, ten unused
   constants, `amplitudeRange` / `sustainRange` / `envelopeAmountRange`.
   The `RampType` enum is live and stays.)*
-- Mono note stacks (duplicated line-for-line in both engines) don't dedupe a
-  repeated note-on and drop silently when full; the glide helpers are also
-  duplicated — promote both to `dsp/` when a third mono synth appears.
-  **Do not dedupe before SEQUELS changes** (tried and withdrawn
-  2026-12-31): a slide into the SAME pitch emits on, on, off — the last
-  two on one frame — and the recorder's TIE writes exactly that. The
-  duplicate stack entry is what absorbs the off and holds the note; with
-  dedupe the voice releases as the tied step starts (RMS 0.377 → 0.077 on
-  monolog, 0.342 → 0.103 on polyticks mono). The order is: SEQUELS sends
-  neither the off nor the second on when the held slide note is the note
-  played (DISCHORD's common-tone rule), then the stacks dedupe. The first
-  step changes what a tied repeat sounds like with legato off (no
-  retrigger) — ear QA. Until then a pitch struck twice by two sources and
-  released once stays held.
-- **Polyticks in POLY mode cuts a same-pitch tie** (found 2026-12-31, same
-  cause): `polyNoteOn` ignores a pitch already held, then the on-on-off's
-  off releases it — the tied step decays instead of holding. The SEQUELS
-  change above fixes it at the source.
+- Mono note stacks (duplicated line-for-line in both engines) drop silently
+  when full; the glide helpers are also duplicated — promote both to `dsp/`
+  when a third mono synth appears. ~~They don't dedupe a repeated note-on.~~
+  *(Fixed 2026-12-31, in the order it had to happen. SEQUELS sent on, on,
+  off for a slide into the SAME pitch, the last two on one frame, and only
+  the duplicate stack entry kept that note held. First SEQUELS: a tie now
+  sends nothing (DISCHORD's common-tone rule) — over 800 random runs the
+  stream is the old one minus exactly those pairs (26,424 of them), roll
+  for roll. Then both stacks: a repeated on moves its entry to the top.
+  Strike A, B, A and release A: B sounds, where A used to stay for good;
+  a pitch struck twice and released once goes silent. `measure:engines`
+  holds both, the legacy stream included. What changes to the ear: a tied step no
+  longer re-strikes a mono synth with LEGATO off, its velocity is not
+  sent, and a one-shot target — BEATNIK — is not hit again.)*
+- ~~**Polyticks in POLY mode cuts a same-pitch tie**~~ *(fixed 2026-12-31 at
+  the source, by the SEQUELS change above: RMS over the tied step 0.144 →
+  0.283. `polyNoteOn` still ignores a pitch already held, so two sources on
+  one pitch share one voice and the first off releases it.)*
+- **A second start strands what a slide holds** (found 2026-12-31): a master
+  start on a SEQUELS or DISCHORD already playing resets `_slideNote` /
+  `_heldCount` without sending the offs, so the held notes last until the
+  same pitch is released again or the transport stops. ROLLMOPS releases
+  first (`__start` → `_releaseAll`): the same line belongs in both.
+- **SEQUELS forgets which channel a slide is held on** (found 2026-12-31):
+  turn OUT while a slide holds and the off goes to the new channel; the old
+  one keeps the note until stop. During a tie the new channel also stays
+  silent until the chain ends. ROLLMOPS' queue carries the channel with the
+  note.
+- **The recorder writes SLIDE one step late** (found 2026-12-31): playback
+  reads the bit as "hold this step into the next", but TIE and legato
+  capture set it on the LATER step. NOTE + TIE plays the note gated,
+  strikes it again on the tied step and holds that one a step further; a
+  recorded legato pair does not glide. From the second TIE on, the chain
+  holds.
 - `KeyboardController`/`MidiInputPort` reuse one mutable `MidiEvent` — any
   consumer that stores or defers an event must copy fields
   (sequencer-controller does, with a comment).
