@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "check:conventions": "node scripts/verify-conventions.mjs",
     "check": "tsc --noEmit && node scripts/verify-conventions.mjs",
+    "measure:beatnik": "node scripts/measure-beatnik.mjs",
     "license:check": "license-check-and-add check -f lca-config.json",
     "license:fix": "license-check-and-add add -f lca-config.json -r"
   },

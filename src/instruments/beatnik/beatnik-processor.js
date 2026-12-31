@@ -219,7 +219,28 @@ class MetalBank {
 }
 
 const MAX_PENDING = 64;
-const OUT_GAIN = 0.35; // fixed headroom — the mixer strip owns the rest
+
+// Per-voice trims, in `_mix` index order. The kick is the reference: OUT_GAIN
+// is set so its trim is exactly 1. The drums (snare, clap, tom, rim) are
+// tuned at the INIT state, velocity 127, to the MEDIAN peak over 32 hits on
+// the main output (dBFS, ±0.3):
+//   kick −4 · snare −5 · clap −6 · tom −5 · rim −7
+// The metal voices keep the kick's trim — their relation to it is unchanged.
+// Their peaks are no level to tune to: a free-running bank under an instant
+// attack swings up to 9 dB from hit to hit.
+// Check: npm run measure:beatnik -- --targets
+const VOICE_TRIM = [
+  1.0, // kick
+  1.07, // snare
+  2.0, // clap
+  1.0, // CH
+  1.0, // OH
+  1.14, // tom
+  1.46, // rim
+  1.0, // ride
+  1.0, // crash
+];
+const OUT_GAIN = 0.7; // seats the kick — the mixer strip owns the rest
 
 class BeatnikProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -253,7 +274,8 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._sP2 = 0;
     this._sF1 = 180;
     this._sF2 = 330;
-    this._sSnap = 0.5;
+    this._sToneShare = Math.SQRT1_2;
+    this._sNoiseShare = Math.SQRT1_2;
     this._sAmpK = 0;
     this._sGain = 0;
     this._sZ1 = 0;
@@ -421,9 +443,10 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     if (note === (p[CRASH_NOTE] | 0)) this._triggerCrash(p, gain);
   }
 
-  // Split one voice's sample between the main sum and its own output along
-  // the smoothed route crossfade. Returns the main-sum share.
-  _mix(idx, v, outputs, i) {
+  // Trim one voice's sample, then split it between the main sum and its own
+  // output along the smoothed route crossfade. Returns the main-sum share.
+  _mix(idx, sample, outputs, i) {
+    const v = sample * VOICE_TRIM[idx];
     const mm = (this._mainMix[idx] += LVL_ALPHA * (this._mainTgt[idx] - this._mainMix[idx]));
     const am = 1 - mm;
     if (am > 1e-4) {
@@ -451,7 +474,12 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     const f1 = expMap(p[SNARE_TUNE], 160, 260);
     this._sF1 = f1;
     this._sF2 = f1 * 1.83; // inharmonic 808-ish partner mode
-    this._sSnap = p[SNARE_SNAP] / 127;
+    // Tone and noise are uncorrelated: an equal-power blend, so mid-SNAP
+    // doesn't sag. The tone's cos(snap·π/2) is written as a sine, which lands
+    // on exactly 0 at full SNAP.
+    const snap = p[SNARE_SNAP] / 127;
+    this._sToneShare = Math.sin((1 - snap) * 0.5 * Math.PI);
+    this._sNoiseShare = Math.sin(snap * 0.5 * Math.PI);
     this._sAmpK = decayK(expMap(p[SNARE_DECAY], 0.06, 0.5));
     this._sP1 = 0;
     this._sP2 = 0;
@@ -651,7 +679,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
         const y = SN_BP.b0 * x + this._sZ1;
         this._sZ1 = flush(-SN_BP.a1 * y + this._sZ2);
         this._sZ2 = flush(-SN_BP.b0 * x - SN_BP.a2 * y);
-        const snr = tone * (1 - this._sSnap) * this._sTEnv + 1.6 * y * this._sSnap * this._sNEnv;
+        const snr = tone * this._sToneShare * this._sTEnv + 1.6 * y * this._sNoiseShare * this._sNEnv;
         sum += this._mix(1, snr * this._sGain * this._lvlSnare, outputs, i);
         if (this._sTEnv < ENV_FLOOR && this._sNEnv < ENV_FLOOR) this._sActive = false;
       }
