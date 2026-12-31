@@ -21,9 +21,6 @@ import { MidiEvent, MidiTarget, Status, Channel } from "../../midi/types";
 import { noteFrequency } from "../../midi/codec/notes";
 import { BeatnikParamId } from "./types/beatnik-params";
 
-// 256: lookahead-scheduled sequencer events occupy slots between blocks, and
-// dense drum patterns burst several note-ons per step.
-
 /**
  * Main-thread handle to the "beatnik" AudioWorklet. Owns the two shared
  * buffers the worklet reads: a float param buffer (sized from PARAM_COUNT) and
