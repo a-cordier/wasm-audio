@@ -21,7 +21,7 @@ export interface Field {
 }
 
 export interface BeatnikState {
-  kick: { tune: Field; punch: Field; decay: Field; level: Field; note: Field; route: Field };
+  kick: { tune: Field; punch: Field; decay: Field; level: Field; drive: Field; note: Field; route: Field };
   snare: { tune: Field; snap: Field; decay: Field; level: Field; note: Field; route: Field };
   clap: { tone: Field; decay: Field; level: Field; note: Field; route: Field };
   hats: {
@@ -45,7 +45,7 @@ export interface BeatnikState {
 
 const DEFAULTS: BeatnikState = {
   // Note defaults are the GM drum map (tom answers its base ±2 → 43/45/47).
-  kick: { tune: { value: 40 }, punch: { value: 70 }, decay: { value: 65 }, level: { value: 100 }, note: { value: 36 }, route: { value: 0 } },
+  kick: { tune: { value: 40 }, punch: { value: 70 }, decay: { value: 65 }, level: { value: 100 }, drive: { value: 0 }, note: { value: 36 }, route: { value: 0 } },
   snare: { tune: { value: 50 }, snap: { value: 70 }, decay: { value: 55 }, level: { value: 100 }, note: { value: 38 }, route: { value: 0 } },
   clap: { tone: { value: 60 }, decay: { value: 50 }, level: { value: 100 }, note: { value: 39 }, route: { value: 0 } },
   hats: {
