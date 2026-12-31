@@ -85,9 +85,22 @@ before acting on old line numbers.
     hits, as it does on polyticks chords. If it pumps, take the whole kit
     down with `OUT_GAIN`.
   - The factory workspaces that mount a BEATNIK (NIUN, COLD FRONT, SIDE
-    DOOR) and the EIGHT and NINE kits are NOT retuned: their mixes were
-    set by ear against the old kit, and the hats alone are 6 to 9 dB
-    louder in body. Retune once, now that the pass has landed.
+    DOOR) are retuned against the new kit, on the strip gain and the nine
+    LEVELs only. The rule: each voice comes down by the midpoint of what
+    the pass added to its peak and to its K-weighted energy, at the
+    workspace's own patch (matching one alone moves the other: the pass
+    raised energy more than peak on every voice). Strip 0.90 → 0.363,
+    1.409 → 0.824, 1.995 → 0.977; the kick's LEVEL is 100 in all three
+    (it was pinned at 127 in two); snare, clap and hats land at 27 to 62.
+    Every voice peaks 0.2 to 4.1 dB under the old mix and carries as much
+    more energy; the drum bus on each workspace's own pattern reads +0.9
+    to +2.5 dB K-weighted. The old strips sat 8 to 10 dB over the synth
+    strips: the weakness the pass fixed, compensated by hand. The other
+    reading — LEVELs untouched, strip only — adopts the new kit's balance
+    and brings snare, clap and hats 4 to 10 dB forward of the kick.
+  - The EIGHT and NINE kits are NOT retuned, on measurement: every voice
+    still sits within 1.0 dB of its designed offset from INIT, inside the
+    sampling noise of the old free-running hats.
   - Kick DRIVE defaults to 0, where the pass adds weight more than
     harmonics; the mid harmonics only arrive with the knob. It also adds
     level, uncompensated (+1.4 dB peak, +2 dB RMS at full throw). Default

@@ -536,7 +536,7 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 121
           },
           "level": {
-            "value": 127
+            "value": 100
           },
           "note": {
             "value": 36
@@ -556,7 +556,7 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 40
           },
           "level": {
-            "value": 100
+            "value": 34
           },
           "note": {
             "value": 38
@@ -573,7 +573,7 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 38
           },
           "level": {
-            "value": 88
+            "value": 28
           },
           "note": {
             "value": 39
@@ -590,13 +590,13 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 16
           },
           "chLevel": {
-            "value": 78
+            "value": 27
           },
           "ohDecay": {
             "value": 38
           },
           "ohLevel": {
-            "value": 78
+            "value": 41
           },
           "chNote": {
             "value": 42
@@ -622,7 +622,7 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 48
           },
           "level": {
-            "value": 82
+            "value": 62
           },
           "note": {
             "value": 45
@@ -639,7 +639,7 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 22
           },
           "level": {
-            "value": 92
+            "value": 50
           },
           "note": {
             "value": 37
@@ -656,7 +656,7 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 40
           },
           "level": {
-            "value": 55
+            "value": 46
           },
           "note": {
             "value": 51
@@ -673,7 +673,7 @@ export const COLD_FRONT_SESSION: unknown = {
             "value": 60
           },
           "level": {
-            "value": 90
+            "value": 83
           },
           "note": {
             "value": 49
@@ -689,7 +689,7 @@ export const COLD_FRONT_SESSION: unknown = {
         }
       },
       "mixer": {
-        "gain": 1.4087012424351666,
+        "gain": 0.824,
         "pan": 0,
         "mute": false,
         "solo": false,
