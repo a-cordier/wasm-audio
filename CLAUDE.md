@@ -801,9 +801,16 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   `npm run measure:beatnik -- --targets` renders the real processor file
   offline (INIT, velocity 127, 32 hits per voice) and fails on a 0.3 dB
   drift. `VOICE_TRIM` × `OUT_GAIN` in `_mix` is the ONE place a voice's
-  level is set (main sum and separate outs alike). Tune a drum to its
-  MEDIAN peak; never tune a free-running noisy voice (the metal banks) by
-  peak — it swings up to 9 dB from hit to hit. **Judge a revoice at
+  level is set (main sum and separate outs alike), and `--targets` also
+  fails when a metal voice's peak leaves its median. Tune a drum to its
+  MEDIAN peak; a voice whose peak swings from hit to hit is not tuned by
+  peak — close the swing first. The metal banks swung up to 9 dB while
+  they free-ran; every trigger now `strike()`s its bank onto SEARCHED
+  start phases (the unison rule above, applied to squares: search again
+  if the frequencies, the filters or the hold move), and two voices that
+  share a bank never share a start set — on one set a CH and an OH on
+  the same frame were one signal, +6 dB. A denser free-running bank
+  swings MORE, not less. **Judge a revoice at
   EQUAL PEAK by its RMS over the first 50 ms**, against the voice it
   replaces, before anyone listens: a transient added to a peak-tuned
   voice takes the trim down and the body with it (the first snare build

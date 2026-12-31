@@ -216,20 +216,42 @@ const CLAP_GAIN = 1.8; // both paths, into the saturator
 const CLAP_SAT = 4; // tanh(CLAP_SAT · x) on the sum, at 1x: the source is noise
 
 // PolyBLEP residual — the house band-limiting idiom (template-processor.js /
-// dsp/oscillator.h). The hats' six squares alias audibly without it.
+// dsp/oscillator.h). The metal banks' squares alias audibly without it.
 const polyBlep = (t, dt) => {
   if (t < dt) { t /= dt; return t + t - t * t - 1; }
   if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
   return 0;
 };
 
-// Hats: six squares at the 808-ish inharmonic set through 10 kHz/7 kHz
-// sizzle stages. CH and OH each own a MetalBank since their TONEs split —
-// retuning one never bends the other's ringing tail; a CH hit still chokes
-// the OH tail through a ~3 ms fade (dsp-audit's two-stage-fade idiom).
-const HAT_FREQS = [205.3, 304.4, 369.99, 522.7, 540, 800];
+// Metal voices (hats, ride, crash): a MetalBank each, struck from the same
+// phases on every hit. A bandpassed square is a train of short pulses, so the
+// peak is whichever pulses coincide in the first milliseconds: left running,
+// the banks swung up to 9 dB from hit to hit.
+// The *_START sets are SEARCHED, not drawn by feel (the house rule for stacked
+// copies, see unisonStartPhase in dsp/constants.h): the best of 2500 random
+// draws each, scored by the worst peak-over-RMS of the opening window across
+// five TONE settings. Search them again if the frequencies, the filters or the
+// hold move. One phase per square, in the order of the bank's frequencies.
+const HAT_FREQS = [205.3, 304.4, 369.99, 522.7, 540, 800]; // Hz at scale 1: the 808-ish inharmonic six
+const HAT_FREQS_B = [261.7, 333.1, 441.3, 607.9, 677.5, 911.3]; // a second inharmonic six, hats only: a denser sizzle
+const HAT_BANK_FREQS = [...HAT_FREQS, ...HAT_FREQS_B]; // the hats' twelve, in HAT_START's order
+const METAL_NORM = 6; // divides every bank's sum, whatever its size
+const METAL_TONE_COMP = 0.45; // level ∝ scale^-this: a lower bank leaves less of each square in the fixed band
+
+// Hats: twelve squares through a 10 kHz sizzle band and a softer 7 kHz one.
+// CH and OH each own a MetalBank — retuning one never bends the other's
+// ringing tail; a CH hit still chokes the OH tail through a ~3 ms fade
+// (dsp-audit's two-stage-fade idiom).
+const HAT_BANDS = [[10000, 1.1, 1], [7000, 1.5, 0.5]]; // parallel bandpasses: [Hz, Q, gain]
+const HAT_HP_HZ = 6000; // highpass corner after the bands
+const HAT_START = [0.384, 0.804, 0.504, 0.177, 0.291, 0.847, 0.504, 0.497, 0.755, 0.338, 0.388, 0.856]; // searched
+// The OH's own searched set: on the CH's, a CH and an OH struck on the same
+// frame were the same signal and summed to +6 dB; on this one they sum to
+// +2.3 dB at worst across TONE, as two different voices should.
+const OH_START = [0.218, 0.984, 0.821, 0.459, 0.058, 0.097, 0.58, 0.788, 0.617, 0.057, 0.232, 0.332]; // searched
+const HAT_HOLD = Math.round(0.004 * sampleRate); // samples at full level before the decay
 const HAT_CHOKE_K = decayK(0.003);
-const HAT_MAKEUP = 3.0; // the 10 kHz band keeps little of a square's energy
+const HAT_MAKEUP = 3.0; // the hat bands keep little of a square's energy
 
 // Rim: two parallel resonant bandpasses (f0 + 3.4·f0, Q 8) rung by a ~4 ms
 // noise burst — the 808 rimshot's clicky pitched knock. The burst is reseeded
@@ -238,7 +260,14 @@ const RIM_BURST = Math.round(0.004 * sampleRate);
 const RIM_MAKEUP = 10.0; // Q8 bands pass little of the burst; tanh soft-caps the onset
 
 // Cymbals: each voice OWNS a metallic bank (retuning one never bends another
-// voice's ringing tail) with a fast transient env over the main tail.
+// voice's ringing tail) with a fast transient env over the main tail. Six
+// squares are dense enough this low; both use HAT_FREQS.
+const RIDE_BANDS = [[6500, 1.0, 1]]; // [Hz, Q, gain]
+const RIDE_HP_HZ = 4000; // highpass corner after the band
+const RIDE_START = [0.242, 0.527, 0.496, 0.799, 0.41, 0.998]; // searched
+const CRASH_BANDS = [[4500, 0.7, 1]]; // [Hz, Q, gain]
+const CRASH_HP_HZ = 3000; // highpass corner after the band
+const CRASH_START = [0.107, 0.011, 0.87, 0.636, 0.141, 0.677]; // searched
 const RIDE_PING_K = decayK(0.08);
 const CRASH_BLOOM_K = decayK(0.15);
 const CYM_MAKEUP = 2.5;
@@ -256,21 +285,36 @@ const flush = (v) => (v > -1e-15 && v < 1e-15 ? 0 : v);
 // rendering forever in subnormal territory (JS has no FTZ either).
 const ENV_FLOOR = 1e-4;
 
-// One metallic bank: six free-running polyBLEP squares through fixed
-// bandpass + highpass stages. Instantiated per VOICE — CH, OH, ride, crash
-// (constructor only — process() stays allocation-free).
+// One metallic bank: polyBLEP squares summed through parallel bandpasses, then
+// one highpass. `strike()` restarts it from its start phases with silent
+// filters, so every hit at one TONE is the same hit. Instantiated per VOICE —
+// CH, OH, ride, crash (constructor only — process() stays allocation-free).
 class MetalBank {
-  constructor(bpF, bpQ, hpF) {
-    this._phases = new Float64Array(6);
-    this._inc = new Float64Array(6);
-    for (let k = 0; k < 6; k++) this._inc[k] = HAT_FREQS[k] / sampleRate;
-    const w0 = (TWO_PI * bpF) / sampleRate;
-    const alpha = Math.sin(w0) / (2 * bpQ);
-    const a0 = 1 + alpha;
-    this._bpB0 = alpha / a0;
-    this._bpA1 = (-2 * Math.cos(w0)) / a0;
-    this._bpA2 = (1 - alpha) / a0;
-    const w1 = (TWO_PI * hpF) / sampleRate;
+  // freqs: Hz at scale 1 · bands: [Hz, Q, gain] each · startPhases: 0..1, one per square
+  constructor(freqs, bands, hpHz, startPhases) {
+    this._freqs = Float64Array.from(freqs);
+    this._start = Float64Array.from(startPhases);
+    this._phases = Float64Array.from(startPhases);
+    this._inc = new Float64Array(freqs.length); // set by strike()
+    this._comp = 1;
+    const n = bands.length;
+    this._bpB0 = new Float64Array(n); // b1 = 0, b2 = -b0 for an RBJ bandpass
+    this._bpA1 = new Float64Array(n);
+    this._bpA2 = new Float64Array(n);
+    this._bpGain = new Float64Array(n);
+    this._bpZ1 = new Float64Array(n);
+    this._bpZ2 = new Float64Array(n);
+    for (let b = 0; b < n; b++) {
+      const [hz, q, gain] = bands[b];
+      const w0 = (TWO_PI * hz) / sampleRate;
+      const alpha = Math.sin(w0) / (2 * q);
+      const a0 = 1 + alpha;
+      this._bpB0[b] = alpha / a0;
+      this._bpA1[b] = (-2 * Math.cos(w0)) / a0;
+      this._bpA2[b] = (1 - alpha) / a0;
+      this._bpGain[b] = gain;
+    }
+    const w1 = (TWO_PI * hpHz) / sampleRate;
     const cw = Math.cos(w1);
     const al = Math.sin(w1) / (2 * Math.SQRT1_2);
     const h0 = 1 + al;
@@ -278,21 +322,28 @@ class MetalBank {
     this._hpB1 = -(1 + cw) / h0;
     this._hpA1 = (-2 * cw) / h0;
     this._hpA2 = (1 - al) / h0;
-    this._bpZ1 = 0;
-    this._bpZ2 = 0;
     this._hpZ1 = 0;
     this._hpZ2 = 0;
   }
 
-  setScale(scale) {
-    for (let k = 0; k < 6; k++) this._inc[k] = (HAT_FREQS[k] * scale) / sampleRate;
+  // Start a hit at `scale` (TONE, as a frequency ratio).
+  strike(scale) {
+    for (let k = 0; k < this._inc.length; k++) this._inc[k] = (this._freqs[k] * scale) / sampleRate;
+    this._phases.set(this._start);
+    this._bpZ1.fill(0);
+    this._bpZ2.fill(0);
+    this._hpZ1 = 0;
+    this._hpZ2 = 0;
+    this._comp = Math.pow(scale, -METAL_TONE_COMP);
   }
 
   render() {
+    const phases = this._phases;
+    const incs = this._inc;
     let metal = 0;
-    for (let k = 0; k < 6; k++) {
-      const inc = this._inc[k];
-      let t = this._phases[k];
+    for (let k = 0; k < phases.length; k++) {
+      const inc = incs[k];
+      let t = phases[k];
       let s = t < 0.5 ? 1 : -1;
       s += polyBlep(t, inc); // rising edge at 0
       let t2 = t - 0.5;
@@ -301,39 +352,44 @@ class MetalBank {
       metal += s;
       t += inc;
       if (t >= 1) t -= 1;
-      this._phases[k] = t;
+      phases[k] = t;
     }
-    metal /= 6;
-    const yb = this._bpB0 * metal + this._bpZ1;
-    this._bpZ1 = flush(-this._bpA1 * yb + this._bpZ2);
-    this._bpZ2 = flush(-this._bpB0 * metal - this._bpA2 * yb);
+    metal /= METAL_NORM;
+    let yb = 0;
+    for (let b = 0; b < this._bpB0.length; b++) {
+      const b0 = this._bpB0[b];
+      const y = b0 * metal + this._bpZ1[b];
+      this._bpZ1[b] = flush(-this._bpA1[b] * y + this._bpZ2[b]);
+      this._bpZ2[b] = flush(-b0 * metal - this._bpA2[b] * y);
+      yb += this._bpGain[b] * y;
+    }
     const yh = this._hpB0 * yb + this._hpZ1;
     this._hpZ1 = flush(this._hpB1 * yb - this._hpA1 * yh + this._hpZ2);
     this._hpZ2 = flush(this._hpB0 * yb - this._hpA2 * yh);
-    return yh;
+    return yh * this._comp;
   }
 }
 
 const MAX_PENDING = 64;
 
-// Per-voice trims, in `_mix` index order. The drums (kick, snare, clap, tom,
-// rim) are tuned at the INIT state, velocity 127, to the MEDIAN peak over 32
-// hits on the main output (dBFS, ±0.3):
+// Per-voice trims, in `_mix` index order. Every voice is tuned at the INIT
+// state, velocity 127, to the MEDIAN peak over 32 hits on the main output
+// (dBFS, ±0.3):
 //   kick −4 · snare −5 · clap −6 · tom −5 · rim −7
-// The metal voices sit at 1: OUT_GAIN alone sets their level.
-// Their peaks are no level to tune to: a free-running bank under an instant
-// attack swings up to 9 dB from hit to hit.
+//   CH −10 · OH −10 · ride −10 · crash −7
+// The metal voices have a level to tune to because every hit starts from the
+// same phases: their max peak is their median.
 // Check: npm run measure:beatnik -- --targets
 const VOICE_TRIM = [
   1.05, // kick
   1.02, // snare
   0.91, // clap
-  1.0, // CH
-  1.0, // OH
+  0.94, // CH
+  0.91, // OH
   1.14, // tom
   1.56, // rim
-  1.0, // ride
-  1.0, // crash
+  1.27, // ride
+  1.15, // crash
 ];
 const OUT_GAIN = 0.7; // seats the kit — the mixer strip owns the rest
 
@@ -409,15 +465,17 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     // Biquad coefficient scratch (bandpass; preallocated, written at trigger).
     this._bq = new Float32Array(3);
 
-    // HATS — a MetalBank per hat (free-running phases: per-hit variation).
-    this._chBank = new MetalBank(10000, 1.1, 7000);
-    this._ohBank = new MetalBank(10000, 1.1, 7000);
+    // HATS — a MetalBank per hat (struck from the same phases every hit).
+    this._chBank = new MetalBank(HAT_BANK_FREQS, HAT_BANDS, HAT_HP_HZ, HAT_START);
+    this._ohBank = new MetalBank(HAT_BANK_FREQS, HAT_BANDS, HAT_HP_HZ, OH_START);
     this._chActive = false;
     this._chEnv = 0;
+    this._chHold = 0; // samples left at full level before the decay
     this._chK = 0;
     this._chGain = 0;
     this._ohActive = false;
     this._ohEnv = 0;
+    this._ohHold = 0;
     this._ohK = 0;
     this._ohGain = 0;
 
@@ -452,13 +510,13 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._rimNoise = makeNoise(0x21b50ff5);
 
     // RIDE / CRASH — each owns a metallic bank.
-    this._rideBank = new MetalBank(6500, 1.0, 4000);
+    this._rideBank = new MetalBank(HAT_FREQS, RIDE_BANDS, RIDE_HP_HZ, RIDE_START);
     this._rdActive = false;
     this._rdEnv = 0;
     this._rdK = 0;
     this._rdPing = 0;
     this._rdGain = 0;
-    this._crashBank = new MetalBank(4500, 0.7, 3000);
+    this._crashBank = new MetalBank(HAT_FREQS, CRASH_BANDS, CRASH_HP_HZ, CRASH_START);
     this._crActive = false;
     this._crEnv = 0;
     this._crK = 0;
@@ -640,7 +698,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   }
 
   _triggerRide(p, gain) {
-    this._rideBank.setScale(expMap(p[RIDE_TONE], 0.6, 2.0));
+    this._rideBank.strike(expMap(p[RIDE_TONE], 0.6, 2.0));
     this._rdK = decayK(expMap(p[RIDE_DECAY], 0.4, 3.0));
     this._rdEnv = 1;
     this._rdPing = 1;
@@ -650,7 +708,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
 
   _triggerCrash(p, gain) {
     // ×1.13 seats the crash bank apart from a same-TONE ride.
-    this._crashBank.setScale(expMap(p[CRASH_TONE], 0.6, 2.0) * 1.13);
+    this._crashBank.strike(expMap(p[CRASH_TONE], 0.6, 2.0) * 1.13);
     this._crK = decayK(expMap(p[CRASH_DECAY], 0.8, 4.0));
     this._crEnv = 1;
     this._crBloom = 1;
@@ -659,19 +717,25 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   }
 
   _triggerHat(p, gain, closed) {
-    // Each hat scales ITS bank from its own TONE (×0.5 .. ×2, unity center).
+    // Each hat strikes ITS bank from its own TONE (×0.5 .. ×2, unity center).
     if (closed) {
-      this._chBank.setScale(expMap(p[CH_TONE], 0.5, 2.0));
+      this._chBank.strike(expMap(p[CH_TONE], 0.5, 2.0));
       this._chK = decayK(expMap(p[CH_DECAY], 0.025, 0.2));
       this._chEnv = 1;
+      this._chHold = HAT_HOLD;
       this._chGain = gain;
       this._chActive = true;
-      // Choke: a ~3 ms fade, never a hard cut (the two-stage-fade idiom).
-      if (this._ohActive) this._ohK = HAT_CHOKE_K;
+      // Choke: a ~3 ms fade, never a hard cut (the two-stage-fade idiom). It
+      // starts at once, even inside the OH's hold.
+      if (this._ohActive) {
+        this._ohK = HAT_CHOKE_K;
+        this._ohHold = 0;
+      }
     } else {
-      this._ohBank.setScale(expMap(p[OH_TONE], 0.5, 2.0));
+      this._ohBank.strike(expMap(p[OH_TONE], 0.5, 2.0));
       this._ohK = decayK(expMap(p[OH_DECAY], 0.15, 1.2));
       this._ohEnv = 1;
+      this._ohHold = HAT_HOLD;
       this._ohGain = gain;
       this._ohActive = true;
     }
@@ -847,13 +911,15 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       }
 
       if (this._chActive) {
-        this._chEnv *= this._chK;
+        if (this._chHold > 0) this._chHold--;
+        else this._chEnv *= this._chK;
         sum += this._mix(3, HAT_MAKEUP * this._chBank.render() * this._chEnv * this._chGain * this._lvlCh, outputs, i);
         if (this._chEnv < ENV_FLOOR) this._chActive = false;
       }
 
       if (this._ohActive) {
-        this._ohEnv *= this._ohK;
+        if (this._ohHold > 0) this._ohHold--;
+        else this._ohEnv *= this._ohK;
         sum += this._mix(4, HAT_MAKEUP * this._ohBank.render() * this._ohEnv * this._ohGain * this._lvlOh, outputs, i);
         if (this._ohEnv < ENV_FLOOR) this._ohActive = false;
       }
