@@ -639,7 +639,14 @@ class DischordProcessor extends AudioWorkletProcessor {
 
     // Next-onset distance (swing-aware) bounds both strum and gate, so a
     // swung high-gate step can never choke a repeated chord.
-    const samplesToNextStep = (1 + schedRaw - schedPos) * samplesPerStep;
+    // Measured from where this step was due, never from a late tick: an
+    // immediate start detects step 0 a whole lookahead late, and a
+    // tick-relative distance then ends its strum and gate that much early.
+    // A tick on time is up to one frame past, hence the - 1.
+    const isSwungStep = (schedRaw % 2) === 1;
+    const late = (schedPos - schedRaw - (isSwungStep && swing > 0 ? swing * 0.5 : 0)) * samplesPerStep;
+    const samplesToNextStep = (1 + schedRaw - schedPos) * samplesPerStep
+      + Math.max(0, Math.round(late) - 1);
     const nextIsSwung = ((schedRaw + 1) % 2) === 1;
     const nextOnsetIn = samplesToNextStep
       + (nextIsSwung && swing > 0 ? samplesPerStep * swing * 0.5 : 0);

@@ -546,7 +546,13 @@ class SeqProcessor extends AudioWorkletProcessor {
             // ring holds it until its frame), clamped to land before the
             // next step's earliest possible onset so a swung high-gate step
             // can never choke a repeated pitch.
-            const samplesToNextStep = (1 + schedRaw - schedPos) * samplesPerStep;
+            // Measured from where this step was due, never from a late tick:
+            // an immediate start detects step 0 a whole lookahead late, and
+            // a tick-relative distance then ends its gate that much early.
+            // A tick on time is up to one frame past, hence the - 1.
+            const late = (schedPos - schedRaw - (isSwungStep && swing > 0 ? swing * 0.5 : 0)) * samplesPerStep;
+            const samplesToNextStep = (1 + schedRaw - schedPos) * samplesPerStep
+              + Math.max(0, Math.round(late) - 1);
             const nextIsSwung = ((schedRaw + 1) % 2) === 1;
             const nextOnsetIn = samplesToNextStep
               + (nextIsSwung && swing > 0 ? samplesPerStep * swing * 0.5 : 0);
