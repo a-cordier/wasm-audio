@@ -23,8 +23,8 @@
 namespace wasm_audio {
 
 // Continuous PITCH drift — the slow random wander of an analog oscillator or
-// a tape motor. (NOT start-phase randomization: that is
-// Oscillator::Kernel::resetWithDrift / polyticks PHASE_DRIFT.)
+// a tape motor. (NOT start-phase randomization: that is polyticks
+// PHASE_DRIFT.)
 //
 // C++ port of TAPE's ear-QA'd wow generator
 // (src/devices/tape/tape-processor.js WowGen, same constants, same

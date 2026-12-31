@@ -607,7 +607,11 @@ readout), DECAY 127 (no envelope; below it a 5 ms hold, then T60 30 ms to
 to its 3 ms closing fade. `npm run measure:beatnik -- --samples` holds
 that, the pitch map, the fades and the routing. Read heads carry their
 own buffer: a retrigger, a swap, a clear and the OH choke all hand the
-playing head to a 3 ms linear fade (two heads per voice); stereo runs
+playing head to a 3 ms linear fade (three heads per voice: one playing,
+two fading — a release takes the idle fading head, else the one nearest
+silence); a replaced sample goes back to the main thread
+(`__sample_released`) once no head reads it, never while one does —
+transferring detaches the arrays; stereo runs
 through the main sum and the separate outs; CH chokes OH whatever each
 one plays. With no sample loaded the processor is bit-identical to the
 synth-only one — keep that check when the engine is touched.
@@ -873,6 +877,17 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   voice takes the trim down and the body with it (the first snare build
   lost 2 dB that way) unless something bounds the peak — the snare and
   clap saturators, ahead of velocity so the colour never moves.
+- **A wasm engine change is held to a render, not to a reading**
+  (`scripts/measure-engines.mjs`): `npm run measure:engines -- --check`
+  re-renders 81 fixed scenarios through the real controller → processor →
+  kernel chain and fails on any sample that moved; `measure:polyticks` /
+  `measure:monolog` print level, inharmonic residue and CPU. A change that
+  should not sound passes `--check`; one that should says which scenarios
+  moved and why, then `--snapshot`s. The kernels are git-ignored build
+  output and the emscripten image is unpinned: when a hash moves
+  unexpectedly, build the untouched sources in a scratch folder first and
+  `--check --wasm` that, so the compiler is ruled out. A new scenario
+  joins the set with the feature it covers.
 - Full findings ledger + deferred DSP work: `docs/dsp-audit.md`.
 - External technique lookup: `docs/dsp-references/` — digests of dspguide.com
   (filters, FFT, precision) and musicdsp.org Synthesis (57 entries, comment
@@ -892,7 +907,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 
 ## Verify before saying "done"
 
-1. `npm run check` — `tsc --noEmit` + the convention smoke test (`check:conventions`) that asserts every synth's `PARAM_COUNT` is aligned across its layers (the untyped `processor.js` const `tsc` can't see) and the template still registers.
+1. `npm run check` — `tsc --noEmit` + the convention smoke test (`check:conventions`) that asserts every synth's `PARAM_COUNT` is aligned across its layers (the untyped `processor.js` const `tsc` can't see) and the template still registers. After touching `src/dsp/` or an `engine/` folder: `make build`, then `npm run measure:engines -- --check`; after touching BEATNIK's processor: `npm run measure:beatnik -- --targets` and `-- --samples`.
 2. Drive the **live app** (HMR is already running): traverse shadow DOM, treat the **controller as source of truth** (read it back, not just the UI array), `await el.updateComplete` between steps (not `requestAnimationFrame` — it stalls when the browser pane is hidden; `innerWidth === 0` means hidden, so geometry is unreliable).
 3. Clean up any scratch pattern/state you created.
 4. Report failures with the actual output; never claim a rebuild/verify you didn't run.

@@ -135,10 +135,6 @@ namespace Envelope {
 			return stage;
 		}
 
-		void setType(RampType newType) {
-			type = newType;
-		}
-
 		void reset() {
 			sample = 0;
 			dirty = true;
@@ -284,18 +280,6 @@ namespace Envelope {
 			peakLevel = level;
 			attackTimeLine.setEndLevel(level);
 			decayTimeLine.setStartLevel(level);
-		}
-
-		void setAttackRampType(RampType newType) {
-			attackTimeLine.setType(newType);
-		}
-
-		void setDecayRampType(RampType newType) {
-			decayTimeLine.setType(newType);
-		}
-
-		void setReleaseRampType(RampType newType) {
-			releaseTimeLine.setType(newType);
 		}
 
 		void reset() {

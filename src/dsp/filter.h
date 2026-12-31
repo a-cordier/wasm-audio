@@ -50,87 +50,12 @@ namespace Filter {
 		Mode mode = Mode::LOWPASS_PLUS;
 	};
 
-	// Linear-trapezoidal State Variable Filter (Andrew Simper / Cytomic).
+	// Linear-trapezoidal State Variable Filter (Andrew Simper / Cytomic), stereo.
 	// Cutoff: 0..1 mapped exponentially to 20..20000 Hz internally.
 	// Resonance: 0..1 where 1 approaches self-oscillation.
-	class SVFKernel : public Kernel {
-		public:
-		SVFKernel(float sampleRate) :
-			Kernel(Mode::LOWPASS),
-			sampleRate(sampleRate) {}
-
-		SVFKernel(float sampleRate, Mode mode) :
-			Kernel(mode),
-			sampleRate(sampleRate) {}
-
-		float nextSample(float sample, float cutoff, float resonance) override {
-			float cutoffHz = 20.0f * std::exp2(cutoff * 9.96578428f) /* == pow(1000, c) */;
-			cutoffHz = std::min(cutoffHz, sampleRate * 0.49f);
-
-			float g = std::tan(Constants::pi * cutoffHz / sampleRate);
-			float k = 2.0f * (1.0f - resonance);
-			k = std::max(k, 0.01f);
-
-			float a1 = 1.0f / (1.0f + g * (g + k));
-			float a2 = g * a1;
-			float a3 = g * a2;
-
-			float v3 = sample - ic2eq;
-			float v1 = a1 * ic1eq + a2 * v3;
-			float v2 = ic2eq + a2 * ic1eq + a3 * v3;
-			ic1eq = 2.0f * v1 - ic1eq;
-			ic2eq = 2.0f * v2 - ic2eq;
-
-			switch (mode) {
-				case Mode::LOWPASS:
-					return v2;
-				case Mode::LOWPASS_PLUS:
-					return processCascade(v2, g);
-				case Mode::HIGHPASS:
-					return sample - k * v1 - v2;
-				case Mode::BANDPASS:
-					return v1;
-				default:
-					return 0.0f;
-			}
-		}
-
-		void reset() override {
-			ic1eq = 0.0f;
-			ic2eq = 0.0f;
-			ic1eq2 = 0.0f;
-			ic2eq2 = 0.0f;
-		}
-
-		private:
-		float processCascade(float input, float g) {
-			float k2 = Constants::sqrtTwo;
-			float a1 = 1.0f / (1.0f + g * (g + k2));
-			float a2 = g * a1;
-			float a3 = g * a2;
-
-			float v3 = input - ic2eq2;
-			float v1 = a1 * ic1eq2 + a2 * v3;
-			float v2 = ic2eq2 + a2 * ic1eq2 + a3 * v3;
-			ic1eq2 = 2.0f * v1 - ic1eq2;
-			ic2eq2 = 2.0f * v2 - ic2eq2;
-
-			return v2;
-		}
-
-		float sampleRate;
-		float ic1eq = 0.0f;
-		float ic2eq = 0.0f;
-		float ic1eq2 = 0.0f;
-		float ic2eq2 = 0.0f;
-	};
-
-	// Stereo companion to SVFKernel: same trapezoidal topology and identical
-	// output for a given channel, but the coefficient set depends only on
-	// cutoff and resonance, so it is computed once and shared by both channels.
-	// That keeps the expensive tan() at one call per sample rather than two.
-	// Fed the same signal on both channels it is sample-for-sample equivalent
-	// to SVFKernel.
+	// The coefficient set depends only on cutoff and resonance, so it is
+	// computed once and shared by both channels. That keeps the expensive tan()
+	// at one call per sample rather than two.
 	class SVFStereoKernel {
 		public:
 		SVFStereoKernel(float sampleRate) :
@@ -211,50 +136,6 @@ namespace Filter {
 		float sampleRate;
 		State left;
 		State right;
-	};
-
-	class NaiveResonantKernel : public Kernel {
-		public:
-		NaiveResonantKernel() :
-			Kernel(Mode::LOWPASS) {
-		}
-
-		NaiveResonantKernel(Mode mode) :
-			Kernel(mode) {
-		}
-
-		float nextSample(float sample, float cutoff, float resonance) override {
-			float feedbackAmount = resonance + resonance / (1.0 - cutoff);
-			buf0 += cutoff * (sample - buf0 + feedbackAmount * (buf0 - buf1));
-			buf1 += cutoff * (buf0 - buf1);
-			buf2 += cutoff * (buf1 - buf2);
-			buf3 += cutoff * (buf2 - buf3);
-			switch (mode) {
-				case Mode::LOWPASS_PLUS:
-					return buf3;
-				case Mode::LOWPASS:
-					return buf1;
-				case Mode::HIGHPASS:
-					return sample - buf3;
-			case Mode::BANDPASS:
-				return (buf0 - buf3) * 5.0f;
-				default:
-					return 0.0;
-			}
-		}
-
-		void reset() override {
-			buf0 = 0;
-			buf1 = 0;
-			buf2 = 0;
-			buf3 = 0;
-		}
-
-		private:
-		float buf0 = 0.f;
-		float buf1 = 0.f;
-		float buf2 = 0.f;
-		float buf3 = 0.f;
 	};
 
 	// Rational tanh approximation. This exact curve is what the ladder models

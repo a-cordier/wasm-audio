@@ -62,10 +62,53 @@ before acting on old line numbers.
   lowpass **Q is in dB** — the echo's "zero" Q peaked +1.25 dB and
   self-oscillated in the feedback loop (now Butterworth −3.01 dB, plus a
   4x-oversampled tanh loop saturator).
-- **Item 3 (shell)**: ramp controller `output` gains to zero before
-  `disconnectAudio()` on unmount/swap (instant graph teardown cuts
-  mid-waveform; the GainNode exists on all controllers and its gain is never
-  touched).
+- **Item 3 (shell)** — **RESOLVED** (found done 2026-12-31): `unmountSlotNow`
+  ramps an audio producer's output to zero (`setTargetAtTime`, 10 ms)
+  before the graph is torn down; a preset switch skips it under the
+  blackout.
+
+## The engine harness (2026-12-31)
+
+`npm run measure:polyticks` / `measure:monolog` (`scripts/measure-engines.mjs`)
+run the real chain in plain Node — controller, node, param buffer, MIDI
+ring, processor, wasm kernel — over 51 + 30 fixed scenarios (every factory
+preset on a fixed phrase, plus the focused cases the items below name) and
+print level, inharmonic residue and CPU. `npm run measure:engines -- --check`
+holds every scenario to a bit-exact baseline (`scripts/engine-baselines.json`,
+4.5 s). It is what the engine items below were waiting for. What it taught
+on its first day:
+
+- **The kernels are build output** (`*.wasmmodule.js` is git-ignored) and
+  the Makefile's `emscripten/emsdk` image is unpinned, so a hash can move
+  because the COMPILER did. Before judging a source change, build the
+  untouched sources (`git archive HEAD` into a scratch folder, `make build`
+  there) and `--check --wasm` that: on 2026-12-31 (emscripten 7.0.5) the
+  control build was byte-identical to the kernels in place, and the
+  dead-code sweep then rendered all 81 scenarios bit-identically from
+  smaller kernels. Pinning the image is open.
+- **Noise, drift and phase seeds are counters that live as long as the
+  wasm instance** — one per AudioWorkletGlobalScope — so a second synth in
+  a scope does not render what the first did. The harness opens a scope
+  per render; all 81 scenarios are run-to-run identical that way.
+- **Residue is everything inharmonic, not only aliasing** (method floor
+  −151.7 dB on a synthetic saw; a line planted at −80 dB reads −80.0).
+  Polyticks, 1 kHz saw: cutoff 90 at drive 0 / 64 / 127 = −70.4 / −50.8 /
+  −46.4 dB; cutoff 127 = −38.9 / −39.7 / −38.2 dB. With the filter open
+  the bare oscillator's own polyBLEP residue dominates (bare saw C7 −35.3,
+  square −37.2), so **judge a longer half-band at cutoff 90**, where drive
+  alone costs 20 dB. The drive-64 figure reads 2 dB worse than the −52.8
+  quoted below; the earlier patch and method were not recorded.
+- Hard sync (osc2 +7 st) at 220 / 440 / 880 / 1760 Hz: −44.3 / −41.2 /
+  −38.0 / −34.8 dB — the number a BLEP at the sync instant has to move.
+  FM sine 1:2 at 3520 Hz: −40.9 dB.
+- Monolog, 1 kHz saw, cutoff 90, MOOG / ACID / SCREAM / KORG: drive 127
+  −36.0 / −33.8 / −25.9 / −69.7; dirt 127 −34.9 / −29.9 / −20.3 / −34.5.
+- CPU (Node on arm64, compare on one machine only): polyticks 16 voices ×
+  unison 7 = 10.6 % of realtime, 18.2 % with FM and drive; one saw voice
+  0.31 %. Monolog with everything on: 0.40 / 0.47 / 1.04 / 0.50 % — SCREAM
+  costs twice the others, and none of it is worth a `tan()` rewrite.
+- Not covered: 44.1 kHz, knob moves mid-note, voices still in release in
+  the CPU table's count.
 
 ## Deferred — no owner yet (pick up opportunistically)
 
@@ -74,9 +117,14 @@ before acting on old line numbers.
     up to 2× speed, so content above half Nyquist folds back. Bright
     hits an octave up will show it; the cure is a half-band ahead of the
     read at rates above 1, not a better interpolator.
-  - Two read heads per voice: a third trigger inside the 3 ms fade cuts
-    the head still fading. Sixteen ratchet sub-hits on a 16th stay above
-    3 ms apart up to about 310 BPM, so it takes a flam by hand to hear.
+  - ~~Two read heads per voice: a third trigger inside the 3 ms fade cuts
+    the head still fading.~~ *(2026-12-31: one playing head and TWO fading
+    ones; a release hands the playing head to the idle fading head, else to
+    the one nearest silence. Three hits 1 ms apart step no more than two do
+    (0.018 against 0.528 before; `--samples` holds it). Every sequence that
+    never has three heads alive is byte-identical to before.)* What is
+    left: a FOURTH hit at 1 ms spacing still cuts a head with a third of
+    its fade to go (a step of 0.19).
   - A voice whose source changed under a running MOTION holds both its
     synth value and its sample value at rest (fixed: `CONTROL_MAP_CHANGED`
     and the directory's relearn). What is left is `release()`'s own rule:
@@ -86,8 +134,12 @@ before acting on old line numbers.
   - A loaded file cannot be taken off a device: the pool only sheds its
     oldest unused entry past 32. A decode failure leaves the bytes in
     the sample store, as on GRAINFIELD.
-  - A replaced sample buffer is released on the audio thread and
-    collected there. `process()` itself allocates nothing.
+  - ~~A replaced sample buffer is released on the audio thread and
+    collected there.~~ *(2026-12-31: a replaced or cleared sample waits in
+    a preallocated list until no head reads it, then goes back to the main
+    thread as `__sample_released`, its arrays transferred, and is dropped
+    there. Past 32 waiting samples the old path applies.)* `process()`
+    itself allocates nothing beyond that one message per swap.
 - **From the BEATNIK fat pass (2026-12, all four batches landed)**:
   - Hats and cymbals are now the same on every hit, which is what closed
     the level swing. Fast 16ths have no hit-to-hit variation left; if
@@ -182,25 +234,44 @@ before acting on old line numbers.
 - Sub-oscillator crossfade conventions differ between engines (poly `SubOsc`
   helper vs monolog inline); the drum synth should pick one and promote it to
   `dsp/`.
-- Dead code sweep of `dsp/`: `Filter::SVFKernel`, `NaiveResonantKernel`,
-  `Waveshaper::tanhDrive` (≡ `fastTanh` unbounded), `resetWithDrift`,
-  envelope RampType setters, unused ranges/constants. Note `Oversampler2x`
-  is now LIVE (monolog dirt) — do not remove.
+- ~~Dead code sweep of `dsp/`~~ *(done 2026-12-31: `Filter::SVFKernel`,
+  `NaiveResonantKernel`, `Waveshaper::tanhDrive`, `resetWithDrift`, the
+  three envelope RampType setters and `TimeLine::setType`, ten unused
+  constants, `amplitudeRange` / `sustainRange` / `envelopeAmountRange`.
+  The `RampType` enum is live and stays.)*
 - Mono note stacks (duplicated line-for-line in both engines) don't dedupe a
   repeated note-on and drop silently when full; the glide helpers are also
   duplicated — promote both to `dsp/` when a third mono synth appears.
+  **Do not dedupe before SEQUELS changes** (tried and withdrawn
+  2026-12-31): a slide into the SAME pitch emits on, on, off — the last
+  two on one frame — and the recorder's TIE writes exactly that. The
+  duplicate stack entry is what absorbs the off and holds the note; with
+  dedupe the voice releases as the tied step starts (RMS 0.377 → 0.077 on
+  monolog, 0.342 → 0.103 on polyticks mono). The order is: SEQUELS sends
+  neither the off nor the second on when the held slide note is the note
+  played (DISCHORD's common-tone rule), then the stacks dedupe. The first
+  step changes what a tied repeat sounds like with legato off (no
+  retrigger) — ear QA. Until then a pitch struck twice by two sources and
+  released once stays held.
+- **Polyticks in POLY mode cuts a same-pitch tie** (found 2026-12-31, same
+  cause): `polyNoteOn` ignores a pitch already held, then the on-on-off's
+  off releases it — the tied step decays instead of holding. The SEQUELS
+  change above fixes it at the source.
 - `KeyboardController`/`MidiInputPort` reuse one mutable `MidiEvent` — any
   consumer that stores or defers an event must copy fields
   (sequencer-controller does, with a comment).
-- SEQUELS (`seq-processor.js`) and DISCHORD (`dischord-processor.js`) still
-  measure the next-onset distance from the scheduler TICK
-  (`samplesToNextStep = (1 + schedRaw − schedPos)·samplesPerStep`), not
-  from the step's grid boundary. On an immediate start the tick sits one
-  lookahead (24 ms) past the downbeat it stamps, so the FIRST step's gate /
-  strum clamp lands 24 ms early — a full-gate first note releases that
-  much short, once per play. RUDIMENT had the same formula and it cut ×16
-  ratchet tails; it now measures from `boundaryOnset` (2026-12-29). Port
-  the same two lines when either sequencer is next touched.
+- ~~SEQUELS and DISCHORD measured the next-onset distance from the
+  scheduler TICK, so the first step of an immediate start had its gate /
+  strum clamp 24 ms early.~~ *(Fixed 2026-12-31. Not RUDIMENT's literal
+  formula, which could move steady-state offs by a frame: the tick-relative
+  distance stays and gains the whole frames the tick was LATE, measured
+  from where the step was due, its own swing included — 0 for a tick on
+  time. At gate 100 the first off moves +1151 frames (6127 → 7278 at
+  120 BPM) and the first gate is 5998 frames like every other; a start
+  armed inside the lookahead gains what it was short (+551 at 600 frames
+  ahead). DISCHORD's first chord also gets its full STRUM (40 ms at
+  120 BPM: ons +305 / +610 / +915). After the first step, 300 random
+  16-bar runs per device are event-for-event identical to before.)*
 - A tempo INCREASE between two steps can stamp the next step's first
   events before the previous step's already-written tail (the limit is
   computed at emit time with the old step length). The ring is FIFO, so

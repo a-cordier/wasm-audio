@@ -105,13 +105,6 @@ namespace Oscillator {
 			return computeRandomValue() * Constants::twoPi;
 		}
 
-		// Restart with a start phase scaled by drift: 0 restarts at zero (and
-		// leaves the RNG untouched, so a drift-free patch is fully repeatable),
-		// 1 spreads the start phase over the whole cycle.
-		void resetWithDrift(float drift) {
-			reset(drift > 0.f ? drift * randomPhase() : 0.f);
-		}
-
 		void setMode(Mode newMode) {
 			mode = newMode;
 		}
