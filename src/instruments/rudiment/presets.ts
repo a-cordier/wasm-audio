@@ -130,4 +130,22 @@ export const RudimentPresets: PresetEntry[] = [
       { bpm: 118 }
     ),
   },
+  {
+    // Four bars of the Amen break, for BEATNIK's AMEN kit: CLAP plays the
+    // ghost snares, CH and RIDE alternate two hat chops. One string per bar.
+    name: "AMEN",
+    state: state(
+      [
+        pattern(0, 64, {
+          KICK:  "X.x.......Xx...." + "X.x.......Xx...." + "X.x.......X....." + "..Xx......X.....",
+          SNARE: "....X.......X..." + "....X.......X..." + "....X.........X." + "....X.........X.",
+          CLAP:  ".......x.x.....x" + ".......x.x.....x" + ".......x.x......" + ".x.....x.x......",
+          CH:    "X...X...X...X..." + "X...X...X...X..." + "X...X...X...X..." + "X...X...X...X...",
+          RIDE:  "..x...x...x...x." + "..x...x...x...x." + "..x...x...x...x." + "..x...x.......x.",
+          CRASH: "................" + "................" + "................" + "..........X.....",
+        }),
+      ],
+      { bpm: 138, swing: 12 }
+    ),
+  },
 ];

@@ -21,6 +21,7 @@
  * misaligns every parameter. Run: `npm run check:conventions`.
  */
 
+import { createHash } from "crypto";
 import { readdirSync, readFileSync, statSync, existsSync } from "fs";
 import { join } from "path";
 
@@ -237,6 +238,73 @@ for (const file of walk(SRC)) {
     failures.push(`px container breakpoint: ${file.slice(ROOT.length + 1)} uses ${m[1]} in a @container condition — use em so it rides --density`);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Shipped samples. A sample is addressed by the hash of its bytes, so a file
+// that is missing or was touched after the manifest was written only shows at
+// runtime, as a voice that falls back to its synth.
+
+// 1. Every manifest entry has its file in public/, byte for byte.
+const manifestSrc = readFileSync(join(SRC, "core/factory-samples.ts"), "utf-8");
+const samples = [...manifestSrc.matchAll(/{ id: "([0-9a-f]{64})", name: "([^"]+)", file: "([^"]+)" }/g)].map(
+  ([, id, name, file]) => ({ id, name, file }),
+);
+if (samples.length === 0) failures.push("factory-samples.ts: could not parse FACTORY_SAMPLES");
+for (const { id, name, file } of samples) {
+  const path = join(ROOT, "public", file);
+  if (!existsSync(path)) {
+    failures.push(`factory sample "${name}": public/${file} is missing`);
+  } else if (createHash("sha256").update(readFileSync(path)).digest("hex") !== id) {
+    failures.push(`factory sample "${name}": public/${file} does not match its id — run scripts/factory-samples.mjs`);
+  }
+}
+notes.push(`  samples: ${samples.length} factory files checked against their hashes`);
+
+// 2. BEATNIK's kit sounds: each one is in the manifest, its name fits the
+//    narrowest SOURCE LCD and is its own, and every voice has a family.
+const KIT_NAME_MAX = 7;
+const sampleNames = new Set(samples.map((s) => s.name));
+const beatnikFile = (file) => readFileSync(join(INSTRUMENTS, "beatnik", file), "utf-8");
+const soundsBody = beatnikFile("kit-sounds.ts").match(/const SOUNDS = {(.*?)\n} as const/s)?.[1] ?? "";
+const kitSounds = [...soundsBody.matchAll(/^\s*"([^"]+)": \["([^"]*)", "([^"]+)"\],$/gm)].map(
+  ([, sample, name, family]) => ({ sample, name, family }),
+);
+if (kitSounds.length === 0) failures.push("beatnik: could not parse SOUNDS in kit-sounds.ts");
+if (kitSounds.length !== (soundsBody.match(/\[/g) ?? []).length) {
+  failures.push("beatnik: a SOUNDS entry in kit-sounds.ts is not on one line — the kit check would skip it");
+}
+const kitNames = new Set();
+for (const { sample, name } of kitSounds) {
+  if (!sampleNames.has(sample)) failures.push(`beatnik: kit sound "${sample}" is not in factory-samples.ts`);
+  if (name.length === 0 || name.length > KIT_NAME_MAX) {
+    failures.push(`beatnik: kit sound name "${name}" must be 1 to ${KIT_NAME_MAX} characters (the SOURCE LCD)`);
+  }
+  if (kitNames.has(name)) failures.push(`beatnik: two kit sounds are named "${name}"`);
+  kitNames.add(name);
+}
+const voicesBody = beatnikFile("types/beatnik-notes.ts").match(/DRUM_VOICES[^=]*=\s*\[([^\]]*)\]/)?.[1] ?? "";
+const drumVoices = [...voicesBody.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+if (drumVoices.length === 0) failures.push("beatnik: could not parse DRUM_VOICES in beatnik-notes.ts");
+for (const voice of drumVoices) {
+  if (!kitSounds.some((k) => k.family === voice)) failures.push(`beatnik: no kit sound in the "${voice}" family`);
+}
+notes.push(`  beatnik: ${kitSounds.length} kit sounds in the manifest, ${drumVoices.length} voice families covered`);
+
+// 3. The kits and the factory presets only reference shipped samples.
+const kitRefs = [...beatnikFile("presets.ts").matchAll(/kitRef\("([^"]+)"\)/g)].map((m) => m[1]);
+if (kitRefs.length === 0) failures.push("beatnik: could not find the AMEN kit's samples in presets.ts");
+for (const sample of kitRefs) {
+  if (!sampleNames.has(sample)) failures.push(`beatnik: presets.ts plays "${sample}", which is not in factory-samples.ts`);
+}
+const sampleIds = new Set(samples.map((s) => s.id));
+let presetRefs = 0;
+for (const file of walk(join(SRC, "core/factory-presets"))) {
+  for (const [, id] of readFileSync(file, "utf-8").matchAll(/"id": "([0-9a-f]{64})"/g)) {
+    if (!sampleIds.has(id)) failures.push(`${file.slice(ROOT.length + 1)}: sample ${id.slice(0, 12)}… is not in factory-samples.ts`);
+    presetRefs++;
+  }
+}
+notes.push(`  samples: ${kitRefs.length} kit and ${presetRefs} factory preset references resolve`);
 
 console.log("PARAM_COUNT alignment + template registration:");
 for (const n of notes) console.log(n);

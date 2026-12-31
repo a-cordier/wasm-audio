@@ -31,6 +31,7 @@ import { SIDE_DOOR_SESSION } from "./factory-presets/side-door";
 import { COLD_FRONT_SESSION } from "./factory-presets/cold-front";
 import { NIUN_SESSION } from "./factory-presets/niun";
 import { BOTH_WAYS_SESSION } from "./factory-presets/both-ways";
+import { AMEN_SESSION } from "./factory-presets/amen";
 
 export const INIT_PRESET_ID = "init";
 export const INIT_PRESET_NAME = "INIT";
@@ -47,6 +48,7 @@ const FACTORY_SOURCES: Array<{ id: string; name: string; session: unknown }> = [
   { id: "factory-cold-front", name: "COLD FRONT", session: COLD_FRONT_SESSION },
   { id: "factory-niun", name: "NIUN", session: NIUN_SESSION },
   { id: "factory-both-ways", name: "BOTH WAYS", session: BOTH_WAYS_SESSION },
+  { id: "factory-amen", name: "AMEN", session: AMEN_SESSION },
 ];
 
 let factoryCache: AppPreset[] | null = null;
