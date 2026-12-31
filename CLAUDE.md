@@ -267,7 +267,17 @@ presets and exports all read the rest value while engine and panel follow
 the sweep. A module `park()`s when it stops writing (hold kept; a value
 that moved while parked is a real edit and becomes the new rest) and
 `release()`s on retarget/eject (the param is an ordinary setting again,
-wherever the motion left it). `openPreset` is a deliberate switch: queued (latest wins),
+wherever the motion left it). **A control id that can change what it
+writes says so**: the device dispatches `CONTROL_MAP_CHANGED`
+(`core/types.ts`) the moment its map moves — BEATNIK when a voice enters
+or leaves sample mode — and the directory, which listens from register
+to unregister, has every hold on that device diff its next write again.
+New leaves JOIN the hold with the value they held before the automation
+reached them; the old ones stay held at their rest, so the way back is
+covered. Leaves one write moved together are a group, and a parked edit
+is adopted group by group. Any new device whose `handleControlChange`
+routes by mode does the same, or its sweeps are saved through the leaf
+the hold never learnt. `openPreset` is a deliberate switch: queued (latest wins),
 transport stopped, board blacked out (`MixerEngine.setBlackout` — a stage
 after the master meter, never state), `teardownRack` (modules first) via
 `unmountSlot(…, {silent})`, `restoreSession(session, fromPreset)`,

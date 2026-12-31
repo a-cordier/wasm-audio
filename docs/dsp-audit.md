@@ -77,13 +77,12 @@ before acting on old line numbers.
   - Two read heads per voice: a third trigger inside the 3 ms fade cuts
     the head still fading. Sixteen ratchet sub-hits on a 16th stay above
     3 ms apart up to about 310 BPM, so it takes a flam by hand to hear.
-  - An automation hold learns ONE state leaf per address, and TUN/TON,
-    DEC and LVL write a different leaf in sample mode. Changing a voice's
-    source under a running MOTION leaves the new leaf unheld: the sweep
-    dirties the preset and is saved, and the old leaf keeps its
-    flip-moment value on release. The fix belongs in
-    `ParamDirectory.automate` (relearn when a write moves a leaf the
-    hold does not know), not in BEATNIK.
+  - A voice whose source changed under a running MOTION holds both its
+    synth value and its sample value at rest (fixed: `CONTROL_MAP_CHANGED`
+    and the directory's relearn). What is left is `release()`'s own rule:
+    on retarget or eject both become ordinary settings wherever the sweep
+    left them, the one that is not playing included, where no knob shows
+    it.
   - A loaded file cannot be taken off a device: the pool only sheds its
     oldest unused entry past 32. A decode failure leaves the bytes in
     the sample store, as on GRAINFIELD.

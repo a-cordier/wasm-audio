@@ -159,6 +159,16 @@ export interface Learnable {
 }
 
 /**
+ * Fired on a Learnable plugin (an EventTarget) when what a control id writes
+ * in its state has changed: BEATNIK's TUN, DEC and LVL move between a voice's
+ * synth values and its sample's when the voice changes source. The
+ * ParamDirectory listens, and automation holds on that device learn their
+ * address again — without it a control that moved keeps protecting its old
+ * state field and the sweep is saved through the new one.
+ */
+export const CONTROL_MAP_CHANGED = "control-map-changed";
+
+/**
  * Plugins whose persistence must be scoped to the hosting slot implement this;
  * the host calls setSlotId before init() so state loads under the right key.
  */
