@@ -225,6 +225,10 @@ function fft(re, im) {
   }
 }
 
+// The envelope readout: RMS per slice from the strike on.
+const SLICE_SECONDS = 0.01;
+const SLICES = 10;
+
 const BANDS = [[0, 60], [60, 150], [150, 500], [500, 2000], [2000, 8000], [8000, Infinity]];
 
 function analyze(x, sr = SR) {
@@ -240,12 +244,7 @@ function analyze(x, sr = SR) {
     for (let i = from; i < Math.min(to, x.length); i++) sum += x[i] * x[i];
     return Math.sqrt(sum / (to - from));
   };
-  // 2 ms RMS windows: how long from the loudest until 20 dB under it.
-  const w = Math.round(0.002 * sr);
-  const env = [];
-  for (let i = 0; i + w <= x.length; i += w) env.push(rms(i, i + w));
-  const loudest = env.indexOf(Math.max(...env));
-  const fallen = env.findIndex((r, i) => i > loudest && r < env[loudest] * 0.1);
+  const slice = Math.round(SLICE_SECONDS * sr);
 
   const re = new Float64Array(FFT_SIZE);
   const im = new Float64Array(FFT_SIZE);
@@ -261,7 +260,7 @@ function analyze(x, sr = SR) {
     peakMs: (peakAt / sr) * 1000,
     rms50: rms(0, Math.round(0.05 * sr)),
     rms200: rms(0, Math.round(0.2 * sr)),
-    fall20: fallen < 0 ? NaN : (fallen - loudest) * 2,
+    slices: Array.from({ length: SLICES }, (_, k) => rms(k * slice, (k + 1) * slice)),
     bands,
   };
 }
@@ -283,7 +282,7 @@ function summarize(hits) {
     peakMs: median(of("peakMs")),
     rms50: median(of("rms50").map(toDb)),
     rms200: median(of("rms200").map(toDb)),
-    fall20: median(of("fall20")),
+    slices: Array.from({ length: SLICES }, (_, k) => median(hits.map((h) => toDb(h.slices[k])))),
     bands: bands.map((e) => 10 * Math.log10(e / total + 1e-12)),
   };
 }
@@ -300,7 +299,7 @@ function header(title) {
   console.log(`\n== ${title} ==`);
   console.log(
     "".padEnd(18) + "peak med".padStart(9) + "max".padStart(7) + "at ms".padStart(7) +
-    "rms50".padStart(8) + "rms200".padStart(8) + "-20dB ms".padStart(10) +
+    "rms50".padStart(8) + "rms200".padStart(8) +
     "   band share dB: <60 60-150 150-500 .5-2k 2-8k >8k"
   );
 }
@@ -308,7 +307,7 @@ function header(title) {
 function row(name, m) {
   console.log(
     name.padEnd(18) + cell(m.peak, 9) + cell(m.peakMax, 7) + cell(m.peakMs, 7) +
-    cell(m.rms50, 8) + cell(m.rms200, 8) + cell(m.fall20, 10, 0) +
+    cell(m.rms50, 8) + cell(m.rms200, 8) +
     "   " + m.bands.map((b) => cell(b, 5, 0)).join("")
   );
 }
@@ -319,16 +318,27 @@ function kitTable(name, overrides, velocity) {
   for (const v of VOICES) row(v, measure(params, [v], velocity));
 }
 
+// One knob at a time over INIT, everything else at its default.
+function sweep(voice, name, values) {
+  header(`INIT ${voice.toLowerCase()}, ${name} sweep, velocity 127, ${HITS} hits (dBFS)`);
+  for (const raw of values) row(`${name} ${raw}`, measure(paramsOf({ [`${voice}_${name}`]: raw }), [voice], 127));
+}
+
+function envelopeTable(voices) {
+  const ms = SLICE_SECONDS * 1000;
+  console.log(`\n== INIT envelope, velocity 127: RMS per ${ms} ms slice, median of ${HITS} hits (dBFS) ==`);
+  console.log("from ms".padEnd(18) + Array.from({ length: SLICES }, (_, k) => cell(k * ms, 7, 0)).join(""));
+  for (const v of voices) {
+    console.log(v.padEnd(18) + measure(paramsOf(), [v], 127).slices.map((r) => cell(r, 7)).join(""));
+  }
+}
+
 // PUNCH, DRIVE, and whether every hit is the same hit: the largest difference
 // between any sample of any hit and the same sample of the first.
 const IDENTITY_HITS = 8;
 function kickSection() {
-  const sweep = (name, values) => {
-    header(`INIT kick, ${name} sweep, velocity 127, ${HITS} hits (dBFS)`);
-    for (const raw of values) row(`${name} ${raw}`, measure(paramsOf({ [`KICK_${name}`]: raw }), ["KICK"], 127));
-  };
-  sweep("PUNCH", [0, 40, 70, 100, 127]);
-  sweep("DRIVE", [0, 32, 64, 96, 127]);
+  sweep("KICK", "PUNCH", [0, 40, 70, 100, 127]);
+  sweep("KICK", "DRIVE", [0, 32, 64, 96, 127]);
 
   const [first, ...rest] = Array.from(renderHits(paramsOf(), ["KICK"], 127, IDENTITY_HITS), (x) => x.slice());
   let worst = 0;
@@ -394,6 +404,12 @@ if (flags.targets) {
   }
 
   kickSection();
+
+  sweep("SNARE", "SNAP", [0, 32, 70, 100, 127]);
+  sweep("SNARE", "DECAY", [0, 55, 100, 127]);
+  sweep("CLAP", "TONE", [0, 60, 127]);
+  sweep("CLAP", "DECAY", [0, 50, 100, 127]);
+  envelopeTable(["SNARE", "CLAP"]);
 }
 
 if (flags.wav) {

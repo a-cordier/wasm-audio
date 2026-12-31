@@ -803,7 +803,12 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   drift. `VOICE_TRIM` × `OUT_GAIN` in `_mix` is the ONE place a voice's
   level is set (main sum and separate outs alike). Tune a drum to its
   MEDIAN peak; never tune a free-running noisy voice (the metal banks) by
-  peak — it swings up to 9 dB from hit to hit.
+  peak — it swings up to 9 dB from hit to hit. **Judge a revoice at
+  EQUAL PEAK by its RMS over the first 50 ms**, against the voice it
+  replaces, before anyone listens: a transient added to a peak-tuned
+  voice takes the trim down and the body with it (the first snare build
+  lost 2 dB that way) unless something bounds the peak — the snare and
+  clap saturators, ahead of velocity so the colour never moves.
 - Full findings ledger + deferred DSP work: `docs/dsp-audit.md`.
 - External technique lookup: `docs/dsp-references/` — digests of dspguide.com
   (filters, FFT, precision) and musicdsp.org Synthesis (57 entries, comment
