@@ -17,6 +17,9 @@
 export enum LeatherfaceEvent {
   /** A clock or blade param changed (detail: { clock, blades }, whole). */
   PARAMS = "leatherface:params",
+  /** The clock the device runs on started, stopped or changed tempo, the
+   * master's or its own (detail: { running, bpm }). */
+  CLOCK = "leatherface:clock",
   /** Pattern cells or its length changed (read the controller for them;
    * detail: { replaced }, true when another pattern took the old one's place). */
   PATTERN = "leatherface:pattern",

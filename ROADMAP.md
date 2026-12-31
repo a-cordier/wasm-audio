@@ -1211,7 +1211,7 @@ by the owner's eye and ear on 2026-12-30. Left open:
 
 ## Phase 10 — the effects learn to cut
 
-### 32. [ ] LEATHERFACE — STUTTER learns more cuts, and a pattern
+### 32. [x] LEATHERFACE — STUTTER learns more cuts, and a pattern — done 2026-12-31
 The owner's read: chance mode is right, and it wants company — a stepper
 in the spirit of Glitch, more effects, and odds per effect. Renamed at
 the end, because it chainsaws the input.
@@ -1239,8 +1239,9 @@ PEAK and SOURCE were added in its place) · 5 CRUSH + GATE · 6 SHUFFLE (a set o
 pick was cut on the owner's call before it was built) + STRETCH + SAW ·
 7 patterns + SONG (PAT ×8; a mute rests the pattern and the rolls, TRIG
 stays live; five STEP fills among the device presets) · 8 the rename
-(`RENAMED_PLUGINS`). All eight are built (2026-12-30); the box stays open
-until the owner's ear and eye have passed them.
+(`RENAMED_PLUGINS`) · 9 sync and play (a panel SYNC, on by default: the
+device rests when the master stops; unsynced it has its own play and BPM).
+All nine are built and passed by the owner's ear and eye (2026-12-31).
 
 **Not taken from Glitch**: its delay and distortion (ECHO and DRIVE
 exist), per-effect filter/pan/volume, scenes on MIDI notes, a colour per

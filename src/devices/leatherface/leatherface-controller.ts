@@ -26,6 +26,7 @@ import {
   createLeatherfaceState,
   patternIndex,
   PeakSource,
+  tempo,
 } from "./types/leatherface-state";
 import { LeatherfaceEvent } from "./types/leatherface-event";
 import { BUILT_BLADES, BladeStepper } from "./blades";
@@ -52,6 +53,10 @@ import {
 
 type ControlHandler = (value: number) => void;
 
+/** From play to the first step, as the transport has it: time for the messages
+ * to reach the worklet before the frame they name. */
+const START_LEAD_S = 0.025;
+
 /** Everything but the patterns, which live in the shared buffer. */
 type Settings = Omit<LeatherfaceState, "patterns">;
 
@@ -63,9 +68,11 @@ const rawValues = (section: Record<string, { value: number }>) =>
  * LEATHERFACE — clock-synced glitch cuts (Niun Niggung pass, item 17; blades and
  * the drawn pattern, item 32). 100% wet like every send/return device. The DSP lives in leatherface-processor.js;
  * this is the thin main-thread half: raw 0..127 state over the port, plus
- * the ClockObserver feed (the first effect to take the instrument-LFO
- * __clock path — the processor derives beats itself, so the grid costs no
- * tick messages). The pattern is the exception to "over the port": it sits in
+ * the clock the engine hears (the instrument-LFO __clock path — the processor
+ * derives beats itself, so the grid costs no tick messages). With SYNC on that
+ * is the master's, off the ClockObserver feed, and the device rests while the
+ * master is stopped; off, it is an anchor and a BPM of the device's own, and it
+ * rests until play. The pattern is the exception to "over the port": it sits in
  * a SharedArrayBuffer both sides hold. TRIG is the first edge-detecting learnable: a hardware
  * momentary sends 127 then 0 as plain CC values, so handleControlChange
  * fires on the rise across 64 and swallows the release.
@@ -93,8 +100,12 @@ export class LeatherfaceController
   private state: Settings;
   private readonly pattern = new LeatherfacePatternBuffer();
   private controlHandlers = new Map<ControlID, ControlHandler>();
-  // observe() may fire before init() creates the node — replayed there.
-  private lastClock: { anchor: TransportAnchor; playing: boolean } | null = null;
+  /** The master, as last heard: kept while SYNC is off, to rejoin it. */
+  private master = { anchor: { contextTime: 0, bpm: 120, startFrame: 0 }, playing: false };
+  /** Beat 0 of the device's own clock. Its tempo is `clock.bpm`. */
+  private ownStart = 0;
+  /** What `__run` last said, null = nothing yet. */
+  private told: boolean | null = null;
   private lastTrigRaw = new Map<BladeName, number>();
   /** Routing, not state (item 30): inserted on a feeder vs on its SEND loop. */
   private insertedFlag = false;
@@ -125,13 +136,16 @@ export class LeatherfaceController
         selected: this.selectedPattern,
         key: this.peakListener.buffer,
         inserted: this.insertedFlag,
+        resting: true, // until __run
       },
     });
     this.node.port.onmessage = (e) => this.onWorkletMessage(e.data);
     this.input.connect(this.node);
     this.node.connect(this.output);
     this.peakListener.listen(this.state.peakSource?.id ?? null);
-    if (this.lastClock) this.onClock(this.lastClock.anchor, this.lastClock.playing);
+    // observe() may have fired before there was a node.
+    this.told = null;
+    this.syncClock();
   }
 
   private onWorkletMessage(message: { type: string; index: number; muted: boolean }) {
@@ -149,13 +163,8 @@ export class LeatherfaceController
 
   /** ClockObserver — fires on observe, start, stop and every tempo change. */
   onClock(anchor: TransportAnchor, playing: boolean): void {
-    this.lastClock = { anchor, playing };
-    this.node?.port.postMessage({
-      type: "__clock",
-      anchorFrame: anchor.startFrame,
-      bpm: anchor.bpm,
-      playing,
-    });
+    this.master = { anchor, playing };
+    if (this.synced) this.syncClock();
   }
 
   connectAudio(destination: AudioNode): void {
@@ -231,11 +240,13 @@ export class LeatherfaceController
   }
 
   setState(newState: unknown) {
-    this.state = this.adopt(createLeatherfaceState(newState as StoredLeatherfaceState));
+    const { sync, bpm, run } = this.state.clock;
+    this.state = this.adopt(createLeatherfaceState(newState as StoredLeatherfaceState, { sync, bpm, run }));
     if (this.node) this.peakListener.listen(this.state.peakSource?.id ?? null);
     this.syncParams();
     this.syncPattern();
     this.setMuteAt(false);
+    this.reclock({ sync: sync.value === 1, bpm: bpm.value, run: run.value === 1 });
     this.dispatch(LeatherfaceEvent.BLEND, { ...this.state.blend });
     this.dispatchEvent(new Event(MIX_CHANGED));
     this.dispatchParams();
@@ -279,6 +290,98 @@ export class LeatherfaceController
   setDiv(value: number) {
     this.state.clock.div.value = value;
     this.applyParams();
+  }
+
+  // --- What drives the device: the master, or its own play and BPM ---
+
+  private get synced(): boolean {
+    return this.state.clock.sync.value === 1;
+  }
+
+  /** Is the transport it follows playing? */
+  get running(): boolean {
+    return this.synced ? this.master.playing : this.state.clock.run.value === 1;
+  }
+
+  /** The tempo in force. */
+  get bpm(): number {
+    return this.synced ? this.master.anchor.bpm : this.state.clock.bpm.value;
+  }
+
+  /** Off, nothing is heard: the device takes the clock over as it stands, and
+   * goes on if it was going. On, it joins the master where the master is. */
+  setSync(on: boolean) {
+    if (on === this.synced) return;
+    const { sync, bpm, run } = this.state.clock;
+    if (!on) {
+      this.ownStart = this.master.anchor.contextTime;
+      bpm.value = this.master.anchor.bpm;
+      run.value = this.master.playing ? 1 : 0;
+    }
+    sync.value = on ? 1 : 0;
+    this.syncClock(on);
+    this.dispatchParams();
+  }
+
+  /** Play, from step 1, or stop. */
+  setRun(on: boolean) {
+    if (this.synced || on === this.running) return;
+    this.state.clock.run.value = on ? 1 : 0;
+    if (on) this.startOwn();
+    else this.syncClock();
+    this.dispatchParams();
+  }
+
+  setBpm(value: number) {
+    if (this.synced) return;
+    const bpm = tempo(value);
+    if (bpm === this.bpm) return;
+    this.retimeOwn(this.bpm, bpm);
+    this.state.clock.bpm.value = bpm;
+    this.syncClock();
+    this.dispatchParams();
+  }
+
+  private startOwn() {
+    if (this.audioContext.state === "suspended") void this.audioContext.resume();
+    this.ownStart = this.audioContext.currentTime + START_LEAD_S;
+    this.syncClock(true);
+  }
+
+  /** The beat it is on stays the beat it is on (the transport's setBpm). */
+  private retimeOwn(from: number, to: number) {
+    const now = this.audioContext.currentTime;
+    this.ownStart = now - ((now - this.ownStart) * from) / to;
+  }
+
+  /** After a state load. A device that ran on its own clock and still does
+   * keeps its place; one that now does starts. */
+  private reclock(was: { sync: boolean; bpm: number; run: boolean }) {
+    if (this.synced || !this.running) {
+      this.syncClock(this.synced !== was.sync);
+    } else if (!was.sync && was.run) {
+      this.retimeOwn(was.bpm, this.bpm);
+      this.syncClock();
+    } else {
+      this.told = null; // off the master's run, if it was on it
+      this.startOwn();
+    }
+  }
+
+  /** The clock in force, for the engine. `swapped`: it is another one than
+   * before, so the grid is as well. A start names its frame; joining a clock
+   * already under way takes the next step, wherever in the loop that is. */
+  private syncClock(swapped = false) {
+    const { running, bpm } = this;
+    const { sampleRate, currentTime } = this.audioContext;
+    const startFrame = this.synced ? this.master.anchor.startFrame : Math.round(this.ownStart * sampleRate);
+    this.node?.port.postMessage({ type: "__clock", anchorFrame: startFrame, bpm, playing: running, swapped });
+    if (running !== this.told) {
+      this.told = running;
+      const ahead = startFrame > currentTime * sampleRate;
+      this.node?.port.postMessage({ type: "__run", on: running, frame: running && ahead ? startFrame : 0 });
+    }
+    this.dispatch(LeatherfaceEvent.CLOCK, { running, bpm });
   }
 
   /** A blade's odds per step — CHANCE mode's decider. */
@@ -346,14 +449,14 @@ export class LeatherfaceController
    * With a frame: the worklet lands the pattern's first step on the first step
    * boundary at or past it, and only its word makes it the selected one. The
    * pattern that plays already keeps its phase, and calls off a switch on its
-   * way. Without one, or with the master stopped: selected here and now,
+   * way. Without one, or with the device at rest: selected here and now,
    * heard from the next step on, wherever in the loop that is.
    */
   selectPatternAt(index: number, frame = 0): void {
     const pattern = patternIndex(index);
     if (pattern === this.selectedPattern) {
       if (this.target !== null) this.syncPattern();
-    } else if (frame > 0 && this.lastClock?.playing) {
+    } else if (frame > 0 && this.running) {
       this.target = pattern;
       this.node?.port.postMessage({ type: "__pattern_at", index: pattern, frame });
     } else {
@@ -365,7 +468,7 @@ export class LeatherfaceController
   /** Rests both deciders; TRIG stays live. On the first step boundary at or
    * past `frame`, else at once. */
   setMuteAt(muted: boolean, frame = 0): void {
-    const at = this.lastClock?.playing ? frame : 0;
+    const at = this.running ? frame : 0;
     this.node?.port.postMessage({ type: "__mute", muted, frame: at });
   }
 
