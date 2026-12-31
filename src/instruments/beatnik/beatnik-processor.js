@@ -16,7 +16,7 @@
 
 import { createMidiDrain } from "./worklet-drain.js";
 
-// BEATNIK — 6 one-shot analog-modeled drum voices, pure-JS engine.
+// BEATNIK — nine one-shot analog-modeled drum voices, pure-JS engine.
 // Triggers land SAMPLE-ACCURATELY inside the block: frame-stamped events keep
 // their in-block offset (live events play at sample 0). Other instruments
 // apply events at block start (constant ≤2.9 ms quantum, see docs/dsp-audit.md)
@@ -135,7 +135,7 @@ class HalfBandDecimator {
 }
 
 // Trigger-time params SNAP (fresh-voice rule: attacks stay percussive); only
-// the six LEVELs smooth per sample (~10 ms one-pole against knob zipper).
+// the nine LEVELs smooth per sample (~10 ms one-pole against knob zipper).
 const LVL_ALPHA = 1 - Math.exp(-1 / (0.01 * sampleRate));
 
 // Kick: a two-stage pitch envelope (a fast knock over a slow sag), a body that
@@ -167,7 +167,7 @@ const SN_BP = (() => {
   return { b0: alpha / a0, a1: (-2 * Math.cos(w0)) / a0, a2: (1 - alpha) / a0 };
 })();
 
-// Clap: three re-strikes 11 ms apart (fast chop ~45 ms T60), then the tail.
+// Clap: three strikes 11 ms apart (fast chop ~45 ms T60), then the tail.
 const CLAP_SPACING = Math.round(0.011 * sampleRate);
 const CLAP_STRIKE_K = decayK(0.045);
 
@@ -212,8 +212,8 @@ const flush = (v) => (v > -1e-15 && v < 1e-15 ? 0 : v);
 const ENV_FLOOR = 1e-4;
 
 // One metallic bank: six free-running polyBLEP squares through fixed
-// bandpass + highpass stages. Instantiated per VOICE (constructor only —
-// process() stays allocation-free). Hats migrate onto this in a later batch.
+// bandpass + highpass stages. Instantiated per VOICE — CH, OH, ride, crash
+// (constructor only — process() stays allocation-free).
 class MetalBank {
   constructor(bpF, bpQ, hpF) {
     this._phases = new Float64Array(6);
@@ -336,7 +336,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._sZ2 = 0;
     this._sNoise = makeNoise(0x5ead00d5);
 
-    // CLAP — noise → resonant bandpass, 3 re-strikes then an exp tail.
+    // CLAP — noise → resonant bandpass, 3 strikes then an exp tail.
     this._cActive = false;
     this._cEnv = 0;
     this._cK = 0;
@@ -785,7 +785,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
         this._tPEnv *= TOM_PITCH_K;
         this._tNEnv *= TOM_NOISE_K;
         this._tEnv *= this._tAmpK;
-        // Mild exponential pitch envelope (4 st). At ≤ ~320 Hz and a pre-gain
+        // Mild exponential pitch envelope (4 st). At ≤ ~405 Hz and a pre-gain
         // of 1.2 the shaped harmonics die out far below Nyquist, so this
         // waveshaper runs at 1x (the kick's DRIVE is the one that needs 2x).
         const f = this._tF0 * Math.pow(2, (4 * this._tPEnv) / 12);

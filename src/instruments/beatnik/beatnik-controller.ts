@@ -35,7 +35,7 @@ import {
   PresetEntry,
 } from "../../core/types";
 
-// Every param is a continuous knob, so one table drives the whole control
+// Every continuous knob sits in one table, which drives the whole control
 // plane: panel setters, MIDI-learn, automation and syncParams all converge on
 // setControl() — the single gate for external writes.
 interface ControlSpec {
@@ -61,7 +61,7 @@ const AUX_ORDER: DrumVoice[] = ["kick", "snare", "clap", "ch", "oh", "tom", "rim
 const PAD_VELOCITY = 100;
 
 /**
- * BEATNIK: 6-voice analog-modeled drum synth. One-shot voices — note-ons
+ * BEATNIK: 9-voice analog-modeled drum synth. One-shot voices — note-ons
  * trigger, note-offs are ignored (tails always ring out; sequels' GATE has no
  * effect by design, like any drum machine).
  */
