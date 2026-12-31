@@ -54,6 +54,10 @@ export class BeatnikNode extends WasmProcessorNode implements MidiTarget {
       paramBuffer: this.params.buffer,
       midiBuffer: this.midiRing.buffer,
     });
+
+    // The worklet hands replaced samples back (__sample_released) to be dropped
+    // here. A port without a handler never starts: it would queue them forever.
+    this.port.onmessage = () => {};
   }
 
   receive(event: MidiEvent): void {

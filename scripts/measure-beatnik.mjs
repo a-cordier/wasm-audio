@@ -570,6 +570,13 @@ function checkSamples() {
   release("retrigger 10 ms in",
     take(paramsOf(full("KICK")), { samples: { KICK: held }, hits: [["KICK", 0], ["KICK", ten]], seconds: 0.1 })[0][0],
     ten, 2 * slope(HZ), clean("KICK", held), ten);
+  // Three hits 1 ms apart: the first head is still fading when the third lands.
+  const ms = Math.round(0.001 * SR);
+  const burst = (n) => maxStep(take(paramsOf(full("KICK")), {
+    samples: { KICK: held }, hits: Array.from({ length: n }, (_, k) => ["KICK", k * ms]), seconds: 0.1,
+  })[0][0], 1, n * ms + FADE + BLOCK);
+  const [two, three] = [burst(2), burst(3)];
+  check("three hits 1 ms apart, against two", three <= two, `largest step ${three.toFixed(5)}, two hits ${two.toFixed(5)}`);
   const swapAt = 4 * BLOCK; // messages land between blocks
   const other = [sine(200, 1, AMP)];
   release("__sample swap mid-ring",

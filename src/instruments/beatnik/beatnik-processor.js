@@ -419,6 +419,7 @@ const SMP_HOLD = Math.round(0.005 * sampleRate); // frames at full level before 
 const SMP_RAW_PER_ST = 5; // TUNE: raw steps per semitone around 64...
 const SMP_ST_MAX = 12; // ...and its reach, either way
 const SMP_DECAY_OFF = 127; // raw DECAY that means the whole sample
+const MAX_RETIRED = 32; // replaced samples waiting for their last head to fade
 
 // One read head over a buffer. It holds its own references, so a head fading
 // out keeps reading the sample it started on after its voice holds another.
@@ -443,6 +444,14 @@ class SampleHead {
   // Whether it has rendered anything since `start`.
   get started() {
     return this._pos > 0;
+  }
+
+  get fadeLeft() {
+    return this._fadeLeft;
+  }
+
+  reads(sample) {
+    return this.active && this._bufL === sample.left;
   }
 
   start(sample, rate, envK, gain) {
@@ -511,7 +520,8 @@ class SampleHead {
   }
 }
 
-// A voice's sample side: the sample it holds, one head playing, one fading out.
+// A voice's sample side: the sample it holds, one head playing, two fading out —
+// a third trigger inside a fade must not cut the head still fading.
 class SampleVoice {
   constructor() {
     this.sample = null; // { left, right, frames }; null = the voice plays its synth
@@ -519,11 +529,16 @@ class SampleVoice {
     this.left = 0; // the frame last rendered
     this.right = 0;
     this._playing = new SampleHead();
-    this._fading = new SampleHead();
+    this._fading = [new SampleHead(), new SampleHead()];
   }
 
   get sounding() {
-    return this._playing.active || this._fading.active;
+    return this._playing.active || this._fading[0].active || this._fading[1].active;
+  }
+
+  // Whether a head still sounding reads this sample.
+  reads(sample) {
+    return this._playing.reads(sample) || this._fading[0].reads(sample) || this._fading[1].reads(sample);
   }
 
   // Swap what the next trigger plays. What sounds now fades out on its own buffer.
@@ -540,9 +555,13 @@ class SampleVoice {
 
   release() {
     if (!this._playing.active) return;
+    // The idle fading head takes over, else the one nearest silence.
+    const a = this._fading[0];
+    const b = this._fading[1];
+    const k = !a.active || (b.active && a.fadeLeft <= b.fadeLeft) ? 0 : 1;
     const head = this._playing;
-    this._playing = this._fading;
-    this._fading = head;
+    this._playing = this._fading[k];
+    this._fading[k] = head;
     this._playing.stop();
     head.release();
   }
@@ -550,7 +569,8 @@ class SampleVoice {
   drop() {
     this.sample = null;
     this._playing.stop();
-    this._fading.stop();
+    this._fading[0].stop();
+    this._fading[1].stop();
   }
 
   render(levelTarget) {
@@ -558,7 +578,8 @@ class SampleVoice {
     this.left = 0;
     this.right = 0;
     if (this._playing.active) this._add(this._playing);
-    if (this._fading.active) this._add(this._fading);
+    if (this._fading[0].active) this._add(this._fading[0]);
+    if (this._fading[1].active) this._add(this._fading[1]);
   }
 
   _add(head) {
@@ -710,6 +731,10 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     // Sample voices, in voice order.
     this._samples = Array.from({ length: VOICE_COUNT }, () => new SampleVoice());
     this._smpTgt = new Float64Array(VOICE_COUNT); // LEVEL targets
+    // Replaced samples, and the voice whose heads may still read each one.
+    this._retired = new Array(MAX_RETIRED).fill(null);
+    this._retiredVoice = new Int32Array(MAX_RETIRED);
+    this._retiredCount = 0;
 
     // Smoothed per-voice levels.
     this._lvlKick = 0;
@@ -728,15 +753,38 @@ class BeatnikProcessor extends AudioWorkletProcessor {
         this._midi = createMidiDrain(e.data.midiBuffer);
       } else if (e.data && e.data.type === "__sample") {
         const { voice, left, right, frames } = e.data;
-        this._samples[voice].hold({ left, right, frames });
+        this._swapSample(voice, { left, right, frames });
       } else if (e.data && e.data.type === "__sample_clear") {
-        this._samples[e.data.voice].hold(null);
+        this._swapSample(e.data.voice, null);
       } else if (e.data && e.data.type === "__dispose") {
         // Returning false from process() lets the node be garbage collected.
         this._alive = false;
         for (const voice of this._samples) voice.drop();
       }
     };
+  }
+
+  _swapSample(v, sample) {
+    const old = this._samples[v].sample;
+    this._samples[v].hold(sample);
+    // A full list leaves the sample to this thread's garbage collector.
+    if (old === null || this._retiredCount === MAX_RETIRED) return;
+    this._retired[this._retiredCount] = old;
+    this._retiredVoice[this._retiredCount++] = v;
+  }
+
+  // Hand replaced samples back to the main thread, so that this one never
+  // collects them. Transferring detaches the arrays: not while a head reads them.
+  _returnRetired() {
+    for (let k = this._retiredCount - 1; k >= 0; k--) {
+      const { left, right } = this._retired[k];
+      if (this._samples[this._retiredVoice[k]].reads(this._retired[k])) continue;
+      const last = --this._retiredCount;
+      this._retired[k] = this._retired[last];
+      this._retiredVoice[k] = this._retiredVoice[last];
+      this._retired[last] = null;
+      this.port.postMessage({ type: "__sample_released", left, right }, [left.buffer, right.buffer]);
+    }
   }
 
   // Drain note-ons due within this block into the pending list, keeping each
@@ -1005,6 +1053,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
 
   process(_inputs, outputs) {
     if (!this._alive) return false;
+    if (this._retiredCount > 0) this._returnRetired();
 
     const out = outputs[0];
     if (!this._params || !this._midi || !out) return true;
