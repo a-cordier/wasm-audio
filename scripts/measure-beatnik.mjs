@@ -23,8 +23,8 @@
 //   npm run measure:beatnik -- --wav <dir>     adds a folder of 16-bit WAVs
 //   node scripts/measure-beatnik.mjs <file>    measures another processor file
 //
-// Every figure covers HITS hits on one instance: several voices are noise or
-// free-running oscillators, so a single hit is not a level. Each hit starts
+// Every figure covers HITS hits on one instance: several voices are free-running
+// noise, so a single hit is not a level. Each hit starts
 // once the one before has fully decayed. Seeds are fixed — a re-run of the
 // same file prints the same numbers.
 import { readdirSync, readFileSync } from "node:fs";
@@ -110,14 +110,16 @@ const KITS = {
 const VOICES = ["KICK", "SNARE", "CLAP", "CH", "OH", "TOM", "RIM", "RIDE", "CRASH"];
 
 // The level contract: INIT, velocity 127, MEDIAN peak on the main output, dBFS.
-// The drums' figures are design targets. The metal voices' trims stay at 1 and
-// theirs are RECORDED values (a drift alarm, not a tuning target — their
-// peaks swing up to 9 dB from hit to hit, see the max column).
+// All nine are design targets. The metal voices start every hit from the same
+// phases, so theirs also hold for the MAX peak: a gap between the two means a
+// bank is running free again.
 const TARGET_TOLERANCE = 0.3;
 const TARGETS = {
   KICK: -4, SNARE: -5, CLAP: -6, TOM: -5, RIM: -7,
-  CH: -16.5, OH: -13.8, RIDE: -9.4, CRASH: -6.1,
+  CH: -10, OH: -10, RIDE: -10, CRASH: -7,
 };
+const METAL = ["CH", "OH", "RIDE", "CRASH"];
+const METAL_SWING_TOLERANCE = 0.1; // dB, max peak over median
 
 const paramsOf = (...overrides) => {
   const p = new Float32Array(PARAM_COUNT);
@@ -333,34 +335,52 @@ function envelopeTable(voices) {
   }
 }
 
-// PUNCH, DRIVE, and whether every hit is the same hit: the largest difference
-// between any sample of any hit and the same sample of the first.
+// Whether every hit is the same hit: the largest difference between any sample
+// of any hit and the same sample of the first.
 const IDENTITY_HITS = 8;
-function kickSection() {
-  sweep("KICK", "PUNCH", [0, 40, 70, 100, 127]);
-  sweep("KICK", "DRIVE", [0, 32, 64, 96, 127]);
-
-  const [first, ...rest] = Array.from(renderHits(paramsOf(), ["KICK"], 127, IDENTITY_HITS), (x) => x.slice());
+function identityRow(voice) {
+  const [first, ...rest] = Array.from(renderHits(paramsOf(), [voice], 127, IDENTITY_HITS), (x) => x.slice());
   let worst = 0;
   for (const hit of rest) {
     for (let i = 0; i < Math.max(first.length, hit.length); i++) {
       worst = Math.max(worst, Math.abs((hit[i] ?? 0) - (first[i] ?? 0)));
     }
   }
-  console.log(`\nINIT kick, ${IDENTITY_HITS} hits against the first: largest sample difference ${worst} (must be 0)`);
+  console.log(
+    `INIT ${voice.toLowerCase()}, ${IDENTITY_HITS} hits against the first: largest sample difference ${worst} (must be 0)`
+  );
+}
+
+function kickSection() {
+  sweep("KICK", "PUNCH", [0, 40, 70, 100, 127]);
+  sweep("KICK", "DRIVE", [0, 32, 64, 96, 127]);
+  console.log("");
+  identityRow("KICK");
+}
+
+function metalSection() {
+  for (const v of METAL) sweep(v, "TONE", [0, 32, 64, 96, 127]);
+  console.log("");
+  for (const v of METAL) identityRow(v);
 }
 
 function checkTargets() {
   console.log(`INIT, velocity 127, median peak over ${HITS} hits (dBFS, ±${TARGET_TOLERANCE} dB)`);
-  console.log("".padEnd(8) + "measured".padStart(10) + "target".padStart(9) + "diff".padStart(8));
+  console.log(`${METAL.join(", ")}: max peak within ${METAL_SWING_TOLERANCE} dB of the median`);
+  console.log("".padEnd(8) + "measured".padStart(10) + "target".padStart(9) + "diff".padStart(8) + "swing".padStart(8));
   const params = paramsOf();
   let misses = 0;
   for (const v of VOICES) {
-    const { peak } = measure(params, [v], 127);
+    const { peak, peakMax } = measure(params, [v], 127);
     const diff = peak - TARGETS[v];
-    const ok = Math.abs(diff) <= TARGET_TOLERANCE;
-    if (!ok) misses++;
-    console.log(v.padEnd(8) + cell(peak, 10, 2) + cell(TARGETS[v], 9, 2) + cell(diff, 8, 2) + (ok ? "" : "  MISS"));
+    const swing = peakMax - peak;
+    const levelOk = Math.abs(diff) <= TARGET_TOLERANCE;
+    const swingOk = !METAL.includes(v) || swing <= METAL_SWING_TOLERANCE;
+    if (!levelOk || !swingOk) misses++;
+    console.log(
+      v.padEnd(8) + cell(peak, 10, 2) + cell(TARGETS[v], 9, 2) + cell(diff, 8, 2) + cell(swing, 8, 2) +
+      (levelOk ? "" : "  MISS") + (swingOk ? "" : "  SWINGS")
+    );
   }
   console.log(misses ? `${misses} voice(s) off target` : "all voices on target");
   return misses === 0;
@@ -410,6 +430,8 @@ if (flags.targets) {
   sweep("CLAP", "TONE", [0, 60, 127]);
   sweep("CLAP", "DECAY", [0, 50, 100, 127]);
   envelopeTable(["SNARE", "CLAP"]);
+
+  metalSection();
 }
 
 if (flags.wav) {
