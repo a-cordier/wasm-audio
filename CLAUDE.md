@@ -488,7 +488,27 @@ and pattern switches. **Timing is read, never counted**: the step is
 `(floor(beats / divBeats) − origin) mod steps` off the clock anchor,
 sub-step timing comes from the unrounded clock, and a lag that spans
 steps is the distance between two BOUNDARIES as the clock has them
-(`_boundaryFrame`) — never steps × frames; a stopped master free-wheels.
+(`_boundaryFrame`) — never steps × frames. **The device has its own
+SYNC, in the panel and in its state** (`clock.sync/bpm/run`, on by
+default — it is NOT a `TransportChild`: the slot-header SYNC is stored
+per slot and every older save holds "off", so the header toggle would
+have loaded them all unsynced): synced, it runs when the master runs and
+RESTS when the master stops (MOTION's pattern — a device that plays a
+timeline rests with the transport; only a property of a sound, an LFO or
+ECHO's time, free-wheels); free, its own play and BPM drive it and the
+master is ignored. The controller owns the choice and always sends ONE
+clock, the master's or its own `{anchorFrame, bpm}`; the processor never
+knows which. `__run {on, frame}` starts and stops it: with a frame, the
+first boundary at or past it becomes step 1 (`origin`) — a start is
+always on its clock's anchor; with frame 0 it joins the clock where the
+clock stands; off releases everything over 3 ms, TRIG blocks included.
+**At rest is SONG's mute by another cause** (`_isQuiet()` = muted OR
+resting): no block starts, no roll is drawn, TRIG stays with the hand,
+and lifting one never lifts the other. SYNC off keeps the master's
+anchor and tempo, so the handover is seamless; SYNC on takes the
+master's clock with `swapped`, which releases the old grid's blocks
+before the new grid's next step. A free BPM change re-anchors at the
+current beat, so it never re-syncs.
 **Sync first — a roll decides WHEN a blade fires, never WHAT it plays**
 (a block makes no random draw of its own; REPEAT's REV is the one
 committed exception), and time settings are shares of a step on a
@@ -523,13 +543,16 @@ confirmed by `__pattern_applied` before the controller writes
 `clock.pattern`, as on the sequencers. **It is `PatternAddressable` —
 SONG's columns are every such device, effects included**: its mute rests
 both deciders (no block starts, no roll is drawn) and leaves TRIG to the
-hand; volatile, PAT reads `M` while it lasts. **The standing
+hand; volatile, PAT reads `M` while it lasts. On a free device SONG's
+frame lands on the device's own next step. **The standing
 invariant**: CHANCE with PEAK off and every blade but REPEAT at odds 0
 is bit-identical to the pre-32 STUTTER processor for a given seed
 (`processorOptions.seed`, tests only), and each batch was bit-identical
 to the one before while its new features sat unused — keep both checks
 when the engine is touched. Old `repeat` states translate on read in the
-state factory. Panel: the blade strip is two steppers wide and one size
+state factory. Factory presets omit SYNC, BPM and run, and a state that
+omits them leaves the live device's as they are (a fresh device gets the
+defaults), so stepping presets never stops a free device. Panel: the blade strip is two steppers wide and one size
 for all blades (a third stepper goes on the knob row), and a knob whose
 name the grid also publishes sets `readoutLabel`.
 **RESAMPLE — the capture path** (`core/capture-bus.ts`): the ParamDirectory
@@ -708,7 +731,9 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   (DIV ghosts when free; monolog's KEY phase-reset ghosts under SYNC),
   ECHO's TIME under its SYNC, an insert waiting on an unrouted voice
   strip, LEATHERFACE's grid, STEPS, PAT, pages and ROT under CHANCE and
-  its ODDS column and PEAK under STEP.
+  its ODDS column and PEAK under STEP, and its play and BPM under its
+  SYNC (play stays lit while the master runs; BPM shows the master's
+  tempo).
 - **No explainer copy in panels**: if a device panel or strip needs a caption
   to explain routing or behavior, the UX is wrong — fix the affordance
   (label, placement, ghosting, accent link) instead. `title=` tooltips on

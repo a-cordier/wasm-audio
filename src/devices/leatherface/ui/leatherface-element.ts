@@ -51,7 +51,7 @@ import "../../../components/common/lcd/lcd-element";
 
 /**
  * The leatherface panel: the MODE across the top (who decides: dice or the drawn
- * pattern), CLOCK (the step and the pattern's length), the grid of blades
+ * pattern), CLOCK (what runs the device, the step and the pattern's length), the grid of blades
  * with their odds, then the strip of the SELECTED blade — its settings, and
  * PERFORM's momentary TRIG, which fires it on pointerdown and never notifies
  * a session change: a trigger isn't a setting. What the mode in force does
@@ -143,6 +143,13 @@ export class LeatherfaceElement extends LitElement {
   @state()
   private muted = false;
 
+  /** The clock in force, the master's or the device's own. */
+  @state()
+  private running = false;
+
+  @state()
+  private bpm = 0;
+
   private rafId = 0;
 
   /** The playhead and LEDs spend frames only while the panel is on screen
@@ -187,6 +194,12 @@ export class LeatherfaceElement extends LitElement {
     this.muted = (e as CustomEvent).detail.muted;
   };
 
+  private onClock = (e: Event) => {
+    const { running, bpm } = (e as CustomEvent).detail;
+    this.running = running;
+    this.bpm = bpm;
+  };
+
   private onVisibilityChange = () => this.syncFrames();
 
   connectedCallback() {
@@ -197,6 +210,8 @@ export class LeatherfaceElement extends LitElement {
     this.blend = blend;
     this.inserted = this.controller.inserted;
     this.muted = this.controller.isMuted();
+    this.running = this.controller.running;
+    this.bpm = this.controller.bpm;
     this.syncPattern();
     this.sources = captureBus.list();
     this.unsubscribeSources = captureBus.subscribe(() => (this.sources = captureBus.list()));
@@ -204,6 +219,7 @@ export class LeatherfaceElement extends LitElement {
     this.controller.addEventListener(LeatherfaceEvent.PATTERN, this.onPattern);
     this.controller.addEventListener(LeatherfaceEvent.BLEND, this.onBlend);
     this.controller.addEventListener(LeatherfaceEvent.MUTE, this.onMute);
+    this.controller.addEventListener(LeatherfaceEvent.CLOCK, this.onClock);
     this.intersectionObserver.observe(this);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
   }
@@ -221,6 +237,7 @@ export class LeatherfaceElement extends LitElement {
     this.controller.removeEventListener(LeatherfaceEvent.PATTERN, this.onPattern);
     this.controller.removeEventListener(LeatherfaceEvent.BLEND, this.onBlend);
     this.controller.removeEventListener(LeatherfaceEvent.MUTE, this.onMute);
+    this.controller.removeEventListener(LeatherfaceEvent.CLOCK, this.onClock);
   }
 
   private syncFrames() {
@@ -389,6 +406,7 @@ export class LeatherfaceElement extends LitElement {
           `)}
         </div>
         <div class="zone clock">
+          ${this.renderTransport(clock.sync.value === 1)}
           <div class="clock-head">
             <div class="which">
               <label class="zone-label">CLOCK</label>
@@ -460,6 +478,30 @@ export class LeatherfaceElement extends LitElement {
             onChange: (v) => this.edit(() => this.controller.setMix(v)),
           })}
         </div>
+      </div>
+    `;
+  }
+
+  /** What runs the device. Under SYNC the master does: play and BPM show what
+   * it is doing. */
+  private renderTransport(synced: boolean) {
+    const { running, bpm } = this;
+    return html`
+      <div class="controls transport">
+        <button
+          class=${classMap({ "sync-btn": true, active: synced })}
+          title="Run with the master transport"
+          @click=${() => this.edit(() => this.controller.setSync(!synced))}
+        >SYNC</button>
+        <button
+          class=${classMap({ "play-btn": true, active: running })}
+          ?disabled=${synced}
+          title=${synced ? "The master transport runs the device while SYNC is on" : running ? "Stop" : "Play from step 1"}
+          @click=${() => this.edit(() => this.controller.setRun(!running))}
+        >${running ? "■" : "▶"}</button>
+        ${this.stepper("BPM", String(bpm), synced ? "The master sets the tempo while SYNC is on" : "The device's own tempo", !synced, (delta) =>
+          this.controller.setBpm(bpm + delta)
+        )}
       </div>
     `;
   }
@@ -650,6 +692,38 @@ export class LeatherfaceElement extends LitElement {
 
     .zone.perform {
       background: var(--leatherface-perform-panel-color);
+    }
+
+    .sync-btn,
+    .play-btn {
+      height: 20px;
+      padding: 0 0.8em;
+      border: 1px solid var(--light-secondary);
+      border-radius: 3px;
+      background: var(--dark-secondary);
+      color: var(--lighter);
+      font-size: 0.62em;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background var(--ui-transition-time);
+    }
+
+    /* The two glyphs are not as wide as each other. */
+    .play-btn {
+      width: 3.6em;
+      padding: 0;
+    }
+
+    .sync-btn.active,
+    .play-btn.active {
+      background: var(--leatherface-accent);
+      border-color: var(--leatherface-accent);
+      color: var(--darker);
+    }
+
+    .play-btn:disabled {
+      opacity: 0.4;
+      cursor: default;
     }
 
     .strip {

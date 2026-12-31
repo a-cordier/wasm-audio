@@ -59,11 +59,15 @@
  * both deciders and leaves TRIG to the hand. This side is the authority: it
  * says when either has happened.
  *
+ * Off the transport the device rests, which sounds the same and is a flag of
+ * its own: SONG lifting its mute starts nothing, and play lifts no mute. A
+ * start is aimed at a frame too, and the step it lands on is step 1.
+ *
  * process() is five stages, sample by sample:
  *   clock     _findBoundary  — where in this block a step begins
  *             _listen        — how loud the step gets, for PEAK
  *   resolver  _planStep      — 3 ms ahead: does the voice end there?
- *             _turnScene     — the pattern and the mute the step begins under
+ *             _turnScene     — the start, pattern and mute the step begins under
  *             _resolveStep   — which CUT blade holds the step
  *             _resolveGrind  — which GRIND blades do
  *   CUT voice _cutSample     — the read head over captured audio
@@ -587,9 +591,16 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
     this._muteAt = NEVER;
     this._muteTo = false;
     this._muted = false;
+    // Off the transport, and the folded frame it starts from. A processor told
+    // nothing runs.
+    this._resting = init.resting === true;
+    this._startAt = NEVER;
 
-    // Master-clock snapshot (start/stop/tempo only — beats derive locally).
+    // Clock snapshot, the master's or the device's own (start/stop/tempo only —
+    // beats derive locally).
     this._clock = { anchorFrame: 0, bpm: 120, playing: false };
+    // The grid was just traded for another one.
+    this._swapped = false;
     // null = re-sync on the next block (fresh mount, DIV change).
     this._lastIdx = null;
     // Frames from this block's start to the boundary ahead.
@@ -751,6 +762,8 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
           if (e.data.muted && !this._muted) this._letGo(true);
           this._mute(e.data.muted);
         }
+      } else if (e.data.type === "__run") {
+        this._run(e.data.on, e.data.frame);
       } else if (e.data.type === "__clock") {
         if (e.data.playing !== this._clock.playing) {
           // Targets are frames of the run they were aimed in.
@@ -761,6 +774,11 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
         if (e.data.playing && !this._clock.playing) {
           this._playing.origin = 0;
           if (this._mode === STEP) this._lastIdx = null;
+        }
+        if (e.data.swapped) this._swapGrid();
+        // A start is on its clock's anchor: a tempo that moves one moves both.
+        if (this._startAt !== NEVER && this._startAt === this._clock.anchorFrame % FRAME_WRAP) {
+          this._startAt = e.data.anchorFrame % FRAME_WRAP;
         }
         this._clock = { anchorFrame: e.data.anchorFrame, bpm: e.data.bpm, playing: e.data.playing };
       } else if (e.data.type === "__dispose") {
@@ -846,12 +864,15 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
    * was heading for, so it fades out here and the pattern starts afresh. One
    * read head can't begin a block inside that fade: a boundary this close
    * counts as passed. (Grinders need no such care: they slew.) STRETCH and
-   * SHUFFLE read the grid as they play, so a rolled one ends here as well. */
+   * SHUFFLE read the grid as they play, so a rolled one ends here as well, and
+   * on another clock's grid every block does. */
   _leaveGrid() {
+    const swapped = this._swapped;
+    this._swapped = false;
     this._planned = false;
     const grinders = this._grinders;
     for (let i = 0; i < grinders.length; i++) if (grinders[i].holding && grinders[i].drawn) grinders[i].release();
-    const byGrid = this._onGrid && (this._cut === STRETCH || this._cut === SHUFFLE);
+    const byGrid = this._onGrid && (swapped || this._cut === STRETCH || this._cut === SHUFFLE);
     if (this._cut === NONE || !(this._drawn || byGrid)) return;
     if (this._release === 0) this._release = this._fade;
     this._reps = this._win + 1;
@@ -860,6 +881,15 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
       this._ahead += this._stepFrames;
       this._left += this._stepFrames;
     }
+  }
+
+  /** SYNC took another clock: its position from its own downbeat, and nothing
+   * rolled on the old grid goes on over it. */
+  _swapGrid() {
+    this._letGo(false);
+    this._swapped = true;
+    this._lastIdx = null;
+    this._playing.origin = 0;
   }
 
   /** What the listener heard in the quantum before this one — before, because
@@ -894,13 +924,20 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
 
   /**
    * The step ahead belongs to the pattern asked for — or, where a switch is due
-   * on it, to that one, from its first step. Every look ahead goes through
-   * here, or a scene change tears the fades it falls on.
+   * on it, to that one, from its first step. A start is a first step as well.
+   * Every look ahead goes through here, or a scene change tears the fades it
+   * falls on.
    */
   _lookAhead(idx, frame) {
     this._planIndex = this._selected;
     if (isDue(this._targetAt, frame)) this._coming.show(this._target, idx);
-    else this._coming.show(this._planIndex, this._playing.origin);
+    else this._coming.show(this._planIndex, isDue(this._startAt, frame) ? idx : this._playing.origin);
+  }
+
+  /** Will the deciders be quiet on the step that begins on `frame`? */
+  _quietAt(frame) {
+    const muted = isDue(this._muteAt, frame) ? this._muteTo : this._muted;
+    return muted || (this._resting && !isDue(this._startAt, frame));
   }
 
   /**
@@ -909,6 +946,11 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
    * step it was planned for, as the mode does.
    */
   _turnScene(frame) {
+    if (isDue(this._startAt, frame)) {
+      this._startAt = NEVER;
+      this._resting = false;
+      this._playing.origin = this._lastIdx;
+    }
     const was = this._playing.index;
     if (isDue(this._targetAt, frame)) {
       this._targetAt = NEVER;
@@ -942,6 +984,23 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
   }
 
   /**
+   * The transport. A start rests the device up to its frame; without one, the
+   * device joins the clock where it stands, from the next step on. A stop is a
+   * mute at once, TRIG blocks included.
+   */
+  _run(on, frame) {
+    const joins = on && !(frame > 0);
+    this._startAt = on && !joins ? frame % FRAME_WRAP : NEVER;
+    if (!joins && !this._resting) this._letGo(true);
+    this._resting = !joins;
+  }
+
+  /** Muted by SONG, or off the transport: the deciders start nothing. */
+  _isQuiet() {
+    return this._muted || this._resting;
+  }
+
+  /**
    * A mute: what the deciders started ends — here, where nothing said so in
    * time, over the fade of an unplanned exit. `everything`: a TRIG block too.
    * Blades that close at every step get no next one (REPEAT's would roll); the
@@ -968,14 +1027,14 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
     this._planMode = this._modeRaw;
     this._lookAhead(idx, frame);
     const coming = this._coming;
-    const muted = isDue(this._muteAt, frame) ? this._muteTo : this._muted;
+    const quiet = this._quietAt(frame);
     const stepping = this._planMode === STEP;
     const step = coming.stepAt(idx);
-    this._nextHolds = !muted && stepping && coming.cutAt(step) !== NONE;
-    this._planGrind(stepping, step, muted);
+    this._nextHolds = !quiet && stepping && coming.cutAt(step) !== NONE;
+    this._planGrind(stepping, step, quiet);
     if (this._cut === NONE || !this._onGrid) return;
     const switching = this._planMode !== this._mode;
-    if (muted || switching || (stepping && !coming.ties(this._cut, step))) this._reps = this._win + 1;
+    if (quiet || switching || (stepping && !coming.ties(this._cut, step))) this._reps = this._win + 1;
   }
 
   /**
@@ -987,7 +1046,7 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
   _resolveStep(spb) {
     if (this._cut !== NONE && this._onGrid) this._nextStep();
     this._mode = this._planMode;
-    if (this._cut !== NONE || this._muted) return;
+    if (this._cut !== NONE || this._isQuiet()) return;
     if (this._mode === STEP) {
       const playing = this._playing;
       const step = playing.stepAt(this._lastIdx);
@@ -1042,7 +1101,7 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
         // The other mode's block ends with it.
         if (g.steps <= 0 || g.drawn !== stepping || (stepping && (cell & TIE) === 0)) g.release();
       }
-      if (!g.holding && !this._muted) {
+      if (!g.holding && !this._isQuiet()) {
         if (stepping) {
           if (cell !== 0) g.hold(playing.depthAt(g.row, step), playing.steps(), true, settings);
         } else if (this._loudEnough(this._heard) && settings.chance > 0 && this._rng() < chanceP(settings.chance)) {
@@ -1055,11 +1114,11 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
 
   /** Which GRIND blades have the step ahead, as far as anyone can tell: a roll
    * that hits right there is news, and the gate opens late for it. */
-  _planGrind(stepping, step, muted) {
+  _planGrind(stepping, step, quiet) {
     const grinders = this._grinders;
     for (let i = 0; i < grinders.length; i++) {
       const g = grinders[i];
-      g.goesOn = !muted && (stepping ? this._coming.cell(g.row, step) !== 0 : !g.drawn && g.steps > 1);
+      g.goesOn = !quiet && (stepping ? this._coming.cell(g.row, step) !== 0 : !g.drawn && g.steps > 1);
     }
   }
 
@@ -1496,10 +1555,11 @@ class LeatherfaceProcessor extends AudioWorkletProcessor {
     }
   }
 
-  /** What the panel draws: the step playing (-1 = none), a bit per sounding
-   * blade, and whether the running step has reached PEAK. */
+  /** What the panel draws: the step playing (-1 = none, at rest too), a bit per
+   * sounding blade, and whether the running step has reached PEAK. */
   _publishStatus() {
-    const step = this._modeRaw === STEP && this._lastIdx >= 0 ? this._playing.stepAt(this._lastIdx) : -1;
+    const stepping = this._modeRaw === STEP && !this._resting && this._lastIdx >= 0;
+    const step = stepping ? this._playing.stepAt(this._lastIdx) : -1;
     let blades = this._cut === NONE ? 0 : 1 << this._cut;
     const grinders = this._grinders;
     for (let i = 0; i < grinders.length; i++) if (grinders[i].holding) blades |= 1 << grinders[i].row;

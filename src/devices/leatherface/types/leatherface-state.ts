@@ -21,7 +21,8 @@
 // block it takes to stop, GATE's `rate` is a divisor (4 = ÷4), STRETCH's
 // `ratio` is 1..4 = ×2 / ×4 / ×8 / HOLD and its `grainDiv` an index into the
 // shares of a step ÷1 / ÷2 / ÷4 / ÷8 / ÷16 / ÷32, SHUFFLE's `order` is
-// 0 = SWAP, 1 = BACK. TRIG is volatile and deliberately absent — a trigger
+// 0 = SWAP, 1 = BACK, `clock.bpm` is beats per minute, `clock.sync` and
+// `clock.run` are 0|1. TRIG is volatile and deliberately absent — a trigger
 // isn't a setting.
 interface Field {
   value: number;
@@ -46,6 +47,8 @@ export const MODE_STEP = 1;
 export const PATTERN_COUNT = 8;
 export const MAX_STEPS = 64;
 export const DEFAULT_STEPS = 16;
+export const MIN_BPM = 20;
+export const MAX_BPM = 300;
 
 /** One byte per cell: 0 = empty, bits 0–6 = DEPTH, bit 7 = TIE. Empty rows
  * are absent and trailing zeros trimmed, so equal patterns are equal JSON. */
@@ -62,8 +65,9 @@ export interface PeakSource {
 /** `patterns` always holds all eight. */
 export interface LeatherfaceState {
   /** `mode`: 0 = CHANCE, 1 = STEP. `pattern`: the one that plays, 0..7. `peak`: how loud a step must get for the
-   * next one to roll, 0 = off (peak.ts). */
-  clock: Section<"mode" | "div" | "pattern" | "peak">;
+   * next one to roll, 0 = off (peak.ts). `sync`: 1 = the master transport runs
+   * the device, 0 = its own `run` and `bpm` do. */
+  clock: Section<"mode" | "div" | "pattern" | "peak" | "sync" | "bpm" | "run">;
   /** Whose peaks count: a capture-bus tap, null = the device's own input. The
    * name is what to show while that tap is gone. */
   peakSource: PeakSource | null;
@@ -104,6 +108,9 @@ const DEFAULTS: Omit<LeatherfaceState, "patterns"> = {
     div: { value: 5 }, // 1/8
     pattern: { value: 0 },
     peak: { value: 0 },
+    sync: { value: 1 },
+    bpm: { value: 120 },
+    run: { value: 0 },
   },
   peakSource: null,
   blades: {
@@ -143,9 +150,24 @@ function mergeSection<T extends Record<string, Field>>(
 /** Any number, as the index of a pattern there is. */
 export const patternIndex = (index: number) => Math.max(0, Math.min(PATTERN_COUNT - 1, Math.round(index)));
 
-function mergeClock(saved?: Partial<LeatherfaceState["clock"]>): LeatherfaceState["clock"] {
-  const clock = mergeSection(DEFAULTS.clock, saved);
-  return { ...clock, pattern: { value: patternIndex(clock.pattern.value) } };
+/** Any number, as a tempo the device can run at. */
+export const tempo = (bpm: number) => Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(bpm)));
+
+const flag = ({ value }: Field): Field => ({ value: value === 0 ? 0 : 1 });
+
+/** How the device is driven: not part of a sound, so a factory preset says
+ * nothing of it (presets.ts). */
+export type Drive = Pick<LeatherfaceState["clock"], "sync" | "bpm" | "run">;
+
+function mergeClock(saved?: Partial<LeatherfaceState["clock"]>, drive?: Drive): LeatherfaceState["clock"] {
+  const clock = mergeSection({ ...DEFAULTS.clock, ...drive }, saved);
+  return {
+    ...clock,
+    pattern: { value: patternIndex(clock.pattern.value) },
+    sync: flag(clock.sync),
+    bpm: { value: tempo(clock.bpm.value) },
+    run: flag(clock.run),
+  };
 }
 
 function mergePeakSource(saved?: Partial<PeakSource> | null): PeakSource | null {
@@ -182,13 +204,17 @@ function translate(saved: StoredLeatherfaceState | LegacyLeatherfaceState): Stor
   return { clock: { div }, blades: { repeat: { ...rest, len: reps } }, blend: saved.blend };
 }
 
-/** The one merge point: every state, stored or written in code, passes here. */
-export function createLeatherfaceState(partial: StoredLeatherfaceState | LegacyLeatherfaceState = {}): LeatherfaceState {
+/** The one merge point: every state, stored or written in code, passes here.
+ * `drive`: what holds where the state says nothing of it, else the defaults. */
+export function createLeatherfaceState(
+  partial: StoredLeatherfaceState | LegacyLeatherfaceState = {},
+  drive?: Drive
+): LeatherfaceState {
   const saved = translate(partial);
   const d = DEFAULTS.blades;
   const b = saved.blades;
   return {
-    clock: mergeClock(saved.clock),
+    clock: mergeClock(saved.clock, drive),
     peakSource: mergePeakSource(saved.peakSource),
     blades: {
       repeat: mergeSection(d.repeat, b?.repeat),

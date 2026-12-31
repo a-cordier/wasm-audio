@@ -31,66 +31,63 @@ function row(...blocks: DrawnBlock[]): number[] {
   return Array.from(cells, (cell) => cell ?? 0);
 }
 
+/** A whole state but for what drives the device: SYNC, BPM and run stay as the
+ * user has them. */
+function preset(name: string, stored?: StoredLeatherfaceState): PresetEntry {
+  const { clock, ...rest } = createLeatherfaceState(stored);
+  const { sync, bpm, run, ...sound } = clock;
+  return { name, state: { clock: sound, ...rest } };
+}
+
 /** A bar of sixteenths, PAT 1: beats start on steps 1, 5, 9 and 13. */
-const bar = (name: string, blades: StoredLeatherfaceState["blades"], rows: LeatherfacePattern["rows"]): PresetEntry => ({
-  name,
-  state: createLeatherfaceState({
+const bar = (name: string, blades: StoredLeatherfaceState["blades"], rows: LeatherfacePattern["rows"]): PresetEntry =>
+  preset(name, {
     clock: { mode: { value: MODE_STEP }, div: { value: 6 } },
     blades,
     patterns: [{ steps: 16, rows }],
-  }),
-});
+  });
 
 export const leatherfacePresets = (): PresetEntry[] => [
-  { name: "INIT", state: createLeatherfaceState() },
+  preset("INIT"),
   // The bread-and-butter: eighth-note grabs, moderate odds.
-  {
-    name: "EIGHTH",
-    state: createLeatherfaceState({
-      clock: { div: { value: 5 } },
-      blades: {
-        repeat: {
-          chance: { value: 60 },
-          len: { value: 4 },
-          decay: { value: 50 },
-          pitch: { value: 63.5 },
-          rev: { value: 0 },
-        },
+  preset("EIGHTH", {
+    clock: { div: { value: 5 } },
+    blades: {
+      repeat: {
+        chance: { value: 60 },
+        len: { value: 4 },
+        decay: { value: 50 },
+        pitch: { value: 63.5 },
+        rev: { value: 0 },
       },
-    }),
-  },
+    },
+  }),
   // Sixteenth bursts climbing out of the groove.
-  {
-    name: "RISER",
-    state: createLeatherfaceState({
-      clock: { div: { value: 6 } },
-      blades: {
-        repeat: {
-          chance: { value: 55 },
-          len: { value: 8 },
-          decay: { value: 20 },
-          pitch: { value: 96 },
-          rev: { value: 0 },
-        },
+  preset("RISER", {
+    clock: { div: { value: 6 } },
+    blades: {
+      repeat: {
+        chance: { value: 55 },
+        len: { value: 8 },
+        decay: { value: 20 },
+        pitch: { value: 96 },
+        rev: { value: 0 },
       },
-    }),
-  },
+    },
+  }),
   // Quarter slices sagging backwards into the floor.
-  {
-    name: "SLACKEN",
-    state: createLeatherfaceState({
-      clock: { div: { value: 4 } },
-      blades: {
-        repeat: {
-          chance: { value: 45 },
-          len: { value: 6 },
-          decay: { value: 80 },
-          pitch: { value: 30 },
-          rev: { value: 90 },
-        },
+  preset("SLACKEN", {
+    clock: { div: { value: 4 } },
+    blades: {
+      repeat: {
+        chance: { value: 45 },
+        len: { value: 6 },
+        decay: { value: 80 },
+        pitch: { value: 30 },
+        rev: { value: 90 },
       },
-    }),
-  },
+    },
+  }),
   // Fills, drawn for a 4/4 drum loop: three beats of it, then the cut.
   // Beat 4 is beat 3 played backwards.
   bar("REWIND", {}, { reverse: row([13, 4]) }),
