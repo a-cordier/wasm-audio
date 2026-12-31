@@ -43,6 +43,7 @@ import {
   AuxOutput,
   LearnableParam,
   PresetEntry,
+  CONTROL_MAP_CHANGED,
 } from "../../core/types";
 
 // Every continuous knob sits in one table, which drives the whole control
@@ -411,15 +412,20 @@ export class BeatnikController
   private holdSample(voice: DrumVoice, id: string, channels: VoiceChannels) {
     const source = this.sources.get(voice)!;
     this.node?.setSample(voice, channels); // empties `channels`
+    const flipped = source.held === null;
     source.held = id;
     source.status = "ready";
+    if (flipped) this.dispatch(CONTROL_MAP_CHANGED, { voice });
   }
 
   private releaseSample(voice: DrumVoice, status: "synth" | "missing" | "error") {
     const source = this.sources.get(voice)!;
-    if (source.held !== null) this.node?.clearSample(voice);
+    const flipped = source.held !== null;
+    if (flipped) this.node?.clearSample(voice);
     source.held = null;
     source.status = status;
+    // TUN/TON, DEC and LVL now write the other set of values (specFor).
+    if (flipped) this.dispatch(CONTROL_MAP_CHANGED, { voice });
   }
 
   private async decode(record: SampleRecord): Promise<VoiceChannels> {
