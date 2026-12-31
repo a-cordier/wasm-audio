@@ -359,6 +359,7 @@ export class BeatnikController
     reg(C.DRM_KICK_PUNCH, P.KICK_PUNCH, E.KICK, (s) => s.kick.punch, (s) => s.kick);
     reg(C.DRM_KICK_DECAY, P.KICK_DECAY, E.KICK, (s) => s.kick.decay, (s) => s.kick);
     reg(C.DRM_KICK_LEVEL, P.KICK_LEVEL, E.KICK, (s) => s.kick.level, (s) => s.kick);
+    reg(C.DRM_KICK_DRIVE, P.KICK_DRIVE, E.KICK, (s) => s.kick.drive, (s) => s.kick);
     reg(C.DRM_SNARE_TUNE, P.SNARE_TUNE, E.SNARE, (s) => s.snare.tune, (s) => s.snare);
     reg(C.DRM_SNARE_SNAP, P.SNARE_SNAP, E.SNARE, (s) => s.snare.snap, (s) => s.snare);
     reg(C.DRM_SNARE_DECAY, P.SNARE_DECAY, E.SNARE, (s) => s.snare.decay, (s) => s.snare);

@@ -145,6 +145,7 @@ export class BeatnikElement extends LitElement {
             ${this.knob("PCH", ControlID.DRM_KICK_PUNCH, this.kick.punch.value, DEFAULTS.kick.punch.value, "pitch sweep + click")}
             ${this.knob("DEC", ControlID.DRM_KICK_DECAY, this.kick.decay.value, DEFAULTS.kick.decay.value)}
             ${this.knob("LVL", ControlID.DRM_KICK_LEVEL, this.kick.level.value, DEFAULTS.kick.level.value)}
+            ${this.knob("DRV", ControlID.DRM_KICK_DRIVE, this.kick.drive.value, DEFAULTS.kick.drive.value, "body saturation")}
           </div>
           ${this.routeBtn("kick", this.kick.route.value)}
         </div>
@@ -328,7 +329,9 @@ export class BeatnikElement extends LitElement {
       gap: 0.5em;
       min-width: 0;
     }
-    .row.top { grid-template-columns: 1fr 1fr 0.9fr 1.9fr; }
+    /* The kick carries five knobs: its column is wide enough for three abreast,
+       so the zone stays two knob rows tall like its neighbours. */
+    .row.top { grid-template-columns: 1.25fr 1fr 0.9fr 1.9fr; }
     .row.bottom { grid-template-columns: 1fr 1fr 1fr 1fr 0.5fr; }
 
     /* Neutral charcoal zones, one tint per voice — the camaïeu. */

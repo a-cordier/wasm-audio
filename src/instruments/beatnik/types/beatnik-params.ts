@@ -68,5 +68,6 @@ export const BeatnikParamId = Object.freeze({
   RIM_ROUTE: 45,
   RIDE_ROUTE: 46,
   CRASH_ROUTE: 47,
-  PARAM_COUNT: 48,
+  KICK_DRIVE: 48,
+  PARAM_COUNT: 49,
 });

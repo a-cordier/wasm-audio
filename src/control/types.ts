@@ -244,6 +244,9 @@ export enum ControlID {
   LF_SAW_TRIG,
   LF_SAW_FREQ,
   LF_SAW_DEPTH,
+
+  // BEATNIK's kick drive — appended
+  DRM_KICK_DRIVE,
 }
 
 export interface ControlSignal {

@@ -47,7 +47,7 @@ const processorPath = positionals[0] ?? join(ROOT, "src/instruments/beatnik/beat
 // ---------------------------------------------------------------- parameters
 
 // Param indices — mirrors src/instruments/beatnik/types/beatnik-params.ts.
-const PARAM_COUNT = 48;
+const PARAM_COUNT = 49;
 const P = {
   KICK_TUNE: 0, KICK_PUNCH: 1, KICK_DECAY: 2, KICK_LEVEL: 3,
   SNARE_TUNE: 4, SNARE_SNAP: 5, SNARE_DECAY: 6, SNARE_LEVEL: 7,
@@ -59,6 +59,7 @@ const P = {
   CRASH_TONE: 26, CRASH_DECAY: 27, CRASH_LEVEL: 28,
   KICK_NOTE: 29, SNARE_NOTE: 30, CLAP_NOTE: 31, CH_NOTE: 32, OH_NOTE: 33,
   TOM_NOTE: 34, RIM_NOTE: 35, RIDE_NOTE: 36, CRASH_NOTE: 37, OH_TONE: 38,
+  KICK_DRIVE: 48, // 39-47 are the route flags, left at 0 (main output)
 };
 
 // Mirrored BY HAND from the DEFAULTS in
@@ -75,6 +76,7 @@ const INIT = {
   CRASH_TONE: 64, CRASH_DECAY: 60, CRASH_LEVEL: 90,
   KICK_NOTE: 36, SNARE_NOTE: 38, CLAP_NOTE: 39, CH_NOTE: 42, OH_NOTE: 46,
   TOM_NOTE: 45, RIM_NOTE: 37, RIDE_NOTE: 51, CRASH_NOTE: 49, OH_TONE: 64,
+  KICK_DRIVE: 0,
 };
 
 // Mirrored BY HAND from src/instruments/beatnik/presets.ts, same reason.
@@ -108,8 +110,8 @@ const KITS = {
 const VOICES = ["KICK", "SNARE", "CLAP", "CH", "OH", "TOM", "RIM", "RIDE", "CRASH"];
 
 // The level contract: INIT, velocity 127, MEDIAN peak on the main output, dBFS.
-// The drums' figures are design targets. The metal voices ride the kick's trim
-// and theirs are RECORDED values (a drift alarm, not a tuning target — their
+// The drums' figures are design targets. The metal voices' trims stay at 1 and
+// theirs are RECORDED values (a drift alarm, not a tuning target — their
 // peaks swing up to 9 dB from hit to hit, see the max column).
 const TARGET_TOLERANCE = 0.3;
 const TARGETS = {
@@ -157,11 +159,11 @@ function loadProcessor(path) {
 
 const Beatnik = loadProcessor(processorPath);
 
-// Strike `voices` together HITS times on one instance, each strike once the
+// Strike `voices` together `hits` times on one instance, each strike once the
 // output is silent again (a dead voice renders exact zeros). Yields one mono
 // view per hit, valid until the next one.
 const hitBuffer = new Float32Array(MAX_HIT_SECONDS * SR);
-function* renderHits(params, voices, velocity) {
+function* renderHits(params, voices, velocity, hits = HITS) {
   const proc = new Beatnik();
   proc.port.onmessage({ data: { type: "__init_sab", paramBuffer: params.buffer, midiBuffer: null } });
   clock.frame = 0;
@@ -172,7 +174,7 @@ function* renderHits(params, voices, velocity) {
     return left;
   };
   block(); // one idle block snaps the level smoothers onto their targets
-  for (let hit = 0; hit < HITS; hit++) {
+  for (let hit = 0; hit < hits; hit++) {
     for (const v of voices) queue.push({ note: params[P[`${v}_NOTE`]], velocity });
     let n = 0;
     for (;;) {
@@ -317,6 +319,27 @@ function kitTable(name, overrides, velocity) {
   for (const v of VOICES) row(v, measure(params, [v], velocity));
 }
 
+// PUNCH, DRIVE, and whether every hit is the same hit: the largest difference
+// between any sample of any hit and the same sample of the first.
+const IDENTITY_HITS = 8;
+function kickSection() {
+  const sweep = (name, values) => {
+    header(`INIT kick, ${name} sweep, velocity 127, ${HITS} hits (dBFS)`);
+    for (const raw of values) row(`${name} ${raw}`, measure(paramsOf({ [`KICK_${name}`]: raw }), ["KICK"], 127));
+  };
+  sweep("PUNCH", [0, 40, 70, 100, 127]);
+  sweep("DRIVE", [0, 32, 64, 96, 127]);
+
+  const [first, ...rest] = Array.from(renderHits(paramsOf(), ["KICK"], 127, IDENTITY_HITS), (x) => x.slice());
+  let worst = 0;
+  for (const hit of rest) {
+    for (let i = 0; i < Math.max(first.length, hit.length); i++) {
+      worst = Math.max(worst, Math.abs((hit[i] ?? 0) - (first[i] ?? 0)));
+    }
+  }
+  console.log(`\nINIT kick, ${IDENTITY_HITS} hits against the first: largest sample difference ${worst} (must be 0)`);
+}
+
 function checkTargets() {
   console.log(`INIT, velocity 127, median peak over ${HITS} hits (dBFS, ±${TARGET_TOLERANCE} dB)`);
   console.log("".padEnd(8) + "measured".padStart(10) + "target".padStart(9) + "diff".padStart(8));
@@ -370,10 +393,7 @@ if (flags.targets) {
     for (const velocity of [127, 100]) kitTable(name, overrides, velocity);
   }
 
-  header(`INIT kick, PUNCH sweep, velocity 127, ${HITS} hits (dBFS)`);
-  for (const punch of [0, 40, 70, 100, 127]) {
-    row(`PUNCH ${punch}`, measure(paramsOf({ KICK_PUNCH: punch }), ["KICK"], 127));
-  }
+  kickSection();
 }
 
 if (flags.wav) {

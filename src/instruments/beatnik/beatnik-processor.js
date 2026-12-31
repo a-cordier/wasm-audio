@@ -67,8 +67,9 @@ const CRASH_NOTE = 37;
 const OH_TONE = 38; // CH kept index 11 when the hats' shared TONE split
 // Separate outs: 0/1 route flags, contiguous in voice order — a routed voice
 // renders to its own output (1 + voice index) instead of the main sum.
-const KICK_ROUTE = 39;
-const PARAM_COUNT = 48; // ..CRASH_ROUTE 47 (read as KICK_ROUTE + voice index)
+const KICK_ROUTE = 39; // ..CRASH_ROUTE 47 (read as KICK_ROUTE + voice index)
+const KICK_DRIVE = 48;
+const PARAM_COUNT = 49;
 
 const TWO_PI = 2 * Math.PI;
 
@@ -85,9 +86,11 @@ const LN_1000 = Math.log(1000);
 const decayK = (t60) => Math.exp(-LN_1000 / (t60 * sampleRate));
 
 // xorshift32 — mirrors dsp/oscillator.h NoiseKernel (same shift triplet).
+// Free-running unless its voice calls `reset()`, which replays the sequence
+// from the seed.
 const makeNoise = (seed) => {
   let s = seed >>> 0;
-  return () => {
+  const next = () => {
     s ^= s << 13;
     s >>>= 0;
     s ^= s >>> 17;
@@ -95,16 +98,64 @@ const makeNoise = (seed) => {
     s >>>= 0;
     return (s / 4294967295) * 2 - 1;
   };
+  next.reset = () => {
+    s = seed >>> 0;
+  };
+  return next;
 };
+
+// Half-band 2x decimator — ported from dsp/oversampling.h (HalfBand +
+// HalfBandDecimator), coefficients verbatim. Taps 1 and 5 are zero.
+const HALF_BAND_OUTER = -0.03125;
+const HALF_BAND_INNER = 0.28125;
+const HALF_BAND_CENTRE = 0.5;
+const HALF_BAND_LENGTH = 7;
+
+class HalfBandDecimator {
+  constructor() {
+    this._h = new Float64Array(HALF_BAND_LENGTH); // [0] = the latest 2x sample
+  }
+
+  // Takes the two 2x-rate samples of one output frame, oldest first.
+  decimate(first, second) {
+    const h = this._h;
+    h[6] = h[4];
+    h[5] = h[3];
+    h[4] = h[2];
+    h[3] = h[1];
+    h[2] = h[0];
+    h[1] = first;
+    h[0] = second;
+    return HALF_BAND_OUTER * (h[0] + h[6]) + HALF_BAND_INNER * (h[2] + h[4]) + HALF_BAND_CENTRE * h[3];
+  }
+
+  reset() {
+    this._h.fill(0);
+  }
+}
 
 // Trigger-time params SNAP (fresh-voice rule: attacks stay percussive); only
 // the six LEVELs smooth per sample (~10 ms one-pole against knob zipper).
 const LVL_ALPHA = 1 - Math.exp(-1 / (0.01 * sampleRate));
 
-// Kick: pitch envelope ~60 ms T60 (the sweep lives in the first ~20 ms),
-// click burst ~8 ms. Fixed by design — PUNCH scales their depth/mix.
-const KICK_PITCH_K = decayK(0.06);
-const KICK_CLICK_K = decayK(0.008);
+// Kick: a two-stage pitch envelope (a fast knock over a slow sag), a body that
+// holds before it decays, and a click that is the same burst on every hit.
+// PUNCH scales both pitch depths and the click; the times are fixed by design.
+const KICK_KNOCK_ST = 36; // knock: semitones above f0 at full PUNCH
+const KICK_KNOCK_K = decayK(0.04); // knock T60 40 ms — the hit itself
+const KICK_SAG_ST = 10; // sag: semitones above f0 at full PUNCH
+const KICK_SAG_K = decayK(0.18); // sag T60 180 ms — the body settling onto f0
+const KICK_HOLD_MAX = 0.03; // seconds at full level before the decay, at most
+const KICK_HOLD_SHARE = 0.15; // ...and never more than this share of the T60
+const KICK_BODY_GAIN = 1.8; // tanh pre-gain at DRIVE 0
+const KICK_DRIVE_OCT = 3; // octaves of pre-gain DRIVE adds at full throw (x8)
+const KICK_CLICK_K = decayK(0.008); // click T60 8 ms
+const KICK_CLICK_SEED = 0xd1ce5eed; // the burst every hit replays
+const KICK_CLICK_LP_HZ = 5000; // one-pole lowpass on the burst
+const KICK_CLICK_ALPHA = 1 - Math.exp((-TWO_PI * KICK_CLICK_LP_HZ) / sampleRate);
+// Seats the burst's 2-8 kHz energy, after the kick's VOICE_TRIM, on the mean of
+// the free-running white burst it replaced. Rescale it if that trim moves.
+const KICK_CLICK_GAIN = 1.36;
 
 // Snare: the tonal pair rings ~110 ms regardless of DECAY (DECAY shapes the
 // noise tail, like the 808's SNAPPY); noise is bandpassed wide around 2 kHz.
@@ -220,17 +271,16 @@ class MetalBank {
 
 const MAX_PENDING = 64;
 
-// Per-voice trims, in `_mix` index order. The kick is the reference: OUT_GAIN
-// is set so its trim is exactly 1. The drums (snare, clap, tom, rim) are
-// tuned at the INIT state, velocity 127, to the MEDIAN peak over 32 hits on
-// the main output (dBFS, ±0.3):
+// Per-voice trims, in `_mix` index order. The drums (kick, snare, clap, tom,
+// rim) are tuned at the INIT state, velocity 127, to the MEDIAN peak over 32
+// hits on the main output (dBFS, ±0.3):
 //   kick −4 · snare −5 · clap −6 · tom −5 · rim −7
-// The metal voices keep the kick's trim — their relation to it is unchanged.
+// The metal voices sit at 1: OUT_GAIN alone sets their level.
 // Their peaks are no level to tune to: a free-running bank under an instant
 // attack swings up to 9 dB from hit to hit.
 // Check: npm run measure:beatnik -- --targets
 const VOICE_TRIM = [
-  1.0, // kick
+  1.05, // kick
   1.07, // snare
   2.0, // clap
   1.0, // CH
@@ -240,7 +290,7 @@ const VOICE_TRIM = [
   1.0, // ride
   1.0, // crash
 ];
-const OUT_GAIN = 0.7; // seats the kick — the mixer strip owns the rest
+const OUT_GAIN = 0.7; // seats the kit — the mixer strip owns the rest
 
 class BeatnikProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -257,14 +307,18 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     // KICK
     this._kActive = false;
     this._kEnv = 0;
-    this._kPEnv = 0;
+    this._kHold = 0; // samples left at full level before the decay
+    this._kKnock = 0; // pitch stages, in semitones above f0
+    this._kSag = 0;
     this._kClick = 0;
+    this._kClickLp = 0;
     this._kPhase = 0;
     this._kF0 = 50;
-    this._kPSemis = 0;
+    this._kDrive = KICK_BODY_GAIN;
     this._kAmpK = 0;
     this._kGain = 0;
-    this._kNoise = makeNoise(0xd1ce5eed);
+    this._kNoise = makeNoise(KICK_CLICK_SEED);
+    this._kDecim = new HalfBandDecimator();
 
     // SNARE — two detuned sines + bandpassed noise, SNAP balances them.
     this._sActive = false;
@@ -572,12 +626,18 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   _triggerKick(p, gain) {
     this._kF0 = expMap(p[KICK_TUNE], 35, 90);
     const punch = p[KICK_PUNCH] / 127;
-    this._kPSemis = punch * 48; // exponential pitch env, in semitones
-    this._kAmpK = decayK(expMap(p[KICK_DECAY], 0.05, 1.5));
+    this._kKnock = punch * KICK_KNOCK_ST;
+    this._kSag = punch * KICK_SAG_ST;
+    const t60 = expMap(p[KICK_DECAY], 0.05, 1.5);
+    this._kAmpK = decayK(t60);
+    this._kHold = Math.round(Math.min(KICK_HOLD_MAX, KICK_HOLD_SHARE * t60) * sampleRate);
+    this._kDrive = KICK_BODY_GAIN * Math.pow(2, KICK_DRIVE_OCT * (p[KICK_DRIVE] / 127));
     this._kPhase = 0; // sine restarts at a zero crossing
+    this._kDecim.reset();
     this._kEnv = 1;
-    this._kPEnv = 1;
-    this._kClick = punch; // PUNCH also mixes the click transient
+    this._kClick = punch * KICK_CLICK_GAIN; // PUNCH also mixes the click transient
+    this._kClickLp = 0;
+    this._kNoise.reset(); // the same burst on every hit
     this._kGain = gain;
     this._kActive = true;
   }
@@ -653,17 +713,25 @@ class BeatnikProcessor extends AudioWorkletProcessor {
       let sum = 0;
 
       if (this._kActive) {
-        this._kPEnv *= KICK_PITCH_K;
-        this._kClick *= KICK_CLICK_K;
-        this._kEnv *= this._kAmpK;
-        // Exponential pitch modulation (semitones). Gentle tanh thickens the
-        // body; at ≤ ~90 Hz its low harmonics sit far from Nyquist, so the
-        // usual waveshaper oversampling buys nothing here.
-        const f = this._kF0 * Math.pow(2, (this._kPSemis * this._kPEnv) / 12);
-        this._kPhase += f / sampleRate;
+        this._kKnock *= KICK_KNOCK_K;
+        this._kSag *= KICK_SAG_K;
+        // Flushed: 8 ms T60 under a tail of up to 2 s would sit in subnormals.
+        this._kClick = flush(this._kClick * KICK_CLICK_K);
+        if (this._kHold > 0) this._kHold--;
+        else this._kEnv *= this._kAmpK;
+        // Exponential pitch modulation (semitones). The sine is synthesized,
+        // so the shaper's 2x points are exact: this phase, and half an
+        // increment on.
+        const inc = (this._kF0 * Math.pow(2, (this._kKnock + this._kSag) / 12)) / sampleRate;
+        const body = this._kDecim.decimate(
+          Math.tanh(this._kDrive * Math.sin(TWO_PI * this._kPhase)),
+          Math.tanh(this._kDrive * Math.sin(TWO_PI * (this._kPhase + 0.5 * inc)))
+        );
+        this._kPhase += inc;
         if (this._kPhase >= 1) this._kPhase -= 1;
-        const body = Math.tanh(1.8 * Math.sin(TWO_PI * this._kPhase));
-        sum += this._mix(0, (body + this._kClick * this._kNoise()) * this._kEnv * this._kGain * this._lvlKick, outputs, i);
+        // The click joins after the shaper, so DRIVE never chews it.
+        this._kClickLp += KICK_CLICK_ALPHA * (this._kNoise() - this._kClickLp);
+        sum += this._mix(0, (body + this._kClick * this._kClickLp) * this._kEnv * this._kGain * this._lvlKick, outputs, i);
         if (this._kEnv < ENV_FLOOR) this._kActive = false;
       }
 
@@ -717,9 +785,9 @@ class BeatnikProcessor extends AudioWorkletProcessor {
         this._tPEnv *= TOM_PITCH_K;
         this._tNEnv *= TOM_NOISE_K;
         this._tEnv *= this._tAmpK;
-        // Mild exponential pitch envelope (4 st). Same tanh-body reasoning as
-        // the kick: at ≤ ~320 Hz the shaped harmonics die out far below
-        // Nyquist, so the waveshaper needs no oversampling here either.
+        // Mild exponential pitch envelope (4 st). At ≤ ~320 Hz and a pre-gain
+        // of 1.2 the shaped harmonics die out far below Nyquist, so this
+        // waveshaper runs at 1x (the kick's DRIVE is the one that needs 2x).
         const f = this._tF0 * Math.pow(2, (4 * this._tPEnv) / 12);
         this._tPhase += f / sampleRate;
         if (this._tPhase >= 1) this._tPhase -= 1;
