@@ -1280,3 +1280,111 @@ by side · 3 load translation, then the controls leave STUTTER's panel ·
 loud snare never passes for a kick; whether a muted kick should count (the
 tap sits after the strip's fader and mute); when — proposed after item 32.
 Panel mocks, state by state, come with the plan proper.
+
+## Phase 11 — the set (presets become a performance)
+
+The owner's call (2026-12-31): changing presets on the fly is a big part
+of the workflow, at both levels — a device's own presets while a pattern
+runs, and whole workspaces one after the other as a live set. Today both
+levels fight it: a device forgets what was changed on a preset the moment
+it is left, and an app preset switch stops the transport, blacks the
+board out and asks twice. Four items: 34 and 35 stand alone, 37 needs 36
+and is better with 35.
+
+### 34. [ ] Device presets keep their edits
+The report: BEATNIK on AMEN, the kick put back on its synth (breakcore
+style), step to another kit, step back — the sample kick has returned.
+The cause is in the slot header, not in BEATNIK (`device-slot.ts`,
+`stepPreset` / `applyPreset`): only the USER entry is snapshotted on the
+way out; every other entry reloads its factory state. Every device with
+presets behaves the same.
+
+**The shape.** Each entry of the stepper keeps a working copy, per slot:
+leaving an entry snapshots it, coming back restores the snapshot and not
+the factory state. What you get: the kit you left is the kit you find.
+BEATNIK's pool rule is untouched (a state that omits `samples.pool`
+leaves the loaded files alone).
+
+**Open, for the owner**: a mark on an edited entry (`AMEN*`, the app
+bar's idiom); the gesture back to the factory state (double-click the
+LCD, the knob grammar's "default"); how long the copies live — the page,
+the session (a reload keeps them), or inside an app preset (they travel);
+whether USER stays once every entry keeps its edits; the stepper's
+position is not stored today, so a reload reads USER whatever is loaded.
+
+### 35. [ ] Steppers and selects under the hand — discrete controls join MIDI-learn
+Left behind when learn was wired: only continuous knobs are learnable
+(`reg(...)`), and the MIDI adapter binds Control Change only. LCD
+steppers (number ranges: STEPS, DIV, BPM, PAT…) and selects (a device's
+preset stepper, mode buttons, the app preset bar) have no address — and
+item 37 needs NEXT on a pad or a footswitch.
+
+**The shape.** A discrete control is learnable two ways: absolute (the
+controller's value spread over the range) and stepped (a button, pad or
+note: +1 / −1, wrapping or clamped as the stepper does). Writes go where
+all input paths converge, so ghosting holds (BPM under SYNC stays inert).
+
+**Preset changes are learn targets** (the owner's question, 2026-12-31:
+yes). The ground is already there: bindings are keyed by a scope string
+(a slot id, or `mix:<channel>` for strips, dispatched by the shell), they
+are stored in the session's `ui.midiBindings` — chrome, so they never
+travel with a preset — and a preset switch unmounts silently, which
+prunes nothing. So the app preset bar takes a third scope of its own
+(NEXT, PREV, and the absolute pick) and its bindings outlive every
+switch they trigger; a device's preset stepper is one more address in
+its slot's scope. A button that sends a CC steps on its rising edge.
+
+**Open, for the owner**: which messages beyond CC — note-on pads, and
+Program Change for presets (PC n = preset n, the hardware convention);
+whether discrete addresses also join the ParamDirectory (MOTION stepping
+a PAT) or stay hand-only; which steppers per device (the plan lists
+them); relative encoders.
+
+### 36. [ ] The switch that keeps time — app presets change under a running transport
+Today `switchToPreset` is a deliberate break: transport stopped, board
+blacked out, the whole rack torn down and remounted. What you hear
+instead: preset 2 comes in on the bar, and the clock never stopped.
+
+**What it takes.**
+- The transport keeps running and the switch lands on a boundary (the
+  next bar by default) — the incoming sequencers start on that frame at
+  step 1, the `selectPatternAt` contract at rack scale.
+- The incoming rack is ready BEFORE the boundary. Two roads for the plan:
+  prepare it silently beside the live one and swap, or morph the live
+  rack (a device that matches by slot and plugin takes the new state,
+  the rest mount and eject). Slot ids repeat across presets by design,
+  so two racks alive at once collide on slot-scoped keys, directory
+  addresses and channel keys — the first road needs a namespace, the
+  second needs every `loadState` to be click-free under a running clock.
+- Tails: the outgoing effects ring out over the new preset, or are cut.
+- MIDI out keeps its flush rule for the outgoing routes (clear → offs →
+  CC 123); clock out never hiccups.
+- Tempo: the incoming BPM lands on the boundary through the existing
+  phase-continuous re-anchor — or does not move at all (item 37's HOLD).
+- The deliberate break stays one gesture away: a cut is a musical choice.
+
+**Open, for the owner**: the quantum (1 bar, 4 bars, the outgoing
+pattern's end); tails ring or cut, per set or per switch; how much CPU
+the overlap may cost (two racks for a bar).
+
+### 37. [ ] SET mode — presets played in order, a live set from one import
+The surface over item 36. What you get: import a file, press play, and
+walk the set with one press per preset.
+
+- **The list is the set**, in order; an import is a set — the file's
+  order is the running order.
+- **One press moves on.** In SET mode the UNSAVED second press is gone:
+  NEXT goes, landing as item 36 lands it.
+- **TEMPO HOLD** (sticky tempo): while on, the master keeps its tempo
+  and a preset's own BPM is ignored.
+- **The transition is a choice**: on the bar (default) or CUT (the
+  break, when it is wanted).
+- **NEXT / PREV are learnable** (item 35).
+- **The hand advances, never the clock** (the owner's call, 2026-12-31):
+  no advancing by itself after N bars.
+
+**Open, for the owner**: what becomes of edits made on stage when the
+set moves on — kept for the night as per-preset working copies (item
+34's idea one level up) or dropped; whether the LCD shows what comes
+next; import as a set replaces the list or merges as today; reordering
+in the app; one set (the list itself) or several named ones.
