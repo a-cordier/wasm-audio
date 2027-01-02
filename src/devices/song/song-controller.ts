@@ -197,7 +197,7 @@ export class SongController extends EventTarget implements Plugin, TransportChil
    * re-aimed because setBpm re-anchors (bar indices keep, frames move). */
   onMasterTempo(_bpm: number): void {
     if (!this.transport || !this.dispatched) return;
-    this.applySceneAt(this.dispatched.scene, this.barFrame(this.dispatched.bar));
+    this.applySceneAt(this.dispatched.scene, this.dispatched.bar);
   }
 
   private isRunning(): boolean {
@@ -255,7 +255,7 @@ export class SongController extends EventTarget implements Plugin, TransportChil
     const targetFrame = this.barFrame(bar + 1);
     const lead = (targetFrame - frame) / sr;
     if (lead < MIN_DISPATCH_LEAD_S || lead > DISPATCH_LEAD_S) return;
-    this.applySceneAt(next, targetFrame);
+    this.applySceneAt(next, bar + 1);
     this.dispatched = { bar: bar + 1, scene: next };
   }
 
@@ -324,21 +324,25 @@ export class SongController extends EventTarget implements Plugin, TransportChil
   }
 
   private applySceneNow(scene: number) {
-    this.applySceneAt(scene, 0);
+    this.applySceneAt(scene, null);
   }
 
   /** Writes one scene's cells to every mounted sequencer: a pattern cell
-   * selects AND unmutes, MUTE mutes, an absent cell touches nothing. frame 0
-   * applies now; otherwise sample-exactly on that frame (mod 2^24). */
-  private applySceneAt(scene: number, frame: number) {
+   * selects AND unmutes, MUTE mutes, an absent cell touches nothing. Without
+   * a bar it applies now; otherwise sample-exactly on that bar's downbeat. */
+  private applySceneAt(scene: number, bar: number | null) {
     const cells = this.state.scenes[scene]?.cells ?? {};
-    const at = frame > 0 ? frame % FRAME_WRAP : 0;
+    const at = bar === null ? 0 : this.barFrame(bar) % FRAME_WRAP;
     for (const entry of this.sceneTargets()) {
       const cell = cells[entry.slotId];
       if (cell === undefined) continue;
       if (cell === CELL_MUTE) {
         entry.plugin.setMuteAt(true, at);
       } else {
+        // A device that is not synced yet counts from this bar when it joins.
+        if (bar !== null && cell !== entry.plugin.selectedPattern) {
+          this.transport?.notePatternStart(entry.plugin, bar * BEATS_PER_BAR);
+        }
         entry.plugin.selectPatternAt(cell, at);
         entry.plugin.setMuteAt(false, at);
       }

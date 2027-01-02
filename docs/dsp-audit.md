@@ -445,6 +445,21 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   moves, each with swing and STRUM up, the second off 391 to 651 frames
   earlier than the first. The same three on the code before the fixes
   above. The ring is FIFO, so that off plays up to 14 ms late.
+- ~~**SYNC pressed while the master runs started the device off the
+  grid**~~ *(fixed 2027-01-02, all four sequencers: the past anchor was sent
+  as a start frame, so the device started from step 1 wherever the master
+  stood, ROLLMOPS fired a burst of the notes it had missed, and past 2^23
+  frames of play — about 3 minutes — the frame read as a future one and
+  the device stayed silent. `addChild` now passes a `TransportJoin` and
+  the processor enters at the next step as if it had started with the
+  master, SONG's bar included. 189 of 190 simulated joins land on the
+  frame, up to 6 minutes in; the miss is a SYNC message delivered 37 ms
+  late, whose first ROLLMOPS note is 8 ms late. 56 random runs of plain
+  starts, stops and pauses are what they were.)* What is left: PLAY on a
+  device already synced starts from step 1 on the next beat; a ROLLMOPS
+  note already under way at the join stays silent until its next start;
+  SONG itself synced mid-play with CHAIN on applies the first scene until
+  the next bar (read in the code, not measured).
 - ~~**SEQUELS' recorder wrote SLIDE one step late**~~ *(fixed 2026-12-31:
   playback reads the bit as "hold this step into the next", but TIE and
   legato capture set it on the LATER step, so NOTE + TIE struck twice and a

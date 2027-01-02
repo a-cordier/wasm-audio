@@ -62,6 +62,7 @@ import {
   SlotAware,
   TransportAnchor,
   TransportChild,
+  TransportJoin,
 } from "../../core/types";
 import { TransportController } from "../../midi/transport/transport-controller";
 import { ControlID } from "../../control/types";
@@ -304,22 +305,22 @@ export class RollmopsController
     this.startAt(this.masterTransport?.isPlaying ? this.masterTransport.nextBeatFrame() : 0);
   }
 
-  private startAt(frame: number): void {
+  private startAt(frame: number, join?: TransportJoin): void {
     if (!this.node) return;
     this.closeTake();
     this.report = null;
     this.frozenTick = null;
     this.transport = TransportState.PLAYING;
-    this.node.start(frame);
+    this.node.start(frame, join);
     this.startDrain();
     this.emitTransport();
   }
 
   // --- TransportChild (master transport commands) ---
 
-  onMasterStart(anchor: TransportAnchor): void {
-    // Restart from tick 0 on the shared downbeat; the master owns the timeline.
-    this.startAt(anchor.startFrame);
+  onMasterStart(anchor: TransportAnchor, join?: TransportJoin): void {
+    // Tick 0 on the shared downbeat, or in line with a master that already runs.
+    this.startAt(join?.frame ?? anchor.startFrame, join);
   }
 
   onMasterStop(): void {

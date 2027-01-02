@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { TransportJoin } from "../../core/types";
 import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
 import { SequencerConfigBuffer } from "./config-buffer";
 import { PatternBuffer } from "./pattern-buffer";
@@ -96,8 +97,8 @@ export class SequencerNode extends AudioWorkletNode {
    * `startAtFrame` > 0 parks the clock until that AudioContext frame
    * (mod 2^24) — how synced sequencers hit a sample-aligned common downbeat.
    */
-  start(countInSteps = 0, startAtFrame = 0): void {
-    this.port.postMessage({ type: "__start", countInSteps, startAtFrame });
+  start(countInSteps = 0, startAtFrame = 0, join?: TransportJoin): void {
+    this.port.postMessage({ type: "__start", countInSteps, startAtFrame, join });
   }
 
   stop(): void {

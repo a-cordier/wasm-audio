@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { TransportJoin } from "../../core/types";
 import { MidiRingBuffer } from "../../midi/transport/ring-buffer";
 import { DischordConfigBuffer } from "./config-buffer";
 import { ChordPatternBuffer } from "./pattern-buffer";
@@ -97,8 +98,8 @@ export class DischordNode extends AudioWorkletNode {
    * No count-in (deliberate): capture quantizes against the running clock or
    * step-writes stopped, so a pre-roll would only delay the downbeat.
    */
-  start(startAtFrame = 0): void {
-    this.port.postMessage({ type: "__start", startAtFrame });
+  start(startAtFrame = 0, join?: TransportJoin): void {
+    this.port.postMessage({ type: "__start", startAtFrame, join });
   }
 
   stop(): void {

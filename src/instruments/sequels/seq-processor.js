@@ -143,6 +143,10 @@ class SeqProcessor extends AudioWorkletProcessor {
 
     // Fractional grid position, advanced per sample by the current step rate.
     this._stepPos = 0;
+    // A device that joined a running master sounds nothing before this step.
+    this._firstStep = 0;
+    // The latest frame written to the ring (not wrapped).
+    this._lastStamp = 0;
     this._cachedLogicalStep = 0;
 
     // The SCHEDULING clock: the same grid position, LOOKAHEAD_FRAMES ahead.
@@ -233,8 +237,13 @@ class SeqProcessor extends AudioWorkletProcessor {
         this._clickQueueRead = 0;
         this._clickQueueWrite = 0;
         this._pendingPattern = -1;
-        this._clearTargets();
-        this._activePattern = this._configView ? Math.round(this._configView[ACTIVE_PATTERN]) : 0;
+        this._firstStep = 0;
+        if (msg.join && this._configView) {
+          this._joinTimeline(msg.join, msg.startAtFrame);
+        } else {
+          this._clearTargets();
+          this._activePattern = this._configView ? Math.round(this._configView[ACTIVE_PATTERN]) : 0;
+        }
         this._running = true;
         break;
       case "__pause":
@@ -292,6 +301,35 @@ class SeqProcessor extends AudioWorkletProcessor {
         this._alive = false;
         break;
     }
+  }
+
+  /**
+   * Enters a timeline that is already running (SYNC pressed mid-play): the
+   * clock stands where it would had this device started with the master, and
+   * the first step to sound is the next one. What the ring still holds from
+   * before comes first — it is strict FIFO, so a step due earlier than the last
+   * stamp written would only be heard late.
+   */
+  _joinTimeline(join, startFrame) {
+    const subdivision = this._configView[SUBDIVISION];
+    const stepInc = ((this._configView[BPM] / 60) * subdivision) / sampleRate;
+    this._stepPos = join.beat * subdivision;
+    this._stepOrigin = Math.round(join.patternBeat * subdivision);
+
+    if (this._pendingPatternAt >= 0) {
+      // SONG's switch for this very bar (`patternBeat`) was still waiting.
+      this._activePattern = this._pendingPatternIndex;
+      this._pendingPatternAt = -1;
+      this._pendingPatternIndex = -1;
+      this.port.postMessage({ type: "__pattern_applied", index: this._activePattern });
+    } else if (!this._targetedSwitch) {
+      this._activePattern = Math.round(this._configView[ACTIVE_PATTERN]);
+    }
+
+    const early = Math.ceil((this._configView[HUMAN] / 100) * HUMAN_CAP_FRAMES);
+    const busy = Math.max(0, this._lastStamp + early + 3 - startFrame);
+    // A boundary less than a frame back is this one, off by rounding.
+    this._firstStep = Math.ceil(this._stepPos + (busy - 1) * stepInc);
   }
 
   _clearTargets() {
@@ -372,10 +410,9 @@ class SeqProcessor extends AudioWorkletProcessor {
         if (d > 0) {
           this._serviceClickQueue(currentFrame + frame);
           if (out) out[frame] = this._clickSample();
-          const preRollPos = (LOOKAHEAD_FRAMES - d) * stepInc;
-          if (preRollPos >= 0) {
+          if (d <= LOOKAHEAD_FRAMES) {
             this._runScheduler(
-              preRollPos,
+              this._stepPos + (LOOKAHEAD_FRAMES - d) * stepInc,
               currentFrame + frame + LOOKAHEAD_FRAMES,
               samplesPerStep, swing, gate, human, channel, transpose,
               direction, loop, switchMode, beatSteps, barSteps
@@ -384,6 +421,8 @@ class SeqProcessor extends AudioWorkletProcessor {
           continue;
         }
         this._pendingStartFrame = 0;
+        // The start message came late: the grid stays where it was due.
+        if (d < 0) this._stepPos -= d * stepInc;
       }
 
       // Count-in: clicks only, the pattern clock stays parked at zero.
@@ -441,7 +480,7 @@ class SeqProcessor extends AudioWorkletProcessor {
         return true;
       }
 
-      if (logicalStep !== this._currentStep) {
+      if (logicalStep !== this._currentStep && rawStep >= this._firstStep) {
         const isSwungStep = (rawStep % 2) === 1;
         if (!(isSwungStep && swing > 0 && (this._stepPos - rawStep) < swing * 0.5)) {
           this._currentStep = logicalStep;
@@ -471,6 +510,7 @@ class SeqProcessor extends AudioWorkletProcessor {
    */
   _runScheduler(schedPos, onsetFrame, samplesPerStep, swing, gate, human, channel, transpose, direction, loop, switchMode, beatSteps, barSteps) {
     const schedRaw = Math.floor(schedPos);
+    if (schedRaw < this._firstStep) return;
 
     // Stamp the BOUNDARY's grid time, not this tick's position time: when a
     // crossing is detected late (an armed start arriving mid-window), the
@@ -755,6 +795,7 @@ class SeqProcessor extends AudioWorkletProcessor {
     // Audible onset as an AudioContext frame, mod 2^24 (Float32-exact);
     // 0 = immediate (the flush/panic paths).
     this._ringData[offset + 3] = frame > 0 ? frame % FRAME_WRAP : 0;
+    if (frame > this._lastStamp) this._lastStamp = frame;
 
     Atomics.store(this._ringHeads, 1, nextWrite);
   }

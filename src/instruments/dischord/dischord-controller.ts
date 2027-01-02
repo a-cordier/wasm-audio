@@ -55,6 +55,7 @@ import {
   PresetEntry,
   TransportAnchor,
   TransportChild,
+  TransportJoin,
 } from "../../core/types";
 import { TransportController } from "../../midi/transport/transport-controller";
 import { ControlID } from "../../control/types";
@@ -288,11 +289,11 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
 
   // --- TransportChild (master transport commands) ---
 
-  onMasterStart(anchor: TransportAnchor): void {
+  onMasterStart(anchor: TransportAnchor, join?: TransportJoin): void {
     if (!this.node) return;
     // Restart from step 0 on the shared downbeat; the master owns the timeline.
     this.transport = TransportState.PLAYING;
-    this.node.start(anchor.startFrame);
+    this.node.start(join?.frame ?? anchor.startFrame, join);
     this.startDrain();
     this.emitTransport();
   }

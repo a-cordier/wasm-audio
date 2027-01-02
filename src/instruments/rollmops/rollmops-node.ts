@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { TransportJoin } from "../../core/types";
 import { MIDI_QUEUE_CAPACITY, MidiRingBuffer } from "../../midi/transport/ring-buffer";
 import { RollmopsConfigBuffer } from "./config-buffer";
 import { RollPatternBuffer } from "./pattern-buffer";
@@ -107,8 +108,8 @@ export class RollmopsNode extends AudioWorkletNode {
    * `startAtFrame` > 0 parks the clock until that AudioContext frame
    * (mod 2^24) — how synced sequencers hit a sample-aligned common downbeat.
    */
-  start(startAtFrame = 0): void {
-    this.port.postMessage({ type: "__start", startAtFrame });
+  start(startAtFrame = 0, join?: TransportJoin): void {
+    this.port.postMessage({ type: "__start", startAtFrame, join });
   }
 
   stop(): void {

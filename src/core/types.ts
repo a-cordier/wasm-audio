@@ -192,6 +192,7 @@ export interface SlotAware {
  */
 export interface PatternAddressable {
   readonly patternCount: number;
+  readonly selectedPattern: number;
   /** The pattern's name in the DEVICE's own vocabulary ("B1" on sequels'
    * bank×pad selector) — conductors like SONG render cells and pickers from
    * this, so every column speaks its device's dialect, never a baked-in one. */
@@ -216,13 +217,27 @@ export interface TransportAnchor {
 }
 
 /**
+ * Where a device that is synced while the master already runs enters the
+ * timeline: at `frame`, which is master beat `beat`, inside a pattern that
+ * started on master beat `patternBeat` (0, or the bar SONG landed it on). From
+ * there it plays what it would be playing had it started with the master.
+ */
+export interface TransportJoin {
+  frame: number;
+  beat: number;
+  patternBeat: number;
+}
+
+/**
  * Devices that can follow the master transport ("child" clock mode). The
  * master is one command source; a device's own controls remain another (the
  * mother/child model — local starts quantize to the master's beat). Future
  * external sources (MIDI clock in) drive the same interface.
  */
 export interface TransportChild {
-  onMasterStart(anchor: TransportAnchor): void;
+  /** `join` is set when the master was already running: enter there, in line
+   * with the timeline, instead of starting over from the downbeat. */
+  onMasterStart(anchor: TransportAnchor, join?: TransportJoin): void;
   onMasterStop(): void;
   onMasterTempo(bpm: number): void;
 }

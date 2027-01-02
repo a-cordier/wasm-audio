@@ -41,7 +41,7 @@ import {
   SwitchMode,
   TransportState,
 } from "./types";
-import { MidiSourcePlugin, MidiConsumer, PatternAddressable, PluginDescriptor, Learnable, LearnableParam, PresetEntry, HasPresets, TransportAnchor, TransportChild } from "../../core/types";
+import { MidiSourcePlugin, MidiConsumer, PatternAddressable, PluginDescriptor, Learnable, LearnableParam, PresetEntry, HasPresets, TransportAnchor, TransportChild, TransportJoin } from "../../core/types";
 import { TransportController } from "../../midi/transport/transport-controller";
 import { ControlID } from "../../control/types";
 
@@ -290,12 +290,12 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
 
   // --- TransportChild (master transport commands) ---
 
-  onMasterStart(anchor: TransportAnchor): void {
+  onMasterStart(anchor: TransportAnchor, join?: TransportJoin): void {
     if (!this.node) return;
-    // Restart from step 0 on the shared downbeat; the master owns the
-    // timeline, so no count-in.
+    // Step 0 on the shared downbeat, or in line with a master that already
+    // runs; the master owns the timeline, so no count-in.
     this.transport = TransportState.PLAYING;
-    this.node.start(0, anchor.startFrame);
+    this.node.start(0, join?.frame ?? anchor.startFrame, join);
     this.startDrain();
     this.emitTransport();
   }

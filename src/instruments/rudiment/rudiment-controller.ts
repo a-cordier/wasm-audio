@@ -50,6 +50,7 @@ import {
   SlotAware,
   TransportAnchor,
   TransportChild,
+  TransportJoin,
 } from "../../core/types";
 import { TransportController } from "../../midi/transport/transport-controller";
 import { ControlID } from "../../control/types";
@@ -269,10 +270,10 @@ export class RudimentController
     this.emitTransport();
   }
 
-  onMasterStart(anchor: TransportAnchor): void {
+  onMasterStart(anchor: TransportAnchor, join?: TransportJoin): void {
     if (!this.node) return;
     this.transport = TransportState.PLAYING;
-    this.node.start(anchor.startFrame);
+    this.node.start(join?.frame ?? anchor.startFrame, join);
     this.startDrain();
     this.emitTransport();
   }

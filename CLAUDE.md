@@ -16,7 +16,16 @@ and imported once in `src/components/daw-element.ts`. The descriptor carries
 the master — start/stop/tempo anchored on the AudioContext clock; devices opt
 in per slot (SYNC toggle, persisted). Master start = shared sample-anchored
 downbeat; a synced device's own play quantizes to the master's next beat;
-tempo follows the master (local BPM ghosted). Sources are pluggable, and
+tempo follows the master (local BPM ghosted). **SYNC pressed while the
+master runs JOINS in line**: `addChild` passes a `TransportJoin` (frame,
+master beat, the beat its pattern started on) and the processor's
+`_joinTimeline` enters at the next step, as if the device had started
+with the master — what it held is released first, and a step due before
+the last stamp already in its ring is skipped, never played late. Never
+send a past anchor as a start frame: it starts off the grid, and reads as
+a FUTURE frame once it is 2^23 frames old (about 3 min). SONG records the
+bar a pattern landed on through `transport.notePatternStart`, so a device
+that joins later counts its pattern from there. Sources are pluggable, and
 external MIDI clock in EXISTS (`ClockFollower`): realtime bytes (≥ 0xF8)
 ride a dedicated port lane (`connectRealtime` — never the bus; a 24 ppqn
 tick stream must not fan out through slot listeners) and drive the same
@@ -694,7 +703,8 @@ rejoins the song position. It drives sequencers — and any other device
 that implements it; LEATHERFACE is the first effect in a scene — through
 **PatternAddressable** (`core/types.ts`): `selectPatternAt(index, frame)` /
 `setMuteAt(muted, frame)` land sample-exactly on the frame (mod 2^24; 0 =
-now), `patternLabel(i)` names patterns in the device's own vocabulary —
+now), `patternLabel(i)` names patterns in the device's own vocabulary,
+`selectedPattern` says which one is chosen —
 implement it on any new sequencer to make it song-addressable. SONG mounts
 with SYNC already on (`defaultSync` in its registration): it has no
 free-run mode, so a half-ghosted birth would be wrong — devices that can

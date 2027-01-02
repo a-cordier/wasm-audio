@@ -142,6 +142,8 @@ class RollmopsProcessor extends AudioWorkletProcessor {
     // The tick clock: fractional AUDIBLE position at the block's first frame
     // (negative while parked), the frame it refers to, and the block's rate.
     this._tickPos = 0;
+    // The tick an armed start begins on.
+    this._startTick = 0;
     this._blockFrame = 0;
     this._samplesPerTick = 1;
     this._lastGenTick = -1;
@@ -268,16 +270,21 @@ class RollmopsProcessor extends AudioWorkletProcessor {
         // Park the clock until the requested frame (0 = start immediately):
         // every synced sequencer receives the SAME frame from the master.
         this._pendingStartFrame = msg.startAtFrame > 0 ? msg.startAtFrame % FRAME_WRAP : 0;
-        this._tickPos = 0;
+        this._startTick = 0;
         this._lastGenTick = -1;
-        this._lastReportTick = -1;
         this._clickQueueRead = this._clickQueueWrite;
         this._pendingPattern = -1;
-        this._clearTargets();
-        this._activePattern = this._configView ? this._requestedPattern() : 0;
         this._origin = 0;
+        if (msg.join && this._configView) {
+          this._joinTimeline(msg.join);
+        } else {
+          this._clearTargets();
+          this._activePattern = this._configView ? this._requestedPattern() : 0;
+        }
+        this._tickPos = this._startTick;
+        this._lastReportTick = this._lastGenTick;
         this._audPattern = this._activePattern;
-        this._audOrigin = 0;
+        this._audOrigin = this._origin;
         this._switchTick = -1;
         this._running = true;
         break;
@@ -288,7 +295,7 @@ class RollmopsProcessor extends AudioWorkletProcessor {
         // resume, so the run then simply begins at tick 0.
         if (this._pendingStartFrame !== 0) {
           this._pendingStartFrame = 0;
-          this._tickPos = 0;
+          this._tickPos = this._startTick;
         }
         this._clickQueueRead = this._clickQueueWrite;
         this._releaseAll();
@@ -346,6 +353,31 @@ class RollmopsProcessor extends AudioWorkletProcessor {
     }
   }
 
+  /**
+   * Enters a timeline that is already running (SYNC pressed mid-play): the
+   * clock stands where it would had this device started with the master, and
+   * the first tick generated is the next one. A note already under way there
+   * is not struck in its middle.
+   */
+  _joinTimeline(join) {
+    const tickInc = ((Math.max(1, this._configView[BPM]) / 60) * TICKS_PER_BEAT) / sampleRate;
+    this._startTick = join.beat * TICKS_PER_BEAT;
+    this._origin = Math.round(join.patternBeat * TICKS_PER_BEAT);
+    // A tick less than a frame back is this one, off by rounding.
+    this._lastGenTick = Math.ceil(this._startTick - tickInc) - 1;
+
+    if (this._pendingPatternAt >= 0) {
+      // SONG's switch for this very bar (`patternBeat`) was still waiting.
+      this._activePattern = this._pendingPatternIndex;
+      this._pendingPatternAt = -1;
+      this._pendingPatternIndex = -1;
+      this._patternMsg.index = this._activePattern;
+      this.port.postMessage(this._patternMsg);
+    } else if (!this._targetedSwitch) {
+      this._activePattern = this._requestedPattern();
+    }
+  }
+
   _clearTargets() {
     this._pendingPatternAt = -1;
     this._pendingPatternIndex = -1;
@@ -379,13 +411,14 @@ class RollmopsProcessor extends AudioWorkletProcessor {
     this._samplesPerTick = 1 / tickInc;
     this._readConfig();
 
-    // Parked start: the clock holds at MINUS the distance to the armed frame,
-    // so generation pre-rolls through the countdown and tick 0 is already in
+    // Parked start: the clock holds the distance to the armed frame SHORT of
+    // its first tick (0, or where a running master stands), so generation
+    // pre-rolls through the countdown and that tick is already in
     // flight, stamped exactly ON the start frame, when it gets there. A start
     // that arrives late joins the grid where it should already be.
     if (this._pendingStartFrame !== 0) {
       const d = this._frameDistance(this._pendingStartFrame, currentFrame);
-      this._tickPos = -d * tickInc;
+      this._tickPos = this._startTick - d * tickInc;
       if (d <= 0) this._pendingStartFrame = 0;
     }
 

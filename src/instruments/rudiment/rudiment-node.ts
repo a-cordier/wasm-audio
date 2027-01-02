@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { TransportJoin } from "../../core/types";
 import { MidiRingBuffer, MIDI_QUEUE_CAPACITY } from "../../midi/transport/ring-buffer";
 import { RudimentConfigBuffer } from "./config-buffer";
 import { DrumPatternBuffer } from "./pattern-buffer";
@@ -86,8 +87,8 @@ export class RudimentNode extends AudioWorkletNode {
   }
 
   /** `startAtFrame` > 0 parks the clock until that frame (mod 2^24). */
-  start(startAtFrame = 0): void {
-    this.port.postMessage({ type: "__start", startAtFrame });
+  start(startAtFrame = 0, join?: TransportJoin): void {
+    this.port.postMessage({ type: "__start", startAtFrame, join });
   }
 
   stop(): void {
