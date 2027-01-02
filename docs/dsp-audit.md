@@ -289,25 +289,111 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   | 31.3 ms | −4.4 / −11.5 | −3.0 / −11.1 |
   | 62.5 ms | −4.6 / −13.8 | −4.0 / −13.7 |
 
+## Last clicks (2027-01-02)
+
+- **A voice struck again while it sounds takes at least 2 ms to its peak**
+  (`Envelope::reattackSeconds`, passed by `retrigger()` on both engines to
+  `enterAttackStage`). At ATTACK 0 it got there in one sample. An attack from
+  silence has no floor, nor has the second of two notes in the block that
+  starts a mono voice. ATTACK raw 1 is already 3.9 ms, so only raw 0 moves.
+  Largest step within 4 ms of the strike, dark saw, velocity 60, worst of 10
+  instants (in brackets: the tone's own), and the energy above 5 kHz there
+  against the tone's:
+
+  | strike, ATTACK 0 | before | after | > 5 kHz |
+  |---|---|---|---|
+  | POLYTICKS, 10 ms into the release | 0.034 (0.005) | 0.005 | +36 → −1 dB |
+  | POLYTICKS, 30 ms into the release | 0.086 (0.005) | 0.005 | +44 → +2 dB |
+  | POLYTICKS, mono retrigger | 0.140 (0.003) | 0.005 | +54 → +13 dB |
+  | the same with the cutoff envelope at 0, 30 ms | 0.160 (0.077) | 0.164 | +11 → −5 dB |
+  | CUT VEL 127, 127 → 30, 10 ms | 0.226 (0.012) | 0.153 | +41 → +21 dB |
+  | monolog, retrigger over a held note | 0.188 (0.004) | 0.005 | +62 → +22 dB |
+  | monolog, 30 ms into the release | 0.204 (0.005) | 0.005 | +61 → +22 dB |
+  | monolog, with the filter envelope, held | 0.201 (0.055) | 0.137 | +43 → +3 dB |
+
+  On the presets, one key tapped six times 0.12 s apart at velocity 60, the
+  step on the strike itself (median): GROWL BASS 0.192 → 0.002, ACID BASS
+  0.362 → 0.004, CLAV FUNK 0.374 → 0.004, FUNK BASS 0.265 → 0.003.
+  Why 2 ms: 1, 2 and 3 all bring the amplitude's step down to the tone's own;
+  above 5 kHz 2 ms is 3 to 8 dB under 1 ms, 3 ms at most 4 dB further. Why
+  the cutoff too: with the amplitude alone the filter still opens in one
+  sample, 8 to 27 dB more above 5 kHz at the strike on the test patches (21 on
+  FUNK BASS, 2 to 6 on CLAV FUNK, nothing on ACID BASS). What is left with a
+  cutoff envelope is the waveform's own edge through a filter that is meant to
+  be open: a fresh note makes as large a one (0.145 in the fourth row).
+  Cost: the first 20 ms of such a re-strike are 0.2 to 0.3 dB quieter; median
+  peaks stay within 0.4 dB, notes and chords. Under CUT VEL a soft note after a hard one
+  still opens the filter like the hard one while its velocity glides (10 ms).
+  120 random phrases per engine with no re-strike, and 40 re-struck ones at
+  ATTACK 4 ms or more: bit-identical.
+- **BEATNIK's snare holds its tones under a new hit** (`CutTail`, as the kick
+  and tom, but ahead of the saturator). Step at the hit, SNAP 0, INIT TUNE
+  (own 0.050), the hit's own opening sample taken off: 0.50 → 0 at 5 ms, 0.14
+  → 0 at 20, 0.075 → 0.0002 at 60. SNAP 70: 1.07 → 0.76 at 1 ms, 1.05 → 1.00
+  at 5 (own 1.00). Peak / RMS of a roll at 120 BPM, dBFS, the two places the
+  tail could go:
+
+  | roll | before | after the saturator | inside it (kept) |
+  |---|---|---|---|
+  | SNAP 0, x4 in a 16th | −5.3 / −10.7 | −4.0 / −10.6 | −5.3 / −10.7 |
+  | SNAP 0, x16 | −5.3 / −8.6 | −5.3 / −9.1 | −5.3 / −8.7 |
+  | SNAP 0, TUNE 127, x16 | −5.3 / −8.9 | −0.1 / −7.0 | −5.0 / −8.3 |
+  | INIT, x4 | −5.0 / −10.8 | −1.5 / −10.7 | −5.0 / −10.8 |
+  | INIT, x16 | −5.0 / −8.4 | +0.5 / −8.1 | −5.0 / −8.4 |
+
+  Only the tones are held: the noise never restarts, so SNAP 127 is
+  byte-identical. Velocity comes after the saturator, so a hit at another
+  velocity stepped what was held (0.15 at 127 / 60, 5 ms apart): the tones are
+  held where they come out as loud as they were, and what a softer hit has no
+  room for fades beside them. 120 random runs with no snare struck inside its
+  ring, and 30 with a sample on the snare: byte-identical.
+- **What a fresh note's onset is made of** (ATTACK 0, one note from silence at
+  velocity 60, median of 6 notes; nothing changed). The first 15 samples are
+  silent: the drive and dirt paths wait for their oversampler. Largest step in
+  the first 3 ms, as it is, then with ENV at 0 (the amplitude alone), then as
+  it would be with a 2 ms floor on every attack:
+
+  | preset | as is | ENV 0 | floored | the tone's own |
+  |---|---|---|---|---|
+  | GROWL BASS | 0.029 | 0.000 | 0.022 | 0.003 |
+  | ACID BASS | 0.045 | 0.000 | 0.028 | 0.004 |
+  | FUNK BASS | 0.028 | 0.000 | 0.026 | 0.006 |
+  | CLAV FUNK | 0.314 | 0.016 | 0.183 | 0.026 |
+  | CLAV | 0.127 | 0.020 | 0.007 | 0.034 |
+  | RAZOR LEAD | 0.266 | 0.030 | 0.015 | 0.092 |
+  | SYNC LEAD | 0.292 | 0.081 | 0.023 | 0.143 |
+  | INIT (no ENV) | 0.247 | 0.247 | 0.041 | 0.394 |
+  | CHIPTUNE (no ENV) | 0.336 | 0.336 | 0.165 | 0.626 |
+  | monolog ACID | 0.588 | 0.127 | 0.287 | 0.429 |
+  | monolog PLUCK BASS | 0.205 | 0.041 | 0.024 | 0.295 |
+  | monolog SCHNEK | 0.491 | 0.207 | 0.049 | 0.543 |
+
+  On the basses it is the pluck, all of it: with the filter shut the amplitude
+  arriving makes no step. It is the amplitude alone only where the filter is
+  open and has no envelope, and there the tone steps more by itself.
+
 ## Deferred — no owner yet (pick up opportunistically)
 
 - **Re-strikes left as they are (2027-01-02, measured)**:
-  - At ATTACK 0 a voice struck again inside its release jumps to full level
-    in one sample, at any velocity: POLYTICKS 0.054 against 0.009 in the tone
-    (10 ms into the release), 0.205 with the cutoff envelope at ATTACK 0 too;
-    monolog 0.030 against 0.008. It is what ATTACK 0 asks for; a floor of 1
-    to 3 ms on re-attacks alone would remove it, and changes how every such
-    patch re-strikes. With it, a soft note after a hard one under CUT VEL now
-    opens the filter like the hard one for its first 10 ms (step 0.164 →
-    0.202).
-  - BEATNIK snare: steps at SNAP 0, where no noise hides it (0.45 against
-    0.05, 5 ms apart; 0.09 to 0.13 at 20 to 60 ms). At SNAP 70 and 127 its own
-    noise steps as much (1.07 against 1.00 at worst). Clap: under its own
-    step at TONE 60 and 127, up to 3.6 dB over at TONE 0 (0.42 against 0.28).
-    Rim: under it, except TUNE 0 5 ms apart (0.14 against 0.11).
+  - BEATNIK clap: under its own step at TONE 60 and 127, up to 3.6 dB over at
+    TONE 0 (0.42 against 0.28). Rim: under it, except TUNE 0 5 ms apart (0.14
+    against 0.11).
   - Monolog's LFO DELAY re-arms on a retrigger, so a cutoff LFO drops to zero
     in one sample: no step in the output (0.005 against 0.037), 15 dB more
     energy above 5 kHz there than in the tone.
+  - Monolog, ATTACK 0, SUSTAIN 0, LEGATO off: a key struck over one still held
+    whose note has decayed to nothing steps to full level in one sample (0.42,
+    dark saw): the voice never stopped, so its wave is anywhere. From silence,
+    so the re-attack floor leaves it alone. POLYTICKS retires a voice after
+    50 ms of silence and starts it afresh.
+  - POLYTICKS, MONO with RETRIG on: `monoNoteOff` re-attacks the voice
+    whenever a key is released while another is held, including a key that is
+    NOT the one sounding (hold A, play B, let go of A: B is struck again).
+    Read in `synth-engine.h`, not measured; monolog guards the same case.
+- **Fresh notes at ATTACK 0 (2027-01-02, measured, nothing changed)**: "Last
+  clicks" above has the split. A 2 ms floor on every attack would take 6 to
+  44 dB off the onset above 5 kHz where there is any (GROWL, ACID and FUNK BASS
+  have none to speak of) and up to 1.5 dB off its first 10 ms.
 
 - **From samples in BEATNIK (2026-12)**:
   - A sample tuned UP is not band-limited: the read is 4-point Hermite at

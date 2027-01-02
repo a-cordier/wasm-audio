@@ -873,8 +873,11 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   (`OversamplerFade`; `_stepSat` on TAPE): `bypass()` keeps the delay at no
   cost, the fade starts only once the decimator has filled, and on the way
   out the amount is held until the fade is done.
-- **Envelopes retrigger from their current level**; a full `reset()` is only
-  for silent voices. Flush denormals at feedback-state writes
+- **Envelopes retrigger from their current level, and take at least 2 ms to
+  their peak** (`Envelope::reattackSeconds`, amplitude and cutoff alike): the
+  wave is under way, so at ATTACK 0 the jump was a step. Only a voice that is
+  sounding gets the floor: an attack from silence is untouched, 0 stays 0. A
+  full `reset()` is only for silent voices. Flush denormals at feedback-state writes
   (`flushDenormal` in `dsp/constants.h` — wasm has no FTZ).
 - **What is cut off fades UNDER what replaces it, and the new sound never
   waits.** POLYTICKS: a stolen note renders one more block on its slot's
@@ -882,7 +885,11 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   full reset, as on a free voice; the compensation does not count the
   fading one. BEATNIK's kick and tom: the last sample is held and ramps to
   zero over 3 ms under the new hit (`CutTail`) — it adds to the new hit, so
-  retriggers inside a ring are louder than before. Spare kernels are
+  retriggers inside a ring are louder than before. A voice with a saturator
+  holds its tail AHEAD of it (the snare: behind it, rolls peaked up to 5.5 dB
+  higher), only the part that restarts (its tones, never its noise), and at
+  the place where it comes out as loud as it was, since velocity comes after.
+  Spare kernels are
   COPIES: constructing one draws from the instance's shared seed counters
   and moves every later note's noise.
 - **Hard sync goes through `Oscillator::Kernel::hardSync()` +
@@ -929,7 +936,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   clap saturators, ahead of velocity so the colour never moves.
 - **A wasm engine change is held to a render, not to a reading**
   (`scripts/measure-engines.mjs`): `npm run measure:engines -- --check`
-  re-renders 120 fixed scenarios through the real controller → processor →
+  re-renders 127 fixed scenarios through the real controller → processor →
   kernel chain and fails on any sample that moved; `measure:polyticks` /
   `measure:monolog` print level, inharmonic residue and CPU. A change that
   should not sound passes `--check`; one that should says which scenarios

@@ -227,11 +227,14 @@ namespace Monolog {
 		// Re-attack while still audibly sounding (non-legato retrigger): the
 		// envelopes restart from their CURRENT level and the oscillator/filter
 		// state is left untouched, so the waveform stays continuous instead of
-		// clicking to zero. A full reset() is for a voice that is silent.
+		// clicking to zero. Neither envelope gets to its peak in less than
+		// reattackSeconds, unless the voice has gone silent (held at SUSTAIN 0,
+		// or struck twice in one block). A full reset() is for a stopped voice.
 		void retrigger() {
 			if (lfoKeySync) lfo.reset();
-			ampEnv.enterAttackStage();
-			filterEnv.enterAttackStage();
+			float shortest = ampEnv.isSilent() ? 0.f : Envelope::reattackSeconds;
+			ampEnv.enterAttackStage(shortest);
+			filterEnv.enterAttackStage(shortest);
 			lfoFade = 0.0f;
 			state = VoiceState::STARTED;
 		}

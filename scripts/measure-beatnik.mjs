@@ -21,7 +21,7 @@
 //   npm run measure:beatnik                    every table
 //   npm run measure:beatnik -- --targets       the level check (exit 1 if off)
 //   npm run measure:beatnik -- --samples       the sample-voice checks (exit 1 if any fails)
-//   npm run measure:beatnik -- --retriggers    the kick and the tom struck while they ring (exit 1 if one steps)
+//   npm run measure:beatnik -- --retriggers    kick, tom and snare struck while they ring (exit 1 if one steps)
 //   npm run measure:beatnik -- --wav <dir>     adds a folder of 16-bit WAVs
 //   node scripts/measure-beatnik.mjs <file>    measures another processor file
 //
@@ -610,13 +610,13 @@ function checkSamples() {
   return failures === 0;
 }
 
-// ---------------------------------------------------------------- the kick and the tom, struck while they ring
+// ---------------------------------------------------------------- the kick, the tom and the snare, struck while they ring
 
 const RETRIGGER_HITS = 16;
 const RETRIGGER_MS = [1, 5, 20, 60];
 
 function retriggerHeader(voice) {
-  console.log(`\n== ${voice} struck while it rings: ${RETRIGGER_HITS} hits, DECAY 127, velocity 127 ==`);
+  console.log(`\n== ${voice} struck while it rings: ${RETRIGGER_HITS} hits, DECAY 127 ==`);
   console.log("".padEnd(28) + "step at hit".padStart(12) + "own step".padStart(10) + "after fade".padStart(12) + "peak dBFS".padStart(11) + "rms dBFS".padStart(10));
 }
 
@@ -651,7 +651,7 @@ function retriggerRoutes(voice, decay) {
 }
 
 function checkRetriggers() {
-  const failures = kickRetriggers() + tomRetriggers();
+  const failures = kickRetriggers() + tomRetriggers() + snareRetriggers();
   console.log(failures ? `${failures} retrigger check(s) failed` : "all retrigger checks hold");
   return failures === 0;
 }
@@ -727,6 +727,41 @@ function tomRetriggers() {
     }
   }
   return failures + retriggerRoutes("TOM", 127);
+}
+
+/** The snare's saturator bends whatever it is given, so nothing can be told
+ * apart by subtraction as on the tom. At SNAP 0 every hit is the same hit: the
+ * step is what lies outside its opening sample (all of it from silence, less
+ * of it on top of a pile the saturator holds down). Above, its noise opens it
+ * and runs on through it: the whole jump, against the noise's own. Past the
+ * fade a hit is the same whatever was struck before it, hard or soft. */
+function snareRetriggers() {
+  retriggerHeader("snare");
+  let failures = 0;
+  for (const snap of [0, INIT.SNARE_SNAP, 127]) {
+    for (const velocities of [[127], [127, 30]]) {
+      const params = paramsOf({ SNARE_SNAP: snap, SNARE_DECAY: 127, ACCENT: 127 });
+      const play = (hits, seconds) => take(params, { hits: hits.map(([at, velocity]) => ["SNARE", at, 0, velocity]), seconds })[0][0];
+      const alone = velocities.map((velocity) => play([[0, velocity]], 0.3));
+      const own = Math.max(...alone.map((x) => maxStep(x, 1, x.length)));
+      for (const ms of RETRIGGER_MS) {
+        const gap = Math.round((ms * SR) / 1000);
+        const hits = Array.from({ length: RETRIGGER_HITS }, (_, k) => [k * gap, velocities[k % velocities.length]]);
+        const seconds = (RETRIGGER_HITS * gap + FADE + 2000) / SR;
+        const x = play(hits, seconds);
+        const step = Math.max(...hits.slice(1).map(([at], k) => {
+          const opening = snap === 0 ? alone[(k + 1) % velocities.length][0] : 0;
+          const jump = x[at] - x[at - 1];
+          return Math.max(jump - opening, -jump);
+        }));
+        const [last] = hits.at(-1);
+        const soft = play(hits.map(([at, velocity]) => [at, at === last ? velocity : SOFT]), seconds);
+        const left = maxDiff(x, soft, last + FADE, last + FADE + 2000);
+        if (!retriggerRow(`SNAP ${snap} vel ${velocities.join("/")}, ${ms} ms`, step, own, left, x.subarray(0, RETRIGGER_HITS * gap))) failures++;
+      }
+    }
+  }
+  return failures + retriggerRoutes("SNARE", 127);
 }
 
 // 16-bit PCM WAV → mono Float32Array, or null when it is anything else.

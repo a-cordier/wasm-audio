@@ -66,6 +66,13 @@ namespace Envelope {
 	constexpr float rcDecaySettled = 1e-5f;
 	constexpr float rcReleaseFloor = 1e-4f;
 
+	// The shortest attack of a voice struck again while it sounds, for its
+	// amplitude and its cutoff alike (the engines pass it to enterAttackStage).
+	// The waveform is under way there, so at ATTACK 0 the jump to the peak was
+	// a step in the output. 1 ms already hides the step; 2 leaves up to
+	// 8 dB less above 5 kHz. An attack from silence never takes it: 0 stays 0.
+	constexpr float reattackSeconds = 0.002f;
+
 	inline float epsilonIfZero(float x) {
 		return x == 0 ? Constants::epsilon : x;
 	}
@@ -160,6 +167,7 @@ namespace Envelope {
 			sampleRate(sampleRate),
 			peakLevel(peakLevel),
 			sustainLevel(sustainLevel),
+			attackSamples(static_cast<int>(attackTime * sampleRate)),
 			attackTimeLine(TimeLine(RampType::LINEAR, attackTime * sampleRate, 0.f, peakLevel, Stage::ATTACK, Stage::DECAY)),
 			decayTimeLine(TimeLine(RampType::EXPONENTIAL, decayTime * sampleRate, peakLevel, sustainLevel, Stage::DECAY, Stage::SUSTAIN)),
 			releaseTimeLine(TimeLine(RampType::LINEAR, releaseTime * sampleRate, sustainLevel, 0.f, Stage::RELEASE, Stage::DONE)) {
@@ -223,8 +231,11 @@ namespace Envelope {
 
 		// Retrigger from any stage, starting from the current level to avoid
 		// clicks. Resets the later timelines too, so it is safe to call
-		// mid-note without a preceding Kernel::reset().
-		void enterAttackStage() {
+		// mid-note without a preceding Kernel::reset(). This attack, and only
+		// this one, takes at least `shortest` seconds.
+		void enterAttackStage(float shortest = 0.f) {
+			shortestAttack = static_cast<int>(shortest * sampleRate);
+			attackTimeLine.setSampleCount(std::max(attackSamples, shortestAttack));
 			attackTimeLine.setStartLevel(level);
 			attackTimeLine.reset();
 			decayTimeLine.reset();
@@ -245,8 +256,13 @@ namespace Envelope {
 			return stage == Stage::DONE;
 		}
 
+		bool isSilent() const {
+			return level == 0.f;
+		}
+
 		void setAttackTime(float seconds) {
-			attackTimeLine.setSampleCount(seconds * sampleRate);
+			attackSamples = static_cast<int>(seconds * sampleRate);
+			attackTimeLine.setSampleCount(std::max(attackSamples, shortestAttack));
 		}
 
 		void setDecayTime(float seconds) {
@@ -310,6 +326,10 @@ namespace Envelope {
 		float level = 0.f;
 		float peakLevel;
 		float sustainLevel;
+
+		// ATTACK as set, and the floor under the attack in progress.
+		int attackSamples;
+		int shortestAttack = 0;
 
 		Shape shape = Shape::RAMP;
 		bool decayFresh = true;

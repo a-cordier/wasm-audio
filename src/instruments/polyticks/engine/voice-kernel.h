@@ -461,11 +461,15 @@ namespace Voice {
 		// mono retrigger): the envelopes restart from their
 		// CURRENT level and every phase-carrying state (oscillators, filter,
 		// DC blockers) is left untouched, so the waveform stays continuous
-		// instead of clicking to zero. The new note's velocity and place in the
-		// field glide in (advanceNote). A full reset() is for silent voices.
+		// instead of clicking to zero. Neither envelope gets to its peak in
+		// less than reattackSeconds, unless nothing is sounding yet (a second
+		// note in the block that started the voice). The new note's velocity
+		// and place in the field glide in (advanceNote). A full reset() is for
+		// silent voices.
 		void retrigger() {
-			amplitudeEnvelope.enterAttackStage();
-			cutoffEnvelope.enterAttackStage();
+			float shortest = amplitudeEnvelope.isSilent() ? 0.f : Envelope::reattackSeconds;
+			amplitudeEnvelope.enterAttackStage(shortest);
+			cutoffEnvelope.enterAttackStage(shortest);
 			lastEnvLevel = 1.f;
 			silentSamples = 0;
 			state = State::STARTED;

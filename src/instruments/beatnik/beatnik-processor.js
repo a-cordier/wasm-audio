@@ -337,20 +337,27 @@ const ENV_FLOOR = 1e-4;
 // where it stood and ramps to zero under it, in place of stepping there. A
 // straight line has the smallest step any 3 ms fade can have, and a hit inside
 // a fade carries the whole sum on, so nothing is ever cut. (A second body
-// ringing out costs a render and cuts again on the third hit.)
+// ringing out costs a render and cuts again on the third hit.) The snare holds
+// its tones the same way, but ahead of its saturator (_triggerSnare).
 const CUT_TAIL = Math.round(0.003 * sampleRate); // frames a cut-off hit takes to fade
 class CutTail {
   constructor() {
-    this._out = 0; // the voice's last sample, ahead of LEVEL
+    this._out = 0; // the last sample that went through over()
     this._from = 0; // where the hit before this one was cut off
     this._left = 0; // frames its fade still has to run
   }
 
-  // A new hit, on a voice that is `ringing` or silent.
+  // A new hit, on a voice that is `ringing` or silent. Returns what it cuts off.
   strike(ringing) {
-    if (!ringing) this._out = 0;
-    this._from = this._out;
-    this._left = this._out === 0 ? 0 : CUT_TAIL;
+    this.hold(ringing ? this._out : 0);
+    return this._out;
+  }
+
+  // Ramps to zero from here.
+  hold(from) {
+    this._out = from;
+    this._from = from;
+    this._left = from === 0 ? 0 : CUT_TAIL;
   }
 
   // One frame of the voice, with what is left of the hit it cut off.
@@ -709,6 +716,8 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._sZ2 = 0;
     this._sLp = 0; // noise lowpass
     this._sNoise = makeNoise(0x5ead00d5);
+    this._sCut = new CutTail(); // the tones, ahead of the saturator
+    this._sRest = new CutTail(); // what of them a softer hit has no room for, after it
 
     // CLAP — one noise, two bandpasses: chopped strikes (s) + a parallel tail (t).
     this._cActive = false;
@@ -1007,6 +1016,16 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     const snap = p[SNARE_SNAP] / 127;
     this._sToneShare = Math.sin((1 - snap) * 0.5 * Math.PI);
     this._sNoiseShare = Math.sin(snap * 0.5 * Math.PI);
+    // The tones cut off fade inside the saturator, so a roll stays under its
+    // ceiling (behind it, INIT's peaked 3 to 6 dB higher). The noise runs on
+    // through a hit: nothing of it is cut. Velocity comes after the saturator,
+    // so the tones are held where they come out as loud as they were; what a
+    // softer hit's ceiling has no room for fades beside them.
+    const cut = this._sCut.strike(this._sActive);
+    const was = this._sGain * Math.tanh(SNARE_SAT * cut) + this._sRest.strike(this._sActive);
+    const fits = Math.abs(was) < 0.999 * gain;
+    if (fits) this._sCut.hold(Math.atanh(was / gain) / SNARE_SAT);
+    this._sRest.hold(fits ? 0 : was - gain * Math.tanh(SNARE_SAT * cut));
     this._sAmpK = decayK(expMap(p[SNARE_DECAY], 0.06, 0.5));
     this._sP1 = 0;
     this._sP2 = 0;
@@ -1257,8 +1276,9 @@ class BeatnikProcessor extends AudioWorkletProcessor {
         this._sZ2 = flush(SN_HP.b0 * x - SN_HP.a2 * y);
         this._sLp = flush(this._sLp + SNARE_NOISE_ALPHA * (y - this._sLp));
         const noise = SNARE_NOISE_GAIN * this._sLp * (this._sNEnv + this._sCrack);
-        const snr = Math.tanh(SNARE_SAT * (tone * this._sToneShare * this._sTEnv + noise * this._sNoiseShare));
-        sum += this._mix(1, snr * this._sGain * this._lvlSnare, outputs, i);
+        const body = this._sCut.over(tone * this._sToneShare * this._sTEnv);
+        const snr = Math.tanh(SNARE_SAT * (body + noise * this._sNoiseShare));
+        sum += this._mix(1, (snr * this._sGain + this._sRest.over(0)) * this._lvlSnare, outputs, i);
         if (this._sTEnv < ENV_FLOOR && this._sNEnv < ENV_FLOOR) this._sActive = false;
       }
 

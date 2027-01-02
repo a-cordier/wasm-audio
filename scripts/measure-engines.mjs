@@ -231,6 +231,12 @@ const restrike = (note, velocities) => ({
   seconds: velocities.length * 0.33 + 0.4,
   events: velocities.flatMap((velocity, i) => [on(i * 0.33, note, velocity), off(i * 0.33 + 0.3, note)]),
 });
+// Three notes on one frame, then one more once they are gone: on a mono voice
+// the second and the third strike one that has not sounded yet.
+const ONE_BLOCK = {
+  seconds: 1.4,
+  events: byTime([36, 43, 48].flatMap((note) => [0, 0.8].flatMap((t) => [on(t, note, 100), off(t + 0.3, note)]))),
+};
 // A line on one sounding voice, loud and soft, low and high: three notes over a
 // held one, a fall back to it, then one struck inside the release.
 const VELOCITY_LINE = {
@@ -362,6 +368,22 @@ async function polyticks() {
         setup: (c) => c.setVoiceMode(VoiceMode.MONO).setRetrigger(retrigger),
       })),
 
+      // ATTACK 0 on a voice that is sounding: a 2 ms attack, not a step. On one
+      // that is not, no floor: the note opens as it always did.
+      { name: "ATTACK 0, re-strike, amp alone", state: plain({ filter: filter(45, 0) }), ...restrike(48, [60, 60, 127, 30]) },
+      {
+        name: "ATTACK 0, re-strike, amp + cutoff", ...restrike(48, [60, 60, 127, 30]),
+        state: plain({ filter: filter(45, 0), cutoffMod: v({ attack: 0, decay: 40, amount: 60, velocity: 127 }) }),
+      },
+      ...[["line", VELOCITY_LINE], ["three notes in one block", ONE_BLOCK]].map(([name, phrase]) => ({
+        name: `ATTACK 0, mono retrigger, ${name}`, voices: 1, ...phrase,
+        state: plain({
+          envelope: v({ attack: 0, decay: 10, sustain: 40, release: 20 }), filter: filter(45, 0),
+          cutoffMod: v({ attack: 0, decay: 40, amount: 60, velocity: 0 }),
+        }),
+        setup: (c) => c.setVoiceMode(VoiceMode.MONO).setRetrigger(1),
+      })),
+
       // Paths no preset and no tone above reaches.
       {
         name: "mono, glide, legato", state: plain({ envelope: plucked }), voices: 1, ...MONO_PHRASE,
@@ -451,6 +473,15 @@ async function monolog() {
         state: plain({
           filter: v({ cutoff: 45, resonance: 0, drive: 0 }), filterEnv: v({ attack: 5, decay: 40, amount: 40, velocity: 60 }),
           performance: v({ glide: 0, legato, accent: 127 }),
+        }),
+      })),
+
+      // As on polyticks: a floor under the re-attack, none under a first one.
+      ...[["amp alone", 0, VELOCITY_LINE], ["amp + filter", 60, VELOCITY_LINE], ["three notes in one block", 60, ONE_BLOCK]].map(([name, amount, phrase]) => ({
+        name: `ATTACK 0, retrigger, ${name}`, ...phrase,
+        state: plain({
+          ampEnv: v({ attack: 0, decay: 10, sustain: 40, release: 15 }), filter: v({ cutoff: 45, resonance: 0, drive: 0 }),
+          filterEnv: v({ attack: 0, decay: 40, amount, velocity: 0 }), performance: v({ glide: 0, legato: 0 }),
         }),
       })),
 
