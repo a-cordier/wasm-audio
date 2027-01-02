@@ -16,6 +16,7 @@
 #pragma once
 
 #include "constants.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -87,9 +88,72 @@ namespace Oscillator {
 			return wrapFrac;
 		}
 
-		// Hard sync: restart the phase at the master's sub-sample wrap position.
-		void syncPhase(float fractionOfIncrement) {
-			phase = wrapPhase(fractionOfIncrement * phaseIncrement);
+		// Hard sync, called right after nextSample(): the master wrapped between
+		// the sample just made and the next one, `frac` of a sample before the
+		// next. Restarts the phase there and band-limits the step the restart
+		// makes. Returns what to add to the sample just made; the other half
+		// belongs to the next one (takeSyncTail).
+		//
+		// nextSample() corrects the waveform's OWN edges as if no restart came.
+		// So, besides the restart's own step (sized by where the slave was):
+		//   - an own edge ahead of the restart happened: the next sample no
+		//     longer sees it, and gets its second half here;
+		//   - an own edge past the restart never happens: its first half,
+		//     already in the sample just made, is taken back;
+		//   - the next sample reads a phase just past 0 and adds the second half
+		//     of a full-height natural wrap: taken back too.
+		float hardSync(float frac) {
+			const float dt = phaseIncrement / Constants::twoPi;
+			float from = phase / Constants::twoPi - dt;
+			if (from < 0.f) from += 1.f;
+			phase = wrapPhase(frac * phaseIncrement);
+			if (dt <= 0.f) return 0.f;
+
+			SyncEdges edges{ from, dt, frac };
+			// Whether the slave wrapped by itself ahead of the restart is
+			// decided ONCE: near unison the two fall together, and where the
+			// slave was (0 or 1) has to agree with which edges happened.
+			const bool wrappedFirst = edges.comesFirst(1.f);
+			const float last = std::clamp(from + (1.f - frac) * dt - (wrappedFirst ? 1.f : 0.f), 0.f, 1.f);
+
+			switch (mode) {
+				case Mode::SAW:
+					edges.restart(2.f * last, 2.f);
+					edges.own(1.f, 2.f);
+					break;
+				case Mode::SQUARE:
+					edges.restart(edges.firstHalf(dutyCycle) ? 0.f : 2.f, 2.f);
+					edges.own(1.f, 2.f);
+					edges.own(dutyCycle, -2.f);
+					break;
+				case Mode::TRIANGLE: {
+					const bool rising = edges.firstHalf(0.5f);
+					const float value = (last < 0.5f) ? 4.f * last - 1.f : 3.f - 4.f * last;
+					edges.restart(-1.f - value, 0.f);
+					edges.restartSlope(rising ? 0.f : 8.f * dt, 8.f * dt);
+					edges.ownSlope(1.f, 8.f * dt);
+					edges.ownSlope(0.5f, -8.f * dt);
+					break;
+				}
+				case Mode::SINE: {
+					const float angle = wrapPhase(last * Constants::twoPi);
+					edges.restart(-computeSine(angle), 0.f);
+					const float cosine = computeSine(wrapPhase(angle + Constants::halfPi));
+					edges.restartSlope((1.f - cosine) * Constants::twoPi * dt, 0.f);
+					break;
+				}
+				case Mode::NOISE:
+					break;
+			}
+			syncTail = amplitude * edges.next;
+			return amplitude * edges.now;
+		}
+
+		// The second half of the last hardSync(), due on the sample after it.
+		float takeSyncTail() {
+			float tail = syncTail;
+			syncTail = 0.f;
+			return tail;
 		}
 
 		// Force the running phase (radians). The tempo-synced LFO path sets an
@@ -144,9 +208,76 @@ namespace Oscillator {
 			phaseIncrement = 0.f;
 			wrapped = false;
 			wrapFrac = 0.f;
+			syncTail = 0.f;
 		}
 
 		private:
+		// The corrections around one hard-sync restart, in waveform units: `now`
+		// for the sample ahead of it, `next` for the one after. A step of height
+		// h that falls f of a sample before `next` is +h/2 f^2 and -h/2 (1-f)^2,
+		// the residual computePolyBLEP() evaluates; a slope change of s per
+		// sample is its integral, +s/6 f^3 and +s/6 (1-f)^3, as in
+		// computePolyBLAMP().
+		struct SyncEdges {
+			float from; // phase (0..1) of the sample ahead of the restart
+			float dt;
+			float frac; // restart to next sample, in samples
+			float now = 0.f;
+			float next = 0.f;
+
+			SyncEdges(float from, float dt, float frac) :
+				from(from), dt(dt), frac(frac) {}
+
+			// The restart steps by `height`; `assumed` is the natural wrap's step
+			// the next sample will correct for by itself.
+			void restart(float height, float assumed) {
+				float rest = 1.f - frac;
+				now += 0.5f * height * frac * frac;
+				next -= 0.5f * (height - assumed) * rest * rest;
+			}
+
+			void restartSlope(float change, float assumed) {
+				float rest = 1.f - frac;
+				now += change * frac * frac * frac / 6.f;
+				next += (change - assumed) * rest * rest * rest / 6.f;
+			}
+
+			// The waveform's own step of `height` at phase `at`.
+			void own(float at, float height) {
+				float e = samplesTo(at);
+				if (e >= 1.f) return;
+				float rest = 1.f - e;
+				if (comesFirst(at)) next -= 0.5f * height * e * e;
+				else now -= 0.5f * height * rest * rest;
+			}
+
+			void ownSlope(float at, float change) {
+				float e = samplesTo(at);
+				if (e >= 1.f) return;
+				float rest = 1.f - e;
+				if (comesFirst(at)) next += change * e * e * e / 6.f;
+				else now -= change * rest * rest * rest / 6.f;
+			}
+
+			// Whether the waveform passes `at` ahead of the restart.
+			bool comesFirst(float at) const {
+				return samplesTo(at) < 1.f - frac;
+			}
+
+			// Whether the restart finds the waveform between phase 0 and `edge`.
+			bool firstHalf(float edge) const {
+				const bool wrappedFirst = comesFirst(1.f);
+				if (comesFirst(edge)) return wrappedFirst && samplesTo(edge) < samplesTo(1.f);
+				return wrappedFirst || from <= edge;
+			}
+
+			float samplesTo(float at) const {
+				float distance = at - from;
+				if (distance < 0.f) distance += 1.f;
+				return distance / dt;
+			}
+		};
+
 		static float wrapPhase(float p) {
 			if (p >= 0.f && p < Constants::twoPi) return p;
 			p = std::fmod(p, Constants::twoPi);
@@ -295,6 +426,7 @@ namespace Oscillator {
 		float phaseIncrement = 0.f;
 		bool wrapped = false;
 		float wrapFrac = 0.f;
+		float syncTail = 0.f;
 
 		float semiShift = 0.f;
 		float centShift = 0.f;

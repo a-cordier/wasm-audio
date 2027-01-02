@@ -268,14 +268,15 @@ async function polyticks() {
   const routing = (values) => v({ routing: OscRouting.MIX, subLevel: 0, ...values });
   const plain = (values = {}) => ({ envelope: steady, routing: routing(), ...values });
   const filter = (cutoff, drive) => v({ cutoff, drive });
-  const sync = (semi) => plain({
-    osc2: v({ semiShift: semitones(semi) }), osc2Amplitude: { value: 127 }, routing: routing({ routing: OscRouting.SYNC }),
+  const sync = (semi, slave = {}) => plain({
+    osc2: v({ semiShift: semitones(semi), ...slave }), osc2Amplitude: { value: 127 }, routing: routing({ routing: OscRouting.SYNC }),
   });
   const fm = (semi, mode = Osc.SINE) => plain({
     osc1: v({ mode }), osc2: v({ mode, semiShift: semitones(semi) }),
     routing: routing({ routing: OscRouting.FM, fmIndex: 127 }),
   });
   const chord16 = Array.from({ length: 16 }, (_, i) => on(0, 36 + 3 * i));
+  const held16 = Array.from({ length: 16 }, (_, i) => on(0, 36 + 2 * i, 127));
   const stack = v({ voices: 7, detune: 52, spread: 100 });
 
   return {
@@ -296,11 +297,41 @@ async function polyticks() {
       tone("sync saw 880, osc2 +7 st", 880, sync(7)),
       tone("sync saw 1760, osc2 +7 st", 1760, sync(7)),
       tone("sync saw 440, osc2 +19 st", 440, sync(19)),
+      tone("sync saw 220, osc2 +23 st", 220, sync(23)),
+      tone("sync saw 1760, osc2 +23 st", 1760, sync(23)),
+      tone("sync saw 880, osc2 -5 st", 880, sync(-5)),
+      // Slave and master wrap on the same instant: the restart must do nothing.
+      tone("sync saw 440, osc2 +0 st", 440, sync(0)),
+      tone("sync square 440, osc2 +7 st", 440, sync(7, { mode: Osc.SQUARE })),
+      tone("sync square 20% 440, osc2 +19 st", 440, sync(19, { mode: Osc.SQUARE, cycle: 25 })),
+      tone("sync triangle 440, osc2 +7 st", 440, sync(7, { mode: Osc.TRIANGLE })),
+      tone("sync triangle 440, osc2 +19 st", 440, sync(19, { mode: Osc.TRIANGLE })),
+      tone("sync sine 440, osc2 +7 st", 440, sync(7, { mode: Osc.SINE })),
+      {
+        name: "sync saw, osc2 swept 0 to +24 st", state: sync(0), seconds: 2, events: [on(0, 45, 127), off(1.8, 45)],
+        sweep: (c, t) => c.setOsc2SemiShift(semitones(Math.min(24, 15 * t))),
+      },
       tone("fm sine 440, 1:1, index 127", 440, fm(0)),
       tone("fm sine 880, 1:2, index 127", 880, fm(12)),
       tone("fm sine 3520, 1:2, index 127", 3520, fm(12)),
       tone("fm saw 440, 1:1, index 127", 440, fm(0, Osc.SAWTOOTH)),
       { name: "unison 7, one note", state: plain({ unison: stack }), events: [on(0, 45, 127), off(1.4, 45)], seconds: 1.8 },
+
+      // Steals: 16 held notes, then more. The old note must leave without a step
+      // although the new one differs in velocity, in place and in timbre.
+      {
+        name: "steal: dark, velocity 127 to 30", seconds: 1,
+        state: plain({ filter: filter(45, 0) }), events: [...held16, on(0.5, 72, 30), on(0.7, 75, 30)],
+      },
+      {
+        name: "steal: 6 at once, unison 7, spread", seconds: 1,
+        state: plain({ filter: v({ cutoff: 70, resonance: 90, drive: 0 }), unison: stack, space: v({ spread: 127 }) }),
+        events: [...held16, ...[72, 75, 79, 82, 84, 87].map((n) => on(0.5, n, 60))],
+      },
+      {
+        name: "steal: 20 notes in one block", seconds: 1, state: plain({ filter: filter(70, 0) }),
+        events: [...held16, ...Array.from({ length: 20 }, (_, i) => on(0.5, 70 + i, 90))],
+      },
 
       // Paths no preset and no tone above reaches.
       {
@@ -469,17 +500,21 @@ function mount(engine, scenario) {
   }
   const params = new Float32Array(node.params.buffer);
   if (params.length !== engine.paramCount) fail(`the param buffer holds ${params.length} floats, expected ${engine.paramCount}`);
-  return { controller, node, inputs: sha256(bytesOf(params.slice()), JSON.stringify([scenario.events, scenario.seconds])) };
+  const knobs = scenario.sweep ? (frame) => scenario.sweep(controller, Math.max(0, frame - WARMUP) / SR) : null;
+  const inputs = [scenario.events, scenario.seconds, ...(scenario.sweep ? [String(scenario.sweep)] : [])];
+  return { controller, node, knobs, inputs: sha256(bytesOf(params.slice()), JSON.stringify(inputs)) };
 }
 
 const blockOut = [Array.from({ length: CHANNELS }, () => new Float32Array(BLOCK))];
 
 /** Runs a mounted engine to the scenario's end; `out` receives the channels.
+ * `knobs`, when the scenario has a `sweep`, turns them ahead of each block.
  * Returns the milliseconds spent. */
-function run(node, frames, out) {
+function run(node, frames, out, knobs = null) {
   const started = performance.now();
   for (let n = 0; n < frames; n += BLOCK) {
     globalThis.currentFrame = n;
+    knobs?.(n);
     node.processor.process([], blockOut);
     if (out) for (let c = 0; c < CHANNELS; c++) out[c].set(blockOut[0][c], n);
   }
@@ -512,11 +547,11 @@ function misheard(scenario, channel) {
 /** One render in a scope of its own: `data` is the channels end to end. */
 async function render(engine, scenario) {
   await openScope(engine);
-  const { controller, node, inputs } = mount(engine, scenario);
+  const { controller, node, knobs, inputs } = mount(engine, scenario);
   const frames = framesOf(scenario);
   const data = new Float32Array(frames * CHANNELS);
   const channels = Array.from({ length: CHANNELS }, (_, c) => data.subarray(c * frames, (c + 1) * frames));
-  run(node, frames, channels);
+  run(node, frames, channels, knobs);
   controller.dispose();
   let peak = 0;
   let sum = 0;
@@ -672,9 +707,9 @@ async function cpuTable(engine, scenarios, voices) {
   // One scope for the whole table, as in the app: the kernel is compiled once.
   await openScope(engine);
   const once = (scenario) => {
-    const { controller, node } = mount(engine, scenario);
+    const { controller, node, knobs } = mount(engine, scenario);
     const frames = framesOf(scenario);
-    const ms = run(node, frames, null);
+    const ms = run(node, frames, null, knobs);
     controller.dispose();
     return (ms / ((frames / SR) * 1000)) * 100;
   };

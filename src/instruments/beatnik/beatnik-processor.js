@@ -196,6 +196,7 @@ const KICK_HOLD_MAX = 0.03; // seconds at full level before the decay, at most
 const KICK_HOLD_SHARE = 0.15; // ...and never more than this share of the T60
 const KICK_BODY_GAIN = 1.8; // tanh pre-gain at DRIVE 0
 const KICK_DRIVE_OCT = 3; // octaves of pre-gain DRIVE adds at full throw (x8)
+const KICK_TAIL = Math.round(0.003 * sampleRate); // frames a cut-off hit takes to fade
 const KICK_CLICK_K = decayK(0.008); // click T60 8 ms
 const KICK_CLICK_SEED = 0xd1ce5eed; // the burst every hit replays
 const KICK_CLICK_LP_HZ = 5000; // one-pole lowpass on the burst
@@ -659,6 +660,9 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._kGain = 0;
     this._kNoise = makeNoise(KICK_CLICK_SEED);
     this._kDecim = new HalfBandDecimator();
+    this._kOut = 0; // the voice's last sample, ahead of LEVEL
+    this._kTail = 0; // where the hit before this one was cut off
+    this._kTailLeft = 0; // frames its fade still has to run
 
     // SNARE — two bending sines + full-band noise, SNAP balances them.
     this._sActive = false;
@@ -1076,6 +1080,15 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   }
 
   _triggerKick(p, gain) {
+    // Struck while it rings, the kick restarts at once; what was sounding is
+    // held where it stood and ramps to zero under the new hit, in place of
+    // stepping there. A straight line has the smallest step any 3 ms fade can
+    // have, and a hit inside a fade carries the whole sum on, so nothing is
+    // ever cut. (A second body ringing out costs a render and cuts again on
+    // the third hit.)
+    if (!this._kActive) this._kOut = 0;
+    this._kTail = this._kOut;
+    this._kTailLeft = this._kOut === 0 ? 0 : KICK_TAIL;
     this._kF0 = expMap(p[KICK_TUNE], 35, 90);
     const punch = p[KICK_PUNCH] / 127;
     this._kKnock = punch * KICK_KNOCK_ST;
@@ -1198,7 +1211,10 @@ class BeatnikProcessor extends AudioWorkletProcessor {
           this._kClick = flush(this._kClick * KICK_CLICK_K);
           this._kClickLp += KICK_CLICK_ALPHA * (this._kNoise() - this._kClickLp);
         }
-        sum += this._mix(0, (body + this._kClick * this._kClickLp) * this._kEnv * this._kGain * this._lvlKick, outputs, i);
+        let hit = (body + this._kClick * this._kClickLp) * this._kEnv * this._kGain;
+        if (this._kTailLeft > 0) hit += (this._kTail * this._kTailLeft--) / (KICK_TAIL + 1);
+        this._kOut = hit;
+        sum += this._mix(0, hit * this._lvlKick, outputs, i);
         if (this._kEnv < ENV_FLOOR) this._kActive = false;
       }
 

@@ -21,6 +21,7 @@
 //   npm run measure:beatnik                    every table
 //   npm run measure:beatnik -- --targets       the level check (exit 1 if off)
 //   npm run measure:beatnik -- --samples       the sample-voice checks (exit 1 if any fails)
+//   npm run measure:beatnik -- --retriggers    the kick struck while it rings (exit 1 if it steps)
 //   npm run measure:beatnik -- --wav <dir>     adds a folder of 16-bit WAVs
 //   node scripts/measure-beatnik.mjs <file>    measures another processor file
 //
@@ -44,6 +45,7 @@ const { values: flags, positionals } = parseArgs({
   options: {
     targets: { type: "boolean", default: false },
     samples: { type: "boolean", default: false },
+    retriggers: { type: "boolean", default: false },
     wav: { type: "string" },
   },
 });
@@ -608,6 +610,61 @@ function checkSamples() {
   return failures === 0;
 }
 
+// ---------------------------------------------------------------- the kick, struck while it rings
+
+const RETRIGGER_HITS = 16;
+const RETRIGGER_MS = [1, 5, 20, 60];
+
+/** The jump on the frame of each retrigger against the largest step one hit
+ * makes by itself; the new hit's attack against the same hit from silence; the
+ * fade gone after 3 ms; and a second hit past the end of the first untouched. */
+function checkRetriggers() {
+  console.log(`\n== kick struck while it rings: ${RETRIGGER_HITS} hits, DECAY 127, velocity 127 ==`);
+  console.log("".padEnd(28) + "step at hit".padStart(12) + "own step".padStart(10) + "after fade".padStart(12) + "peak dBFS".padStart(11) + "rms dBFS".padStart(10));
+  let failures = 0;
+  const kick = (params, hits, seconds) => take(params, { hits: hits.map((at) => ["KICK", at]), seconds });
+  for (const punch of [0, INIT.KICK_PUNCH, 127]) {
+    for (const drive of [0, 127]) {
+      const params = paramsOf({ KICK_DECAY: 127, KICK_PUNCH: punch, KICK_DRIVE: drive });
+      const one = kick(params, [0], 0.3)[0][0];
+      const own = maxStep(one, 1, one.length);
+      for (const ms of RETRIGGER_MS) {
+        const gap = Math.round((ms * SR) / 1000);
+        const hits = Array.from({ length: RETRIGGER_HITS }, (_, k) => k * gap);
+        const x = kick(params, hits, (RETRIGGER_HITS * gap) / SR + 0.1)[0][0];
+        // Ahead of the new body, which its half-band holds back 7 frames.
+        const step = Math.max(...hits.slice(1).map((at) => maxStep(x, at, at + 7)));
+        // Once the last fade is over, only the last hit is left.
+        const last = hits.at(-1);
+        let left = 0;
+        for (let i = FADE; i < FADE + 2000; i++) left = Math.max(left, Math.abs(x[last + i] - one[i]));
+        const during = x.subarray(0, RETRIGGER_HITS * gap);
+        const rms = Math.sqrt(during.reduce((sum, y) => sum + y * y, 0) / during.length);
+        const ok = step <= own && left === 0;
+        if (!ok) failures++;
+        console.log(
+          `${ok ? "ok  " : "FAIL"} ${`PUNCH ${punch} DRIVE ${drive}, ${ms} ms`.padEnd(23)}` +
+          step.toFixed(5).padStart(12) + own.toFixed(5).padStart(10) + left.toExponential(1).padStart(12) +
+          cell(toDb(maxAbs(during)), 11, 2) + cell(toDb(rms), 10, 2)
+        );
+      }
+    }
+  }
+  // The separate out carries the same fade, and two hits on one frame are one.
+  const params = paramsOf({ KICK_DECAY: 127 });
+  const hits = [0, 480, 960, 1008];
+  const main = kick(params, hits, 0.2)[0][0];
+  const out = kick(paramsOf({ KICK_DECAY: 127, KICK_ROUTE: 1 }), hits, 0.2)[VOICES.indexOf("KICK") + 1][0];
+  const twice = kick(params, [0, 0, 480, 480, 960, 1008], 0.2)[0][0];
+  for (const [name, x] of [["separate out against the main output", out], ["two hits on one frame against one", twice]]) {
+    const diff = maxDiff(x, main, 0, main.length);
+    if (diff !== 0) failures++;
+    console.log(`${diff === 0 ? "ok  " : "FAIL"} ${name.padEnd(46)} largest difference ${diff}`);
+  }
+  console.log(failures ? `${failures} retrigger check(s) failed` : "all retrigger checks hold");
+  return failures === 0;
+}
+
 // 16-bit PCM WAV → mono Float32Array, or null when it is anything else.
 function readWav(path) {
   const b = readFileSync(path);
@@ -633,10 +690,11 @@ function readWav(path) {
   return null;
 }
 
-if (flags.targets || flags.samples) {
+if (flags.targets || flags.samples || flags.retriggers) {
   const targetsOk = !flags.targets || checkTargets();
   const samplesOk = !flags.samples || checkSamples();
-  process.exitCode = targetsOk && samplesOk ? 0 : 1;
+  const retriggersOk = !flags.retriggers || checkRetriggers();
+  process.exitCode = targetsOk && samplesOk && retriggersOk ? 0 : 1;
 } else {
   for (const velocity of [127, 100]) kitTable("INIT", {}, velocity);
 
@@ -658,6 +716,7 @@ if (flags.targets || flags.samples) {
   metalSection();
 
   if (!checkSamples()) process.exitCode = 1;
+  if (!checkRetriggers()) process.exitCode = 1;
 }
 
 if (flags.wav) {

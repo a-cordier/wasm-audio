@@ -71,7 +71,7 @@ before acting on old line numbers.
 
 `npm run measure:polyticks` / `measure:monolog` (`scripts/measure-engines.mjs`)
 run the real chain in plain Node — controller, node, param buffer, MIDI
-ring, processor, wasm kernel — over 63 + 38 fixed scenarios (every factory
+ring, processor, wasm kernel — over 76 + 38 fixed scenarios (every factory
 preset on a fixed phrase, plus the focused cases the items below name; the
 20 that repeat a held pitch also state which note must be heard when) and
 print level, inharmonic residue and CPU. `npm run measure:engines -- --check`
@@ -104,7 +104,8 @@ on its first day:
   "The half-band" below). The drive-64 figure reads 2 dB worse than the −52.8
   quoted below; the earlier patch and method were not recorded.
 - Hard sync (osc2 +7 st) at 220 / 440 / 880 / 1760 Hz: −44.3 / −41.2 /
-  −38.0 / −34.8 dB — the number a BLEP at the sync instant has to move.
+  −38.0 / −34.8 dB — the number a BLEP at the sync instant has to move (it
+  did: "Hard sync and steals" below).
   FM sine 1:2 at 3520 Hz: −40.9 dB.
 - Monolog, 1 kHz saw, cutoff 90, MOOG / ACID / SCREAM / KORG: drive 127
   −36.0 / −33.8 / −25.9 / −69.7; dirt 127 −34.9 / −29.9 / −20.3 / −34.5.
@@ -207,6 +208,48 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   64: first notch 243 → 216 Hz, spacing 483 → 429 Hz, and at SAT 0 250 → 216.
   No compensating delay was added.
 
+## Hard sync and steals (2027-01-02)
+
+- **Hard sync is band-limited at the restart** (`Oscillator::Kernel::hardSync`).
+  The master's wrap is known one sample ahead, so both halves of the polyBLEP
+  land where they belong: no latency. The step is the slave's real one, and the
+  slave's own edges around the restart are put right (one that no longer
+  happens is taken back). A BLAMP goes with it for triangle and sine: without
+  it a triangle at +19 st came out 5 dB WORSE than with no correction. Residue
+  (in brackets: below 10 kHz), before → after:
+
+  | slave | before | after |
+  |---|---|---|
+  | saw +7 st, 220 Hz | −47.1 (−50.3) | −63.0 (−78.9) |
+  | saw +7 st, 440 Hz | −44.2 (−47.4) | −60.0 (−76.1) |
+  | saw +7 st, 880 Hz | −41.0 (−44.0) | −56.8 (−72.6) |
+  | saw +7 st, 1760 Hz | −37.6 (−40.6) | −52.9 (−68.9) |
+  | saw +19 st, 440 Hz | −39.9 (−42.7) | −56.4 (−72.8) |
+  | saw +23 st, 1760 Hz | −29.9 | −45.5 |
+  | saw −5 st, 880 Hz | −32.9 (−35.5) | −58.3 (−73.8) |
+  | square +7 st, 440 Hz | −40.7 | −62.6 |
+  | triangle +7 st, 440 Hz | −27.8 | −61.4 |
+  | sine +7 st, 440 Hz | −70.8 | −97.5 |
+
+  At +0 and +24 st the restart falls on the slave's own wrap: nothing to
+  correct, nothing moves. What is left sits above 10 kHz: the 2-point BLEP at
+  2x. Slave swept +5 to +19 st under 440 Hz: saw −39.4 → −46.8, triangle −30.4
+  → −55.4. CPU unchanged (0.38 %).
+- **A steal hands the old note over** (`SynthEngine::handOver`). Taken over in
+  place, the voice jumped to the new note's velocity and pan in one sample.
+  Largest step at the steal, dark saw, 16 voices held (in brackets: the
+  signal's own): velocity 127 → 30 0.051 (0.019) → 0.009; 30 → 127 0.048
+  (0.008) → 0.004; SPREAD 127 0.114 (0.012) → 0.006. Energy above 5 kHz there
+  31 to 41 dB over the signal's own → 1 to 3 dB under. With one velocity and no
+  spread there was never a step, but the note had no attack: it carried on at
+  the old level whatever ATTACK said. Now it starts at once on the slot's spare
+  kernel, as on a free voice (the two differ by less than 5e-5 after 0.5 s),
+  while the old one renders one more block under a half cosine (2.7 ms). The
+  compensation does not count it. Cost: 16 kernels of about 3 KB; the block
+  that steals 16 voices at once takes 40 % of realtime instead of 20 (unison 7,
+  FM, drive), any other block the same as before. 27 presets on phrases
+  without a steal: 54 renders bit-identical.
+
 ## Deferred — no owner yet (pick up opportunistically)
 
 - **From samples in BEATNIK (2026-12)**:
@@ -273,9 +316,21 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
     harmonics; the mid harmonics only arrive with the knob. It also adds
     level, uncompensated (+1.4 dB peak, +2 dB RMS at full throw). Default
     and compensation are the owner's call, by ear.
-  - A kick retriggered while it rings still restarts its phase (and now
-    its decimator) on the spot — a step, as before the pass. The
-    two-stage-fade idiom (the hat choke) would clean fast ratchets.
+  - ~~A kick retriggered while it rings still restarts its phase (and now
+    its decimator) on the spot — a step, as before the pass.~~ *(2027-01-02:
+    the new hit still starts on its frame, its attack untouched; the last
+    sample of the old one is held and ramps to zero over 3 ms under it. Step
+    at the retrigger, DECAY 127, hits 1 to 60 ms apart: PUNCH 0 up to 0.55 →
+    0.005 (the hit's own largest step 0.0065), INIT PUNCH 0.55 → 0.012 (own
+    0.233). A second body ringing out was measured and dropped: it cuts again
+    on the third hit 1 ms apart (0.25 to 0.46). `npm run measure:beatnik --
+    --retriggers` holds it. Hits that never land in a ring are byte-identical,
+    over 120 random runs, all outputs.)* What it costs is level: the old
+    hit now adds to the new knock instead of vanishing. INIT, 16 hits: 7.8 ms
+    apart peak +0.0 dB, 31 ms +3.9; PUNCH 127 +1.4 to +3.8; RMS −0.8 to +1.2
+    from 7.8 ms up. Under 3 ms the tails pile up: 1.6 ms apart (RUDIMENT ×16
+    on 32nds at 300 BPM) peak +6.4, RMS +7.2. The tom restarts the same way
+    and was not touched (read in the code, not measured).
   - ~~The 7-tap half-band shows its limit again: a steady 907 Hz body at
     full DRIVE leaves −43.6 dB of residue, nearly all of it near
     23.5 kHz (−87.7 dB below 10 kHz).~~ *(31 taps: −47.4, and −96.7 below
@@ -319,16 +374,21 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
 - SampleParameters/`assignParameters` hoisting: ~20 per-sample setters and 8
   constant `Range::map`s per sample per voice could move to block rate.
 - ~~`HalfBandDecimator::push` is a 7-element shift per sample~~ *(double-write
-  history, 2026-12-31)*; hard sync has no BLEP at the sync instant; FM at high
+  history, 2026-12-31)*; ~~hard sync has no BLEP at the sync instant~~ *(see
+  "Hard sync and steals" below, 2027-01-02)*; FM at high
   index outruns 2× oversampling (worth 4× when an FM-heavy patch shows it).
 - ~~Poly LFO NOISE mode is still per-sample white noise~~ *(resolved in
   ROADMAP item 11, `ab62456`: poly's lfo1/lfo2 now run the shared
   LFOKernel, so NOISE samples-and-holds once per cycle like monolog's.)*
-- Voice stealing is retrigger-based (continuous but instant); a 2–5 ms
-  two-stage fade would be strictly cleaner. *(The idiom now has a reference
-  implementation: BEATNIK's hat choke — a CH trigger re-aims the OH envelope
-  at a ~3 ms decay instead of hard-cutting it, `beatnik-processor.js`
-  HAT_CHOKE_K. The poly voice-stealing retrofit itself remains open.)*
+- ~~Voice stealing is retrigger-based (continuous but instant); a 2–5 ms
+  two-stage fade would be strictly cleaner.~~ *(It was continuous only
+  between notes of one velocity and one place in the field. Fixed
+  2027-01-02: "Hard sync and steals" below.)*
+- **The same pitch struck again inside its release still steps** (found
+  2027-01-02, not fixed): that is a re-attack, not a steal, and the new
+  velocity lands in one sample. Dark saw, velocity 127 → 30 and back: 0.11
+  between two samples, against 0.0085 in the tone. A mono note at another
+  velocity takes the same path (read in the code, not measured).
 - Sub-oscillator crossfade conventions differ between engines (poly `SubOsc`
   helper vs monolog inline); the drum synth should pick one and promote it to
   `dsp/`.

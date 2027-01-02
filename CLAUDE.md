@@ -862,6 +862,18 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 - **Envelopes retrigger from their current level**; a full `reset()` is only
   for silent voices. Flush denormals at feedback-state writes
   (`flushDenormal` in `dsp/constants.h` — wasm has no FTZ).
+- **What is cut off fades UNDER what replaces it, and the new sound never
+  waits.** POLYTICKS: a stolen note renders one more block on its slot's
+  spare kernel (`handOver`, half a cosine) while the new one starts from a
+  full reset, as on a free voice; the compensation does not count the
+  fading one. BEATNIK's kick: the last sample is held and ramps to zero
+  over 3 ms under the new hit (`KICK_TAIL`) — it adds to the new hit, so
+  retriggers inside a ring are louder than before. Spare kernels are
+  COPIES: constructing one draws from the instance's shared seed counters
+  and moves every later note's noise.
+- **Hard sync goes through `Oscillator::Kernel::hardSync()` +
+  `takeSyncTail()`**, never a bare phase reset: a polyBLEP at the restart,
+  a BLAMP with it for triangle and sine, no latency.
 - **Velocity is perceptual** (`pow 0.6`), **pitch modulation is exponential**
   (semitones), waveshapers get oversampled (`Oversampler2x`), and per-sample
   maps use `exp2(c·log2 base)` over `pow`.
@@ -903,7 +915,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   clap saturators, ahead of velocity so the colour never moves.
 - **A wasm engine change is held to a render, not to a reading**
   (`scripts/measure-engines.mjs`): `npm run measure:engines -- --check`
-  re-renders 101 fixed scenarios through the real controller → processor →
+  re-renders 114 fixed scenarios through the real controller → processor →
   kernel chain and fails on any sample that moved; `measure:polyticks` /
   `measure:monolog` print level, inharmonic residue and CPU. A change that
   should not sound passes `--check`; one that should says which scenarios
@@ -932,7 +944,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
 
 ## Verify before saying "done"
 
-1. `npm run check` — `tsc --noEmit` + the convention smoke test (`check:conventions`) that asserts every synth's `PARAM_COUNT` is aligned across its layers (the untyped `processor.js` const `tsc` can't see) and the template still registers. After touching `src/dsp/` or an `engine/` folder: `make build`, then `npm run measure:engines -- --check`; after touching BEATNIK's processor: `npm run measure:beatnik -- --targets` and `-- --samples`.
+1. `npm run check` — `tsc --noEmit` + the convention smoke test (`check:conventions`) that asserts every synth's `PARAM_COUNT` is aligned across its layers (the untyped `processor.js` const `tsc` can't see) and the template still registers. After touching `src/dsp/` or an `engine/` folder: `make build`, then `npm run measure:engines -- --check`; after touching BEATNIK's processor: `npm run measure:beatnik -- --targets`, `-- --samples` and `-- --retriggers`.
 2. Drive the **live app** (HMR is already running): traverse shadow DOM, treat the **controller as source of truth** (read it back, not just the UI array), `await el.updateComplete` between steps (not `requestAnimationFrame` — it stalls when the browser pane is hidden; `innerWidth === 0` means hidden, so geometry is unreliable).
 3. Clean up any scratch pattern/state you created.
 4. Report failures with the actual output; never claim a rebuild/verify you didn't run.

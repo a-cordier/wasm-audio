@@ -452,7 +452,7 @@ namespace Voice {
 		}
 
 		// Re-attack a voice that is still audibly sounding (same-note repress,
-		// mono retrigger, voice steal): the envelopes restart from their
+		// mono retrigger): the envelopes restart from their
 		// CURRENT level and every phase-carrying state (oscillators, filter,
 		// DC blockers) is left untouched, so the waveform stays continuous
 		// instead of clicking to zero. A full reset() is for silent voices.
@@ -514,9 +514,11 @@ namespace Voice {
 			float oscSampleRate = (routing == OscRouting::MIX) ? sampleRate : sampleRate * 2.f;
 			osc1.setSampleRate(oscSampleRate);
 			osc2.setSampleRate(oscSampleRate);
+			osc2.takeSyncTail(); // half a correction from the last time SYNC ran
 			for (auto &copy : extras) {
 				copy.osc1.setSampleRate(oscSampleRate);
 				copy.osc2.setSampleRate(oscSampleRate);
+				copy.osc2.takeSyncTail();
 			}
 			decimatorLeft.reset();
 			decimatorRight.reset();
@@ -716,9 +718,9 @@ namespace Voice {
 					osc2Sample = 2.f * osc1Sample * osc2.nextSample(frequency);
 					break;
 				case OscRouting::SYNC:
-					osc2Sample = osc2.nextSample(frequency);
+					osc2Sample = osc2.nextSample(frequency) + osc2.takeSyncTail();
 					if (osc1.didWrap()) {
-						osc2.syncPhase(osc1.wrapFraction());
+						osc2Sample += osc2.hardSync(osc1.wrapFraction());
 					}
 					break;
 				case OscRouting::FM:

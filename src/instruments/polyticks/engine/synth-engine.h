@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace wasm_audio {
@@ -83,7 +84,7 @@ class SynthEngine {
 	static constexpr int NUM_PARAMS = static_cast<int>(ParamId::PARAM_COUNT);
 
 	struct VoiceSlot {
-		Voice::Kernel kernel;
+		Voice::Kernel *kernel;
 		int midiNote = -1;
 		bool active = false;
 		bool releasing = false;
@@ -94,11 +95,29 @@ class SynthEngine {
 		// Polyphony compensation, per voice (see compAlpha below).
 		float compGain = 1.f;
 		bool compSnap = true;
+		// Whether the note has been heard: one stolen before its first block
+		// leaves nothing to fade.
+		bool sounded = false;
 
-		VoiceSlot(float sampleRate, float renderFrames)
-			: kernel(sampleRate, renderFrames) {}
+		// The second kernel, for steals (handOver): the stolen note renders
+		// one more block on it, fading to zero under the new one. A slot can
+		// lose only one heard note per block, so one spare each is enough
+		// whatever a chord steals at once. Idle, it costs nothing.
+		Voice::Kernel *spare;
+		bool fading = false;
+		int fadeNote = -1;
+		float fadeFrequency = 440.f;
+		float fadeVelocity = 127.f;
+		float fadeCompGain = 1.f;
+
+		VoiceSlot(Voice::Kernel *kernel, Voice::Kernel *spare)
+			: kernel(kernel), spare(spare) {}
 	};
 
+	// One per voice, then the spares. A spare is a COPY of its slot's kernel: a
+	// constructor draws noise, phase and drift seeds from counters the whole
+	// instance shares, so 16 more of them would move every note's noise.
+	std::vector<Voice::Kernel> kernels;
 	std::vector<VoiceSlot> voices;
 	float params[NUM_PARAMS] = {};
 
@@ -150,6 +169,9 @@ class SynthEngine {
 	float compAlpha = 0.001f;
 	float compBuf[MAX_FRAMES] = {};
 
+	// A stolen note's way out: half a cosine over one block (2.7 ms at 48 kHz).
+	float fadeOut[MAX_FRAMES] = {};
+
 	static constexpr int NOTE_STACK_SIZE = 16;
 	int noteStack[NOTE_STACK_SIZE] = {};
 	float noteStackFreq[NOTE_STACK_SIZE] = {};
@@ -167,12 +189,22 @@ public:
 	SynthEngine(float sr, float rf)
 		: renderFrames(std::min(static_cast<unsigned>(rf), MAX_FRAMES)), sampleRate(sr) {
 		compAlpha = 1.f - std::exp(-1.f / (0.020f * sr));
-		voices.reserve(MAX_VOICES);
+		for (unsigned s = 0; s < renderFrames; ++s) {
+			fadeOut[s] = 0.5f + 0.5f * std::cos(Constants::pi * (s + 1) / renderFrames);
+		}
+		kernels.reserve(2 * MAX_VOICES); // the slots point into it
 		for (int i = 0; i < MAX_VOICES; ++i) {
 			// Must be the clamped count: the voice writes its stereo pair at a
 			// stride of renderFrames into voiceOutputBuf, which is sized for
 			// MAX_FRAMES per channel.
-			voices.emplace_back(sr, static_cast<float>(renderFrames));
+			kernels.emplace_back(sr, static_cast<float>(renderFrames));
+		}
+		for (int i = 0; i < MAX_VOICES; ++i) {
+			kernels.push_back(Voice::Kernel(kernels[i]));
+		}
+		voices.reserve(MAX_VOICES);
+		for (int i = 0; i < MAX_VOICES; ++i) {
+			voices.emplace_back(&kernels[i], &kernels[MAX_VOICES + i]);
 		}
 	}
 
@@ -254,11 +286,13 @@ public:
 		// "compensated" back up. A tail at a tenth of the level counts a
 		// hundredth of a voice: counting heads, a 16th-note line with any
 		// release played every note 2-4 dB under the first (measured).
+		// A stolen note on its way out is not counted: it is gone within the
+		// block, and the note that replaces it is born on the level it keeps.
 		float envPower = 0.f;
 		float loudestPower = 0.f;
 		for (auto &slot : voices) {
 			if (!slot.active) continue;
-			float level = slot.kernel.envelopeLevel();
+			float level = slot.kernel->envelopeLevel();
 			float power = level * level;
 			envPower += power;
 			loudestPower = std::max(loudestPower, power);
@@ -271,7 +305,60 @@ public:
 		SyncState lfo1Sync = computeSync(ParamId::LFO1_SYNC, ParamId::LFO1_DIV);
 		SyncState lfo2Sync = computeSync(ParamId::LFO2_SYNC, ParamId::LFO2_DIV);
 
+		// Everything a voice reads that does not depend on its note.
+		Voice::ParameterBlock block;
+		block.osc1Mode = pui(ParamId::OSC1_MODE);
+		block.osc2Mode = pui(ParamId::OSC2_MODE);
+		block.filterMode = pui(ParamId::FILTER_MODE);
+		block.lfo1Mode = pui(ParamId::LFO1_MODE);
+		block.lfo1Destination = pui(ParamId::LFO1_DESTINATION);
+		block.lfo2Mode = pui(ParamId::LFO2_MODE);
+		block.lfo2Destination = pui(ParamId::LFO2_DESTINATION);
+		block.amplitudeAttack = params[pi(ParamId::AMPLITUDE_ATTACK)];
+		block.amplitudeDecay = params[pi(ParamId::AMPLITUDE_DECAY)];
+		block.amplitudeSustain = params[pi(ParamId::AMPLITUDE_SUSTAIN)];
+		block.amplitudeRelease = params[pi(ParamId::AMPLITUDE_RELEASE)];
+		block.osc1SemiShift = params[pi(ParamId::OSC1_SEMI_SHIFT)];
+		block.osc1CentShift = params[pi(ParamId::OSC1_CENT_SHIFT)];
+		block.osc1Cycle = params[pi(ParamId::OSC1_CYCLE)];
+		block.osc2SemiShift = params[pi(ParamId::OSC2_SEMI_SHIFT)];
+		block.osc2CentShift = params[pi(ParamId::OSC2_CENT_SHIFT)];
+		block.osc2Cycle = params[pi(ParamId::OSC2_CYCLE)];
+		block.osc2AmplitudePtr = reinterpret_cast<uintptr_t>(osc2AmplitudeBuf);
+		block.noiseLevelPtr = reinterpret_cast<uintptr_t>(noiseLevelBuf);
+		block.cutoffPtr = reinterpret_cast<uintptr_t>(cutoffBuf);
+		block.resonancePtr = reinterpret_cast<uintptr_t>(resonanceBuf);
+		block.drivePtr = reinterpret_cast<uintptr_t>(driveBuf);
+		block.cutoffEnvelopeAmount = params[pi(ParamId::CUTOFF_ENV_AMOUNT)];
+		block.cutoffEnvelopeVelocity = params[pi(ParamId::CUTOFF_ENV_VELOCITY)];
+		block.cutoffEnvelopeAttack = params[pi(ParamId::CUTOFF_ENV_ATTACK)];
+		block.cutoffEnvelopeDecay = params[pi(ParamId::CUTOFF_ENV_DECAY)];
+		block.lfo1FrequencyPtr = reinterpret_cast<uintptr_t>(lfo1FrequencyBuf);
+		block.lfo1ModAmountPtr = reinterpret_cast<uintptr_t>(lfo1ModAmountBuf);
+		block.lfo2FrequencyPtr = reinterpret_cast<uintptr_t>(lfo2FrequencyBuf);
+		block.lfo2ModAmountPtr = reinterpret_cast<uintptr_t>(lfo2ModAmountBuf);
+		block.oscRouting = pui(ParamId::OSC_ROUTING);
+		block.fmIndex = params[pi(ParamId::FM_INDEX)];
+		block.subLevel = params[pi(ParamId::SUB_LEVEL)];
+		block.stereoWidth = smoothedWidth;
+		block.lfo1Synced = lfo1Sync.on ? 1u : 0u;
+		block.lfo1SyncPhase01 = lfo1Sync.phase01;
+		block.lfo1SyncInc = lfo1Sync.incPerSample;
+		block.lfo1SyncHz = lfo1Sync.hz;
+		block.lfo2Synced = lfo2Sync.on ? 1u : 0u;
+		block.lfo2SyncPhase01 = lfo2Sync.phase01;
+		block.lfo2SyncInc = lfo2Sync.incPerSample;
+		block.lfo2SyncHz = lfo2Sync.hz;
+		block.pitchDrift = params[pi(ParamId::PITCH_DRIFT)];
+		block.unisonVoices = unisonVoices;
+		block.unisonDetune = smoothedUnisonDetune;
+		block.unisonSpread = smoothedUnisonSpread;
+
 		for (auto &slot : voices) {
+			if (slot.fading) {
+				renderFade(slot, block, output, stereoChannels);
+				slot.fading = false;
+			}
 			if (!slot.active) continue;
 
 			if (isMono() && &slot == &voices[0]) {
@@ -280,59 +367,8 @@ public:
 				fillBuf(slot.frequencyBuf, slot.frequency);
 			}
 
-			Voice::ParameterBlock block;
-			block.velocity = slot.velocity;
-			block.osc1Mode = pui(ParamId::OSC1_MODE);
-			block.osc2Mode = pui(ParamId::OSC2_MODE);
-			block.filterMode = pui(ParamId::FILTER_MODE);
-			block.lfo1Mode = pui(ParamId::LFO1_MODE);
-			block.lfo1Destination = pui(ParamId::LFO1_DESTINATION);
-			block.lfo2Mode = pui(ParamId::LFO2_MODE);
-			block.lfo2Destination = pui(ParamId::LFO2_DESTINATION);
-			block.frequencyPtr = reinterpret_cast<uintptr_t>(slot.frequencyBuf);
-			block.amplitudeAttack = params[pi(ParamId::AMPLITUDE_ATTACK)];
-			block.amplitudeDecay = params[pi(ParamId::AMPLITUDE_DECAY)];
-			block.amplitudeSustain = params[pi(ParamId::AMPLITUDE_SUSTAIN)];
-			block.amplitudeRelease = params[pi(ParamId::AMPLITUDE_RELEASE)];
-			block.osc1SemiShift = params[pi(ParamId::OSC1_SEMI_SHIFT)];
-			block.osc1CentShift = params[pi(ParamId::OSC1_CENT_SHIFT)];
-			block.osc1Cycle = params[pi(ParamId::OSC1_CYCLE)];
-			block.osc2SemiShift = params[pi(ParamId::OSC2_SEMI_SHIFT)];
-			block.osc2CentShift = params[pi(ParamId::OSC2_CENT_SHIFT)];
-			block.osc2Cycle = params[pi(ParamId::OSC2_CYCLE)];
-			block.osc2AmplitudePtr = reinterpret_cast<uintptr_t>(osc2AmplitudeBuf);
-			block.noiseLevelPtr = reinterpret_cast<uintptr_t>(noiseLevelBuf);
-			block.cutoffPtr = reinterpret_cast<uintptr_t>(cutoffBuf);
-			block.resonancePtr = reinterpret_cast<uintptr_t>(resonanceBuf);
-			block.drivePtr = reinterpret_cast<uintptr_t>(driveBuf);
-			block.cutoffEnvelopeAmount = params[pi(ParamId::CUTOFF_ENV_AMOUNT)];
-			block.cutoffEnvelopeVelocity = params[pi(ParamId::CUTOFF_ENV_VELOCITY)];
-			block.cutoffEnvelopeAttack = params[pi(ParamId::CUTOFF_ENV_ATTACK)];
-			block.cutoffEnvelopeDecay = params[pi(ParamId::CUTOFF_ENV_DECAY)];
-			block.lfo1FrequencyPtr = reinterpret_cast<uintptr_t>(lfo1FrequencyBuf);
-			block.lfo1ModAmountPtr = reinterpret_cast<uintptr_t>(lfo1ModAmountBuf);
-			block.lfo2FrequencyPtr = reinterpret_cast<uintptr_t>(lfo2FrequencyBuf);
-			block.lfo2ModAmountPtr = reinterpret_cast<uintptr_t>(lfo2ModAmountBuf);
-			block.oscRouting = pui(ParamId::OSC_ROUTING);
-			block.fmIndex = params[pi(ParamId::FM_INDEX)];
-			block.subLevel = params[pi(ParamId::SUB_LEVEL)];
-			block.stereoWidth = smoothedWidth;
-			block.pan = voicePan(slot.midiNote);
-			block.lfo1Synced = lfo1Sync.on ? 1u : 0u;
-			block.lfo1SyncPhase01 = lfo1Sync.phase01;
-			block.lfo1SyncInc = lfo1Sync.incPerSample;
-			block.lfo1SyncHz = lfo1Sync.hz;
-			block.lfo2Synced = lfo2Sync.on ? 1u : 0u;
-			block.lfo2SyncPhase01 = lfo2Sync.phase01;
-			block.lfo2SyncInc = lfo2Sync.incPerSample;
-			block.lfo2SyncHz = lfo2Sync.hz;
-			block.pitchDrift = params[pi(ParamId::PITCH_DRIFT)];
-			block.unisonVoices = unisonVoices;
-			block.unisonDetune = smoothedUnisonDetune;
-			block.unisonSpread = smoothedUnisonSpread;
-
-			slot.kernel.setParameters(reinterpret_cast<uintptr_t>(&block));
-			slot.kernel.process(reinterpret_cast<uintptr_t>(voiceOutputBuf), stereoChannels);
+			renderVoice(*slot.kernel, block, slot.midiNote, slot.velocity, slot.frequencyBuf, stereoChannels);
+			slot.sounded = true;
 
 			if (slot.compSnap) {
 				slot.compGain = compTarget;
@@ -345,15 +381,9 @@ public:
 			}
 			slot.compGain = gain;
 
-			for (unsigned ch = 0; ch < stereoChannels; ++ch) {
-				const float *voiceChannel = voiceOutputBuf + ch * renderFrames;
-				float *outputChannel = output + ch * renderFrames;
-				for (unsigned s = 0; s < renderFrames; ++s) {
-					outputChannel[s] += voiceChannel[s] * compBuf[s];
-				}
-			}
+			addVoice(output, compBuf, stereoChannels);
 
-			if (slot.kernel.isStopped()) {
+			if (slot.kernel->isStopped()) {
 				slot.active = false;
 				slot.releasing = false;
 				slot.midiNote = -1;
@@ -370,6 +400,38 @@ public:
 private:
 	static int pi(ParamId id) { return static_cast<int>(id); }
 	uint32_t pui(ParamId id) { return static_cast<uint32_t>(params[pi(id)]); }
+
+	// One block of one kernel into voiceOutputBuf.
+	void renderVoice(Voice::Kernel &kernel, Voice::ParameterBlock &block, int midiNote, float velocity,
+	                 float *frequencyBuf, unsigned stereoChannels) {
+		block.velocity = velocity;
+		block.frequencyPtr = reinterpret_cast<uintptr_t>(frequencyBuf);
+		block.pan = voicePan(midiNote);
+		kernel.setParameters(reinterpret_cast<uintptr_t>(&block));
+		kernel.process(reinterpret_cast<uintptr_t>(voiceOutputBuf), stereoChannels);
+	}
+
+	// voiceOutputBuf onto the output, under a per-sample gain.
+	void addVoice(float *output, const float *gains, unsigned stereoChannels) {
+		for (unsigned ch = 0; ch < stereoChannels; ++ch) {
+			const float *voiceChannel = voiceOutputBuf + ch * renderFrames;
+			float *outputChannel = output + ch * renderFrames;
+			for (unsigned s = 0; s < renderFrames; ++s) {
+				outputChannel[s] += voiceChannel[s] * gains[s];
+			}
+		}
+	}
+
+	// The last block of a stolen note: its own pitch, velocity, place in the
+	// field and level, under the fade.
+	void renderFade(VoiceSlot &slot, Voice::ParameterBlock &block, float *output, unsigned stereoChannels) {
+		fillBuf(slot.frequencyBuf, slot.fadeFrequency);
+		renderVoice(*slot.spare, block, slot.fadeNote, slot.fadeVelocity, slot.frequencyBuf, stereoChannels);
+		for (unsigned s = 0; s < renderFrames; ++s) {
+			compBuf[s] = slot.fadeCompGain * fadeOut[s];
+		}
+		addVoice(output, compBuf, stereoChannels);
+	}
 
 	struct SyncState {
 		bool on = false;
@@ -443,7 +505,7 @@ private:
 	void onVoiceModeChanged() {
 		for (auto &slot : voices) {
 			if (slot.active) {
-				slot.kernel.enterReleaseStage();
+				slot.kernel->enterReleaseStage();
 				slot.releasing = true;
 			}
 		}
@@ -458,7 +520,7 @@ private:
 			if (slot.active && slot.midiNote == midi) {
 				if (slot.releasing) {
 					// Still sounding: re-attack from the current level, no reset click.
-					slot.kernel.retrigger();
+					slot.kernel->retrigger();
 					slot.releasing = false;
 					slot.frequency = frequency;
 					slot.velocity = velocity;
@@ -468,22 +530,17 @@ private:
 			}
 		}
 
-		bool free = true;
+		// Free or stolen, the note starts on a silent kernel with the full
+		// reset (repeatable phase-locked transients, its own attack).
 		VoiceSlot *target = findFreeSlot();
 		if (!target) {
 			target = stealVoice();
-			free = false;
+			if (!target) return;
+			handOver(*target);
 		}
-		if (!target) return;
-
-		// A stolen voice is still audible — retrigger keeps it continuous. A
-		// free slot gets the full reset (repeatable phase-locked transients).
-		if (free) {
-			target->kernel.reset(driftAmount());
-			target->compSnap = true;
-		} else {
-			target->kernel.retrigger();
-		}
+		target->kernel->reset(driftAmount());
+		target->compSnap = true;
+		target->sounded = false;
 		target->midiNote = midi;
 		target->active = true;
 		target->releasing = false;
@@ -495,11 +552,26 @@ private:
 	void polyNoteOff(int midi) {
 		for (auto &slot : voices) {
 			if (slot.active && slot.midiNote == midi && !slot.releasing) {
-				slot.kernel.enterReleaseStage();
+				slot.kernel->enterReleaseStage();
 				slot.releasing = true;
 				return;
 			}
 		}
+	}
+
+	// A steal: what sounds goes to the slot's spare kernel and fades there
+	// (renderFade) while the new note starts at once on the other one. Taken
+	// over in place, as it used to be, the voice jumped to the new note's
+	// velocity and place in the field in one sample, and the note had no
+	// attack of its own.
+	void handOver(VoiceSlot &slot) {
+		if (!slot.sounded) return;
+		std::swap(slot.kernel, slot.spare);
+		slot.fading = true;
+		slot.fadeNote = slot.midiNote;
+		slot.fadeFrequency = slot.frequency;
+		slot.fadeVelocity = slot.velocity;
+		slot.fadeCompGain = slot.compGain;
 	}
 
 	// --- Mono voice allocation (last-note priority) ---
@@ -551,10 +623,11 @@ private:
 			// Includes the release-tail case (active but releasing): the voice
 			// is still audible, so re-attack instead of resetting to zero.
 			if (wasSounding) {
-				monoSlot().kernel.retrigger();
+				monoSlot().kernel->retrigger();
 			} else {
-				monoSlot().kernel.reset(driftAmount());
+				monoSlot().kernel->reset(driftAmount());
 				monoSlot().compSnap = true;
+				monoSlot().sounded = false;
 			}
 		}
 	}
@@ -574,11 +647,11 @@ private:
 
 			if (isRetrigger()) {
 				// The voice is sounding (we just fell back to a held note).
-				monoSlot().kernel.retrigger();
+				monoSlot().kernel->retrigger();
 			}
 		} else {
 			if (monoSlot().active && monoSlot().midiNote == midi && !monoSlot().releasing) {
-				monoSlot().kernel.enterReleaseStage();
+				monoSlot().kernel->enterReleaseStage();
 				monoSlot().releasing = true;
 			}
 		}
