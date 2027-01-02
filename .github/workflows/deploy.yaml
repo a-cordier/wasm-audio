@@ -31,7 +31,8 @@ jobs:
       - name: setup emsdk
         uses: emscripten-core/setup-emsdk@v15
         with:
-          version: 6.0.2
+          # Same version as EMSDK_IMAGE in the Makefile: move both together.
+          version: 7.0.5
 
       - name: verify
         run: make -v && emcc -v

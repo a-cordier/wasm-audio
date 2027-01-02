@@ -65,16 +65,17 @@ export interface RecordedChord {
  *             previous one is still HELD ties the previous step and takes the
  *             next — the slide/legato idiom, chorded (hold = tie).
  * Playing  -> live record: a group is quantized to the nearest step of the
- *             running clock; a chord still held when the playhead enters the
- *             following step holds open — extendHold() ties the written step
- *             and writes the chord again on the entered one, exactly how the
- *             engine plays a sustain back.
+ *             running clock, tying the previous step when its chord is still
+ *             held into the next; a chord still held when the playhead
+ *             enters the following step holds open — extendHold() ties the
+ *             written step and writes the chord again on the entered one,
+ *             exactly how the engine plays a sustain back.
  */
 export class ChordRecorder {
   private held = new Set<number>();
   private wrote = false;
   private _cursor = 0;
-  /** Last written step — the REPLACE sweep's "just recorded" guard. */
+  /** Last step written ahead of the playhead — the REPLACE sweep's guard. */
   private lastWriteStep = -1;
   /** The open capture group: notes gathered so far, first-on time, velocity
    * sum, and the step the group wrote (-1 = none). Survives key releases so
@@ -108,8 +109,8 @@ export class ChordRecorder {
   }
 
   /**
-   * REPLACE-mode guard: true (once) when `step` was just written — a chord
-   * quantized ahead of the playhead must survive the sweep that follows it.
+   * REPLACE-mode guard: true (once) when `step` was just written ahead of
+   * the playhead — the chord must survive the sweep that follows it.
    */
   consumeWrite(step: number): boolean {
     if (this.lastWriteStep !== step) return false;
@@ -142,13 +143,20 @@ export class ChordRecorder {
       }
       const exact = write(this.groupStep, this.group, this.groupVelocity());
       this.wrote = true;
-      this.lastWriteStep = this.groupStep;
+      this.markWrite(this.groupStep, clock);
       return { step: this.groupStep, exact };
     }
 
     let target: number;
     if (clock.playing) {
       target = this.quantize(now, clock);
+      // Struck ahead of the boundary while the previous chord still sounds:
+      // the playhead will find the new chord there, so extendHold() has
+      // nothing to extend. Late, it has already tied them.
+      const next = this.groupStep >= 0 ? (this.groupStep + 1) % clock.length : -1;
+      if (target >= 0 && target === next && target !== this.groupStep && this.groupSounding()) {
+        setTie(this.groupStep, true);
+      }
     } else {
       // Legato = previous group's keys still down when the new one lands: the
       // previous chord holds open into this one — its step gets the TIE and
@@ -169,8 +177,31 @@ export class ChordRecorder {
     const exact = write(target, this.group, velocity);
     this.held.add(note);
     this.wrote = true;
-    this.lastWriteStep = target;
+    this.markWrite(target, clock);
     return { step: target, exact };
+  }
+
+  /** Sets the REPLACE guard. Late, the playhead has already swept this step:
+   * a mark would only be consumed by the NEXT pass, and spare the chord there
+   * too. */
+  private markWrite(step: number, clock: RecordClock): void {
+    if (!clock.playing || step !== clock.currentStep) this.lastWriteStep = step;
+  }
+
+  /**
+   * The step a TIE lands on: the cursor, holding the step before it. While a
+   * key is down the cursor still sits on the step that chord wrote, so the
+   * tie lands on the one after and lengthens it.
+   */
+  tieTarget(length: number): number {
+    const onHeldStep = this.held.size > 0 && this.groupStep === this._cursor;
+    return onHeldStep ? (this._cursor + 1) % length : this._cursor;
+  }
+
+  /** A TIE was written at `step`: a legato chord is tied on from there. */
+  tied(step: number, length: number): void {
+    this.groupStep = step;
+    this.moveCursor(1, length);
   }
 
   /** Advances the edit cursor once the last held key is released. */

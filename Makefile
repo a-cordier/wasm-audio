@@ -16,6 +16,7 @@ SHELL := /bin/bash
 # built, and another compiler may move their samples. To change it: rebuild the
 # untouched sources, npm run measure:engines -- --check, and --snapshot what
 # moved in the same commit.
+# Same version as `setup emsdk` in .github/workflows/deploy.yaml: move both together.
 EMSDK_IMAGE = emscripten/emsdk:7.0.5
 EMCC ?= docker run --rm -v $(CURDIR):/src -u $(shell id -u):$(shell id -g) $(EMSDK_IMAGE) em++
 

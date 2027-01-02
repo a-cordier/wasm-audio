@@ -65,7 +65,13 @@ same note's next on (a same-frame on-then-off kills the note just started
 on gated targets). A slide or tie into a pitch already SOUNDING sends
 nothing, neither on nor off (SEQUELS' tie, DISCHORD's common tones): on,
 on, off releases the note it meant to hold, and the mono note stacks keep
-one entry per pitch. DISCHORD (`src/instruments/dischord`, the chord
+one entry per pitch. **A held note owns its channel**: store the channel
+with it and send its off there. OUT turned under a slide or tie is not a
+tie: at the next step the old channel is released one frame before the
+ons, and the step strikes on the new one. `__start` releases what is held
+before it resets anything (a master start can land on a device already
+playing), and a release the ring cannot take is kept and retried, never
+dropped. DISCHORD (`src/instruments/dischord`, the chord
 sequencer: degree+quality steps expanded in-processor at schedule time) is
 the reference, and RUDIMENT (`src/instruments/rudiment`, the drum
 sequencer) is its multi-lane form: 11 lanes × velocity bytes, per-hit
@@ -144,8 +150,10 @@ playback reads it as "hold this step into the next" — so TIE and legato
 mark the step before the one they write, only when the two are adjacent
 (the last step's next is the first), and the last note of a run carries
 none. Overdub is the default;
-REPLACE (DUB off) erases each step the playhead enters unless just
-recorded. Feel is applied, never recorded: capture leaves CHANCE/HUMAN
+REPLACE (DUB off) erases each step the playhead enters unless a note was
+just written there AHEAD of it; a late note is already behind the sweep
+and takes no mark. TIE under a key still down lands on the step after the
+one that key wrote. Feel is applied, never recorded: capture leaves CHANCE/HUMAN
 alone. **Capture records what is PLAYED, never what is sequenced**:
 `isLiveEvent` (`midi/types.ts` — scheduled events carry a frame stamp
 by construction, live sources stamp 0) gates all three recorders'

@@ -55,7 +55,7 @@ export class PatternRecorder {
   private held = new Set<number>();
   private wrote = false;
   private _cursor = 0;
-  /** Last written step — the REPLACE sweep's "just recorded" guard. */
+  /** Last step written ahead of the playhead — the REPLACE sweep's guard. */
   private lastWriteStep = -1;
   /** Step of the latest note, for the slide a legato one puts on it. Unlike
    * lastWriteStep the REPLACE sweep does not consume it. */
@@ -83,8 +83,8 @@ export class PatternRecorder {
   }
 
   /**
-   * REPLACE-mode guard: true (once) when `step` was just written — a note
-   * quantized ahead of the playhead must survive the sweep that follows it.
+   * REPLACE-mode guard: true (once) when `step` was just written ahead of
+   * the playhead — the note must survive the sweep that follows it.
    */
   consumeWrite(step: number): boolean {
     if (this.lastWriteStep !== step) return false;
@@ -129,9 +129,27 @@ export class PatternRecorder {
     write(target, note, velocity);
     this.held.add(note);
     this.wrote = true;
-    this.lastWriteStep = target;
+    // Late, the playhead has already swept this step: a mark would only be
+    // consumed by the NEXT pass, and spare the note there too.
+    if (!clock.playing || target !== clock.currentStep) this.lastWriteStep = target;
     this.lastNoteStep = target;
     return target;
+  }
+
+  /**
+   * The step a TIE lands on: the cursor, holding the step before it. While a
+   * key is down the cursor still sits on the step that key wrote, so the tie
+   * lands on the one after and lengthens it.
+   */
+  tieTarget(length: number): number {
+    const onHeldStep = this.held.size > 0 && this.lastNoteStep === this._cursor;
+    return onHeldStep ? (this._cursor + 1) % length : this._cursor;
+  }
+
+  /** A TIE was written at `step`: a legato note slides on from there. */
+  tied(step: number, length: number): void {
+    this.lastNoteStep = step;
+    this.moveCursor(1, length);
   }
 
   /** Advances the edit cursor once the last held key is released. */

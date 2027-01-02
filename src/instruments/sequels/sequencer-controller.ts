@@ -771,21 +771,21 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
    * Step-write TIE: holds the previous step's note through the cursor step —
    * the previous step gets the slide bit and its note repeats at the cursor
    * (playback sends nothing for it: pure sustain), then the cursor advances.
-   * An empty previous step is a silent no-op — same tolerance as the cursor
-   * keys.
+   * Under a key still down it lengthens the step that key wrote. An empty
+   * previous step is a silent no-op — same tolerance as the cursor keys.
    */
   tieStep(): void {
     const length = this.getPatternSteps();
-    const cursor = this.recorder.cursor;
-    const prevIndex = (((cursor - 1) % length) + length) % length;
+    const target = this.recorder.tieTarget(length);
+    const prevIndex = (target - 1 + length) % length;
     const prev = this.getStep(prevIndex);
     if (prev.note <= 0) return;
     this.setSlide(prevIndex, true);
-    this.setStep(cursor, prev.note, prev.velocity);
-    this.recorder.moveCursor(1, length);
+    this.setStep(target, prev.note, prev.velocity);
+    this.recorder.tied(target, length);
     this.dispatchEvent(
       new CustomEvent("recorded", {
-        detail: { index: cursor, note: prev.note, velocity: prev.velocity, cursor: this.recorder.cursor },
+        detail: { index: target, note: prev.note, velocity: prev.velocity, cursor: this.recorder.cursor },
       })
     );
   }

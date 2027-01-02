@@ -87,8 +87,9 @@ on its first day:
   dead-code sweep then rendered all 81 scenarios bit-identically from
   smaller kernels. ~~Pinning the image is open.~~ *(Pinned the same day:
   `EMSDK_IMAGE = emscripten/emsdk:7.0.5` in the Makefile; a forced rebuild
-  gives the same bytes. Open: the Pages workflow still installs emsdk
-  6.0.2, so the deployed kernels are not the measured ones.)*
+  gives the same bytes. ~~Open: the Pages workflow still installs emsdk
+  6.0.2.~~ 2027-01-02: it installs 7.0.5 too, and each file names the
+  other. The workflow has not run on it yet.)*
 - **Noise, drift and phase seeds are counters that live as long as the
   wasm instance** — one per AudioWorkletGlobalScope — so a second synth in
   a scope does not render what the first did. The harness opens a scope
@@ -354,16 +355,36 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   the source, by the SEQUELS change above: RMS over the tied step 0.144 →
   0.283. `polyNoteOn` still ignores a pitch already held, so two sources on
   one pitch share one voice and the first off releases it.)*
-- **A second start strands what a slide holds** (found 2026-12-31): a master
-  start on a SEQUELS or DISCHORD already playing resets `_slideNote` /
-  `_heldCount` without sending the offs, so the held notes last until the
-  same pitch is released again or the transport stops. ROLLMOPS releases
-  first (`__start` → `_releaseAll`): the same line belongs in both.
-- **SEQUELS forgets which channel a slide is held on** (found 2026-12-31):
-  turn OUT while a slide holds and the off goes to the new channel; the old
-  one keeps the note until stop. During a tie the new channel also stays
-  silent until the chain ends. ROLLMOPS' queue carries the channel with the
-  note.
+- ~~**A second start stranded what a slide holds**~~ *(fixed 2027-01-02: a
+  master start on a SEQUELS or DISCHORD already playing forgot the held
+  notes without sending their offs. `__start` now releases first, like
+  ROLLMOPS. A release that finds the ring full is kept and retried every
+  block, and SEQUELS now skips a step the ring cannot take whole, as
+  DISCHORD did. 400 random runs per device, 1200 second starts: 0 notes left
+  open (601 and 2136 before). 600 runs per device with no second start and
+  no OUT move are event-for-event identical to before.)*
+- ~~**SEQUELS forgot which channel a slide is held on**~~ *(fixed 2027-01-02,
+  DISCHORD too: the channel is stored with the held note. OUT turned under a
+  slide or a tie: at the next step the old channel is released one frame
+  before the step, which strikes on the new one. Not a tie — nothing sounds
+  there yet. 400 random runs per device, 3200 OUT moves: 0 left open (550
+  and 2577 before).)*
+- **A second start waits behind the old run's gate** (found 2027-01-02, not
+  fixed): the offs already in the ring are stamped up to a step ahead and
+  the ring is strict FIFO, so the new downbeat is late by what is left of
+  that gate: up to 87 ms at 120 BPM in 16ths with gate 75, 495 ms at one step
+  per beat with gate 100 (read off the SEQUELS stream; DISCHORD writes its
+  offs the same way).
+- **An off at stamp 0 can overtake its on, on hardware** (read in the code
+  2027-01-02, not measured): `MidiOutSender` sends stamp 0 at once, while an
+  on from the last 24 ms still waits in the port. Pause or a second start
+  inside that window can leave the note on. In the rack the ring keeps the
+  order.
+- **DISCHORD can write an off behind a later-stamped one** (seen 2027-01-02,
+  cause not traced): 3 of 400 random runs with song mutes, pauses and OUT
+  moves, each with swing and STRUM up, the second off 391 to 651 frames
+  earlier than the first. The same three on the code before the fixes
+  above. The ring is FIFO, so that off plays up to 14 ms late.
 - ~~**SEQUELS' recorder wrote SLIDE one step late**~~ *(fixed 2026-12-31:
   playback reads the bit as "hold this step into the next", but TIE and
   legato capture set it on the LATER step, so NOTE + TIE struck twice and a
@@ -375,14 +396,20 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   gap no bit is written. An erased step takes no bit, and erasing a step
   leaves its neighbour's alone. Stored patterns are not migrated: old takes
   keep their late bits.)*
-- **What the three recorders still get wrong** (found 2026-12-31, not fixed):
-  DISCHORD puts its TIE on the earlier step, but a legato chord struck just
-  BEFORE the boundary is written ahead without one (20 ms late ties, 20 ms
-  early does not). REPLACE spares a note played late for one pass too many:
-  its "just written" mark is only consumed by the next sweep of that step
-  (measured on SEQUELS; DISCHORD and RUDIMENT share the guard). TIE pressed
-  while a key is still down overwrites that key's step with the note before
-  it (SEQUELS; DISCHORD's `tieStep` reads the same way).
+- ~~**What the three recorders got wrong**~~ *(fixed 2027-01-02. DISCHORD: a
+  legato chord struck before the boundary now ties the step before it, as a
+  late one does: 19 takes from 56 ms early to 56 ms late all record the
+  same. REPLACE: only a note written AHEAD of the playhead is marked, so a
+  late one goes on the next pass: against a model of the mode, 0 of 800
+  random takes are wrong (77 before, SEQUELS and RUDIMENT). TIE under a key
+  still down lands on the step after the one that key wrote. 2093 random
+  takes that meet none of the three are unchanged, in the pattern and in
+  playback.)*
+- **What is left of them** (found 2027-01-02, not fixed): REST under a key
+  still down erases the step that key just wrote (SEQUELS, DISCHORD). The
+  REPLACE mark also outlives its pass when a note is recorded early under
+  DUB, or step-written, and DUB off comes later: that one step is spared
+  once (all three).
 - `KeyboardController`/`MidiInputPort` reuse one mutable `MidiEvent` — any
   consumer that stores or defers an event must copy fields
   (sequencer-controller does, with a comment).

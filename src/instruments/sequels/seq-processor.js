@@ -165,8 +165,12 @@ class SeqProcessor extends AudioWorkletProcessor {
 
     // The note a slide step is holding open, deferred past the next note-on so
     // the two overlap and a legato monolog glides instead of retriggering.
-    // -1 when no slide is tied through.
+    // -1 when no slide is tied through. The channel travels with it: OUT can
+    // turn while the note holds, and its off belongs where its on went.
     this._slideNote = -1;
+    this._slideChannel = 0;
+    // A release that found the ring full: process() retries it.
+    this._releaseOwed = false;
 
     // SAB views (set via __init_sab)
     this._configView = null;
@@ -202,6 +206,9 @@ class SeqProcessor extends AudioWorkletProcessor {
         this._ringCapacity = (msg.ringBuffer.byteLength - HEADER_BYTES) / (MIDI_EVENT_SIZE * Float32Array.BYTES_PER_ELEMENT);
         break;
       case "__start":
+        // A master start can land on a device already playing: the held note
+        // is released before the timeline restarts.
+        this._releaseSlide();
         this._countInLeft = 0;
         this._countInTotal = 0;
         this._countInLastStep = -1;
@@ -219,7 +226,6 @@ class SeqProcessor extends AudioWorkletProcessor {
         this._currentStep = -1;
         this._lastReportedStep = -1;
         this._pingPongForward = true;
-        this._slideNote = -1;
         this._stepOrigin = 0;
         this._lastRawStep = -1;
         this._schedLastRawStep = -1;
@@ -297,6 +303,8 @@ class SeqProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     if (!this._alive) return false;
+
+    if (this._releaseOwed) this._releaseSlide();
 
     const out = outputs[0] && outputs[0][0];
 
@@ -507,7 +515,6 @@ class SeqProcessor extends AudioWorkletProcessor {
         // untouched, and the off is stamped for the note actually sent so
         // changing transpose mid-gate can never strand a note-off.
         const played = note + transpose;
-        const heldSlide = this._slideNote;
 
         // Per-step CHANCE (byte 0 = always): a failed roll makes the step a
         // rest, so it falls into the release branch below and a slide chain
@@ -517,10 +524,19 @@ class SeqProcessor extends AudioWorkletProcessor {
           note > 0 && velocity > 0 && played > 0 && played < 128 &&
           (chanceByte === 0 || this._rng() * 100 < chanceByte);
 
+        // OUT turned since the held note's on: that note sounds on the OLD
+        // channel, so on the new one there is nothing to tie or glide from.
+        const moved = this._slideNote >= 0 && this._slideChannel !== channel;
+        const tied = !moved && this._slideNote === played;
+        const required = (tied ? 0 : this._slideNote >= 0 ? 2 : 1) + (slide ? 0 : 1);
+
         if (this._muted) {
           // Muted (song mode): no note-ons. Gated offs already in the ring
           // flow out on their own; the open slide was released when the mute
           // applied, so there is nothing to hold here.
+        } else if (this._releaseOwed || (fires && this._ringFree() < required)) {
+          // The ring cannot take the step whole: skip it. Half of it could be
+          // an on without its off, or lose the held note's off.
         } else if (fires) {
           // HUMAN: a symmetric per-step stamp offset, mean 0. The off clamp
           // below subtracts this step's positive shift AND the next step's
@@ -537,14 +553,18 @@ class SeqProcessor extends AudioWorkletProcessor {
           // Sliding into the pitch already SOUNDING is a tie: the note goes
           // on, so neither event is sent (DISCHORD's common-tone rule) — an
           // on, on, off on one pitch would release what the tie holds.
-          if (heldSlide !== played) {
+          // A moved one is released on its own channel a frame BEFORE the on:
+          // one target may hear both channels, and would drop the new note.
+          if (!tied) {
+            if (moved) this._releaseSlide(emitOnsetH - 1);
             this._enqueueNoteOn(played, velocity, channel, emitOnsetH);
-            if (heldSlide >= 0) this._enqueueNoteOff(heldSlide, channel, emitOnsetH);
+            this._releaseSlide(emitOnsetH);
           }
 
           if (slide) {
             // Tie: hold this note open (no gated off) until the next note-on.
             this._slideNote = played;
+            this._slideChannel = channel;
           } else {
             this._slideNote = -1;
             // The gated off is stamped NOW (no pending queue needed — the
@@ -567,11 +587,10 @@ class SeqProcessor extends AudioWorkletProcessor {
             );
             this._enqueueNoteOff(played, channel, emitOnsetH + gateLength);
           }
-        } else if (heldSlide >= 0) {
+        } else {
           // Sliding into a rest (or a chance-skipped step) releases the held
           // note at the nominal step edge.
-          this._enqueueNoteOff(heldSlide, channel, emitOnset);
-          this._slideNote = -1;
+          this._releaseSlide(emitOnset);
         }
       }
     }
@@ -612,13 +631,7 @@ class SeqProcessor extends AudioWorkletProcessor {
 
   _applyMute(muted, frame) {
     this._muted = muted;
-    if (muted && this._slideNote >= 0) {
-      const channel = this._configView
-        ? Math.round(this._configView[OUTPUT_CHANNEL]) & 0x0f
-        : 0;
-      this._enqueueNoteOff(this._slideNote, channel, frame);
-      this._slideNote = -1;
-    }
+    if (muted) this._releaseSlide(frame);
     this.port.postMessage({ type: "__mute_applied", muted });
   }
 
@@ -746,14 +759,25 @@ class SeqProcessor extends AudioWorkletProcessor {
     Atomics.store(this._ringHeads, 1, nextWrite);
   }
 
+  /** Free slots in the output ring (capacity − 1 usable, SPSC). */
+  _ringFree() {
+    if (!this._ringHeads) return 0;
+    const read = Atomics.load(this._ringHeads, 0);
+    const write = Atomics.load(this._ringHeads, 1);
+    return (read - write - 1 + this._ringCapacity) % this._ringCapacity;
+  }
+
   // Gated note-offs are frame-stamped into the ring at schedule time, so the
-  // only thing to release on stop/pause is an open slide tie.
-  _releaseSlide() {
+  // only thing to release on start/stop/pause is an open slide tie. A full
+  // ring must not lose the off: the note stays held and process() retries.
+  _releaseSlide(frame = 0) {
+    this._releaseOwed = false;
     if (this._slideNote < 0) return;
-    const channel = this._configView
-      ? Math.round(this._configView[OUTPUT_CHANNEL]) & 0x0f
-      : 0;
-    this._enqueueNoteOff(this._slideNote, channel);
+    if (this._ringFree() < 1) {
+      this._releaseOwed = true;
+      return;
+    }
+    this._enqueueNoteOff(this._slideNote, this._slideChannel, frame);
     this._slideNote = -1;
   }
 }

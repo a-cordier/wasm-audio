@@ -31,6 +31,8 @@
  *   1. reserve room for the WHOLE burst before writing any of it — a
  *      partial chord is a stuck chord;
  *   2. write all note-ons before any note-off, stamps ascending (strum);
+ *      a chord held on another channel (OUT turned) goes first instead, its
+ *      offs a frame before the ons;
  *   3. note-offs written after are stamped no earlier than the last on.
  * Every write sequence must stay frame-monotonic in write order — re-prove
  * this after ANY edit to the emission block.
@@ -233,9 +235,13 @@ class DischordProcessor extends AudioWorkletProcessor {
     // The chord a tie step is holding open (the sequels _slideNote,
     // generalized to N notes). Common tones sustain across tie transitions
     // without a retrigger; everything else is released when the next chord
-    // or rest arrives.
+    // or rest arrives. The channel travels with it: OUT can turn while the
+    // chord holds, and its offs belong where its ons went.
     this._held = new Int16Array(MAX_CHORD_NOTES);
     this._heldCount = 0;
+    this._heldChannel = 0;
+    // A release that found the ring full: process() retries it.
+    this._releaseOwed = false;
 
     // The previous voiced chord (sorted ascending) — SMOOTH voice-leading
     // anchors on it. Recorded in ROOT mode too, so flipping to SMOOTH
@@ -292,6 +298,9 @@ class DischordProcessor extends AudioWorkletProcessor {
         this._ringCapacity = (msg.ringBuffer.byteLength - HEADER_BYTES) / (MIDI_EVENT_SIZE * Float32Array.BYTES_PER_ELEMENT);
         break;
       case "__start":
+        // A master start can land on a device already playing: the held chord
+        // is released before the timeline restarts.
+        this._releaseHeld();
         // Park the clock until the requested frame (0 = start immediately):
         // every synced sequencer receives the SAME frame from the master, so
         // they share a sample-aligned downbeat.
@@ -299,7 +308,6 @@ class DischordProcessor extends AudioWorkletProcessor {
         this._stepPos = 0;
         this._currentStep = -1;
         this._lastReportedStep = -1;
-        this._heldCount = 0; // stop/pause already released; nothing sounds now
         this._prevCount = 0; // voice-leading re-anchors on the first chord
         this._stepOrigin = 0;
         this._lastRawStep = -1;
@@ -378,6 +386,8 @@ class DischordProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     if (!this._alive) return false;
+
+    if (this._releaseOwed) this._releaseHeld();
 
     const out = outputs[0] && outputs[0][0];
 
@@ -582,17 +592,18 @@ class DischordProcessor extends AudioWorkletProcessor {
           // Muted (song mode): no note-ons. Gated offs already in the ring
           // flow out on their own; the held chord was released when the mute
           // applied, so there is nothing to hold here.
+        } else if (this._releaseOwed) {
+          // The ring is still full: this chord would not fit either.
         } else if (fires) {
           this._emitChord(
             degree, octOff, quality, velocity, tie, channel, emitOnset,
             schedPos, schedRaw, samplesPerStep, swing, gate, human
           );
-        } else if (this._heldCount > 0) {
+        } else {
           // A rest (or a chance-skipped step) releases the held chord at the
           // NOMINAL step edge — deterministic, and inside both neighbors'
-          // humanized bounds. If the ring is momentarily full the release is
-          // retried at the next boundary.
-          this._releaseHeldAt(channel, emitOnset);
+          // humanized bounds.
+          this._releaseHeld(emitOnset);
         }
       }
     }
@@ -620,15 +631,18 @@ class DischordProcessor extends AudioWorkletProcessor {
 
     // Partition against the held chord: common tones keep sounding (true
     // legato — no event at all), new notes get ons, dropped notes get offs.
+    // OUT turned since the held chord's ons: it sounds on the OLD channel, so
+    // on the new one there are no common tones — everything is struck.
+    const moved = this._heldCount > 0 && this._heldChannel !== channel;
     let nNew = 0;
     for (let k = 0; k < n; k++) {
       const note = this._chord[k];
-      if (!this._isHeld(note)) this._newNotes[nNew++] = note;
+      if (moved || !this._isHeld(note)) this._newNotes[nNew++] = note;
     }
     let nOld = 0;
     for (let j = 0; j < this._heldCount; j++) {
       const note = this._held[j];
-      if (!this._inChord(note, n)) this._oldNotes[nOld++] = note;
+      if (moved || !this._inChord(note, n)) this._oldNotes[nOld++] = note;
     }
 
     // Reserve the WHOLE burst before writing anything: a partial chord (ons
@@ -662,6 +676,14 @@ class DischordProcessor extends AudioWorkletProcessor {
       if (strum < 0) strum = 0;
     }
 
+    // 0. A moved chord is released on its own channel a frame BEFORE the ons:
+    // one target may hear both channels, and would drop the new chord's
+    // common tones. The room for it is in `required`.
+    if (moved) {
+      this._releaseHeld(emitOnsetH - 1);
+      nOld = 0;
+    }
+
     // 1. All note-ons first. LEAD walks the chord bottom-up, so a mono
     // target (last-note priority) tracks the TOP voice; BASS walks top-down,
     // so it tracks the ROOT. Poly targets are unaffected.
@@ -687,6 +709,7 @@ class DischordProcessor extends AudioWorkletProcessor {
       // events — a pure multi-step sustain.
       for (let k = 0; k < n; k++) this._held[k] = this._chord[k];
       this._heldCount = n;
+      this._heldChannel = channel;
     } else {
       // 3. One shared gate-end stamp for the whole chord (a strummed chord
       // releases together): never earlier than the last on, never later
@@ -841,17 +864,9 @@ class DischordProcessor extends AudioWorkletProcessor {
 
   _applyMute(muted, frame) {
     this._muted = muted;
-    if (muted && this._heldCount > 0) {
-      // The held chord releases ON the boundary (mute is volatile and owned
-      // by the song module — tails must not smear into the muted scene).
-      const channel = this._configView
-        ? Math.round(this._configView[OUTPUT_CHANNEL]) & 0x0f
-        : 0;
-      for (let j = 0; j < this._heldCount; j++) {
-        this._enqueueNoteOff(this._held[j], channel, frame);
-      }
-      this._heldCount = 0;
-    }
+    // The held chord releases ON the boundary (mute is volatile and owned by
+    // the song module — tails must not smear into the muted scene).
+    if (muted) this._releaseHeld(frame);
     this.port.postMessage({ type: "__mute_applied", muted });
   }
 
@@ -980,28 +995,21 @@ class DischordProcessor extends AudioWorkletProcessor {
   }
 
   /**
-   * Releases the held chord at a step edge (rest). If the ring is full the
-   * whole release is skipped and _held kept, so the next boundary retries —
+   * Releases the held chord on the channel its ons went to: at a step edge
+   * (rest, mute, OUT turned), or now (frame 0) on start/stop/pause/dispose.
+   * Gated note-offs are already in the ring, so nothing else is open. If the
+   * ring cannot take every off the chord stays held and process() retries —
    * dropping half a chord's offs would strand the rest.
    */
-  _releaseHeldAt(channel, frame) {
+  _releaseHeld(frame = 0) {
+    this._releaseOwed = false;
     if (this._heldCount === 0) return;
-    if (this._ringFree() < this._heldCount) return;
-    for (let j = 0; j < this._heldCount; j++) {
-      this._enqueueNoteOff(this._held[j], channel, frame);
+    if (this._ringFree() < this._heldCount) {
+      this._releaseOwed = true;
+      return;
     }
-    this._heldCount = 0;
-  }
-
-  // Gated note-offs are frame-stamped into the ring at schedule time, so the
-  // only thing to release on stop/pause/dispose is a held (tied) chord.
-  _releaseHeld() {
-    if (this._heldCount === 0) return;
-    const channel = this._configView
-      ? Math.round(this._configView[OUTPUT_CHANNEL]) & 0x0f
-      : 0;
     for (let j = 0; j < this._heldCount; j++) {
-      this._enqueueNoteOff(this._held[j], channel);
+      this._enqueueNoteOff(this._held[j], this._heldChannel, frame);
     }
     this._heldCount = 0;
   }

@@ -752,22 +752,23 @@ export class DischordController extends EventTarget implements MidiSourcePlugin,
    * Step-write TIE: holds the previous step's chord open through the cursor —
    * the previous step gets the TIE bit and its chord repeats on the cursor
    * step (a tied repeat is zero events at playback: pure sustain), then the
-   * cursor advances. An empty previous step is a silent no-op — same
-   * tolerance as the cursor keys.
+   * cursor advances. Under keys still down it lengthens the step that chord
+   * wrote. An empty previous step is a silent no-op — same tolerance as the
+   * cursor keys.
    */
   tieStep(): void {
     const length = this.getPatternSteps();
-    const cursor = this.recorder.cursor;
-    const prevIndex = (((cursor - 1) % length) + length) % length;
+    const target = this.recorder.tieTarget(length);
+    const prevIndex = (target - 1 + length) % length;
     const prev = this.getStep(prevIndex);
     if (prev.degree <= 0) return;
     this.setTie(prevIndex, true);
-    const chance = this.getStep(cursor).chance;
-    this.setStep(cursor, prev.degree, prev.octave, prev.velocity, false, prev.quality, chance);
-    this.recorder.moveCursor(1, length);
+    const chance = this.getStep(target).chance;
+    this.setStep(target, prev.degree, prev.octave, prev.velocity, false, prev.quality, chance);
+    this.recorder.tied(target, length);
     this.dispatchEvent(
       new CustomEvent("recorded", {
-        detail: { index: cursor, exact: true, cursor: this.recorder.cursor },
+        detail: { index: target, exact: true, cursor: this.recorder.cursor },
       })
     );
   }

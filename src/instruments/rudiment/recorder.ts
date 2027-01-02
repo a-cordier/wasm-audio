@@ -57,7 +57,7 @@ export class DrumRecorder {
   private held = new Set<number>();
   private wrote = false;
   private _cursor = 0;
-  /** lane -> lane-step just written — the REPLACE sweep's guard. */
+  /** lane -> lane-step written ahead of the playhead — the REPLACE sweep's guard. */
   private lastWrites = new Map<number, number>();
 
   get cursor(): number {
@@ -81,9 +81,8 @@ export class DrumRecorder {
   }
 
   /**
-   * REPLACE-mode guard: true (once) when `step` on `lane` was just written —
-   * a hit quantized ahead of the playhead must survive the sweep that
-   * follows it.
+   * REPLACE-mode guard: true (once) when `step` on `lane` was just written
+   * ahead of the playhead — the hit must survive the sweep that follows it.
    */
   consumeWrite(lane: number, step: number): boolean {
     if (this.lastWrites.get(lane) !== step) return false;
@@ -119,7 +118,9 @@ export class DrumRecorder {
     write(lane, step, velocity);
     this.held.add(note);
     this.wrote = true;
-    this.lastWrites.set(lane, step);
+    // Late, the playhead has already swept this step: a mark would only be
+    // consumed by the lane's NEXT pass, and spare the hit there too.
+    if (!clock.playing || grid !== clock.currentGrid) this.lastWrites.set(lane, step);
     return { lane, step };
   }
 

@@ -181,5 +181,7 @@ Item 13 shipped (RUDIMENT, `src/instruments/rudiment`); dispositions:
 - `KeyboardController`/`MidiInputPort` reuse one mutable `MidiEvent`; any
   consumer that stores or defers an event must copy fields
   (sequencer-controller.ts does, with a comment).
-- Emscripten Docker image tag is unpinned (`emscripten/emsdk` latest) locally;
-  CI pins emsdk 6.0.2 via setup-emsdk. Same flags either way (`make build`).
+- ~~Emscripten Docker image tag is unpinned (`emscripten/emsdk` latest) locally;
+  CI pins emsdk 6.0.2 via setup-emsdk.~~ *(Both are 7.0.5 since 2027-01-02:
+  `EMSDK_IMAGE` in the Makefile and `setup emsdk` in the deploy workflow,
+  each naming the other.)* Same flags either way (`make build`).
