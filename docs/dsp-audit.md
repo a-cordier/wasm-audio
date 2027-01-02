@@ -364,12 +364,25 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   one keeps the note until stop. During a tie the new channel also stays
   silent until the chain ends. ROLLMOPS' queue carries the channel with the
   note.
-- **The recorder writes SLIDE one step late** (found 2026-12-31): playback
-  reads the bit as "hold this step into the next", but TIE and legato
-  capture set it on the LATER step. NOTE + TIE plays the note gated,
-  strikes it again on the tied step and holds that one a step further; a
-  recorded legato pair does not glide. From the second TIE on, the chain
-  holds.
+- ~~**SEQUELS' recorder wrote SLIDE one step late**~~ *(fixed 2026-12-31:
+  playback reads the bit as "hold this step into the next", but TIE and
+  legato capture set it on the LATER step, so NOTE + TIE struck twice and a
+  recorded legato pair never glided. The bit now goes on the EARLIER step:
+  NOTE + TIE is one on and one off (gate 75: off at 1.75 steps), a legato
+  pair overlaps, the last note of a run is gated. 400 random step-written
+  takes play back exactly as played; 0 did before. Live legato slides only
+  into the very next step, the last step's next being the first; across a
+  gap no bit is written. An erased step takes no bit, and erasing a step
+  leaves its neighbour's alone. Stored patterns are not migrated: old takes
+  keep their late bits.)*
+- **What the three recorders still get wrong** (found 2026-12-31, not fixed):
+  DISCHORD puts its TIE on the earlier step, but a legato chord struck just
+  BEFORE the boundary is written ahead without one (20 ms late ties, 20 ms
+  early does not). REPLACE spares a note played late for one pass too many:
+  its "just written" mark is only consumed by the next sweep of that step
+  (measured on SEQUELS; DISCHORD and RUDIMENT share the guard). TIE pressed
+  while a key is still down overwrites that key's step with the note before
+  it (SEQUELS; DISCHORD's `tieStep` reads the same way).
 - `KeyboardController`/`MidiInputPort` reuse one mutable `MidiEvent` — any
   consumer that stores or defers an event must copy fields
   (sequencer-controller does, with a comment).

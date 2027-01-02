@@ -31,25 +31,25 @@ export interface RecordClock {
   length: number;
 }
 
-export type StepWriter = (index: number, note: number, velocity: number, slide: boolean) => void;
-
-/** What a recorded note-on landed as. */
-export interface RecordedStep {
-  step: number;
-  slide: boolean;
-}
+export type StepWriter = (index: number, note: number, velocity: number) => void;
+/** Turns the SLIDE bit on for a step already written: hold it into the next. */
+export type SlideWriter = (index: number) => void;
 
 /**
  * Captures incoming notes into a pattern.
  *
  * Stopped  -> step record: a lone note lands on the edit cursor, which
  *             advances once all held keys are released; a note played while
- *             another is HELD takes the next step with slide on — legato
- *             writes a 303-style slide run. (The grid is mono — one note
- *             per step — so chords were never representable anyway.)
+ *             another is HELD takes the next step — legato writes a
+ *             303-style slide run. (The grid is mono — one note per step —
+ *             so chords were never representable anyway.)
  * Playing  -> live record: each note is quantized to the nearest step of the
- *             running clock; legato overlap records the slide bit, exactly
- *             how the engine plays it back.
+ *             running clock.
+ *
+ * Legato puts the SLIDE bit on the EARLIER step, the one held into the new
+ * note: playback reads the bit as "hold this step into the next". A note is
+ * always written without it, so the last note of a run is an ordinary gated
+ * one until something follows it.
  */
 export class PatternRecorder {
   private held = new Set<number>();
@@ -57,6 +57,9 @@ export class PatternRecorder {
   private _cursor = 0;
   /** Last written step — the REPLACE sweep's "just recorded" guard. */
   private lastWriteStep = -1;
+  /** Step of the latest note, for the slide a legato one puts on it. Unlike
+   * lastWriteStep the REPLACE sweep does not consume it. */
+  private lastNoteStep = -1;
 
   get cursor(): number {
     return this._cursor;
@@ -76,6 +79,7 @@ export class PatternRecorder {
     this.held.clear();
     this.wrote = false;
     this.lastWriteStep = -1;
+    this.lastNoteStep = -1;
   }
 
   /**
@@ -89,37 +93,45 @@ export class PatternRecorder {
   }
 
   /**
-   * Records a note. Returns the step it landed on (with its slide flag), or
-   * null when the note was rejected (note 0 is the pattern buffer's "step
-   * off" marker).
+   * Records a note. Returns the step it landed on, or null when the note was
+   * rejected (note 0 is the pattern buffer's "step off" marker).
    */
   noteOn(
     note: number,
     velocity: number,
     timestamp: number,
     clock: RecordClock,
-    write: StepWriter
-  ): RecordedStep | null {
+    write: StepWriter,
+    slideFrom: SlideWriter
+  ): number | null {
     if (note <= 0 || velocity <= 0 || clock.length <= 0) return null;
 
-    // Legato = some other key is still down when this one lands; it records
-    // the slide bit in both modes (and, stopped, claims the NEXT step).
-    const slide = this.held.size > 0;
+    // Legato = some other key is still down when this one lands; stopped, it
+    // claims the NEXT step.
+    const legato = this.held.size > 0;
 
     let target: number;
     if (clock.playing) {
       target = this.quantize(timestamp, clock);
     } else {
-      if (slide) this.moveCursor(1, clock.length);
+      if (legato) this.moveCursor(1, clock.length);
       target = this._cursor;
     }
     if (target < 0) return null;
 
-    write(target, note, velocity, slide);
+    // Only into the step right after it (the last step's next is the first):
+    // a slide ends at the next step whatever that holds, so across a gap it
+    // would stretch the earlier note and still not reach this one. Forward
+    // motion only, the same assumption quantize makes.
+    const prev = this.lastNoteStep;
+    if (legato && prev >= 0 && prev !== target && (prev + 1) % clock.length === target) slideFrom(prev);
+
+    write(target, note, velocity);
     this.held.add(note);
     this.wrote = true;
     this.lastWriteStep = target;
-    return { step: target, slide };
+    this.lastNoteStep = target;
+    return target;
   }
 
   /** Advances the edit cursor once the last held key is released. */

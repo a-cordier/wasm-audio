@@ -225,15 +225,13 @@ export class SequencerElement extends LitElement {
   };
 
   private onRecorded = (e: Event) => {
-    const { index, note, velocity, slide } = (e as CustomEvent).detail;
-    const next = [...this.pattern];
-    next[index] = { note, velocity, slide: slide === true, chance: this.pattern[index]?.chance ?? 0 };
-    this.pattern = next;
+    const { note, velocity } = (e as CustomEvent).detail;
+    // A take may touch two steps (the slid earlier one and the landing one),
+    // so re-mirror the whole pattern from the controller.
+    this.syncPattern();
     // Mirror what was captured into the brush so the next manual step matches.
     this.selectedNote = note;
     this.selectedVelocity = velocity;
-    this.refreshFilled();
-    this.syncCursor();
     this.flashRecord();
   };
 

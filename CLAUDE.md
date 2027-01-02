@@ -139,7 +139,11 @@ the pre-feel code).
 (legato writes a 303 slide run; Comma tie, Period rest), playing =
 nearest-step quantize against the step's **audible onset frame** (posted
 in `__position`, mapped through `getOutputTimestamp` — never against
-message arrival), legato recording the slide bit. Overdub is the default;
+message arrival), legato recording the slide bit. **The bit goes on the EARLIER step** —
+playback reads it as "hold this step into the next" — so TIE and legato
+mark the step before the one they write, only when the two are adjacent
+(the last step's next is the first), and the last note of a run carries
+none. Overdub is the default;
 REPLACE (DUB off) erases each step the playhead enters unless just
 recorded. Feel is applied, never recorded: capture leaves CHANCE/HUMAN
 alone. **Capture records what is PLAYED, never what is sequenced**:

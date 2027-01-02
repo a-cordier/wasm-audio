@@ -689,19 +689,30 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
     const timestamp = event.timestamp;
 
     if (isNoteOn(event)) {
-      const landed = this.recorder.noteOn(note, velocity, timestamp, this.recordClock(), (i, n, v, slide) =>
-        this.setStep(i, n, v, slide)
+      const step = this.recorder.noteOn(
+        note,
+        velocity,
+        timestamp,
+        this.recordClock(),
+        (i, n, v) => this.setStep(i, n, v),
+        (i) => this.slideFrom(i)
       );
-      if (!landed) return;
+      if (step === null) return;
       this.dispatchEvent(
         new CustomEvent("recorded", {
-          detail: { index: landed.step, note, velocity, slide: landed.slide, cursor: this.recorder.cursor },
+          detail: { index: step, note, velocity, cursor: this.recorder.cursor },
         })
       );
     } else if (isNoteOff(event)) {
       this.recorder.noteOff(note, this.recordClock());
       this.dispatchEvent(new CustomEvent("cursor", { detail: { cursor: this.recorder.cursor } }));
     }
+  }
+
+  /** Holds a recorded step into the next one. The REPLACE sweep may have
+   * erased it since: an empty step has nothing to hold. */
+  private slideFrom(index: number): void {
+    if (this.getStep(index).note > 0) this.setSlide(index, true);
   }
 
   private recordClock(): RecordClock {
@@ -757,20 +768,24 @@ export class SequencerController extends EventTarget implements MidiSourcePlugin
   }
 
   /**
-   * Step-write TIE: repeats the previous step's note at the cursor with
-   * slide on (the 303 tie), then advances. An empty previous step is a
-   * silent no-op — same tolerance as the cursor keys.
+   * Step-write TIE: holds the previous step's note through the cursor step —
+   * the previous step gets the slide bit and its note repeats at the cursor
+   * (playback sends nothing for it: pure sustain), then the cursor advances.
+   * An empty previous step is a silent no-op — same tolerance as the cursor
+   * keys.
    */
   tieStep(): void {
     const length = this.getPatternSteps();
     const cursor = this.recorder.cursor;
-    const prev = this.getStep((((cursor - 1) % length) + length) % length);
+    const prevIndex = (((cursor - 1) % length) + length) % length;
+    const prev = this.getStep(prevIndex);
     if (prev.note <= 0) return;
-    this.setStep(cursor, prev.note, prev.velocity, true);
+    this.setSlide(prevIndex, true);
+    this.setStep(cursor, prev.note, prev.velocity);
     this.recorder.moveCursor(1, length);
     this.dispatchEvent(
       new CustomEvent("recorded", {
-        detail: { index: cursor, note: prev.note, velocity: prev.velocity, slide: true, cursor: this.recorder.cursor },
+        detail: { index: cursor, note: prev.note, velocity: prev.velocity, cursor: this.recorder.cursor },
       })
     );
   }
