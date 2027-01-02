@@ -235,6 +235,9 @@ const darkColors = `
     --monolog-hw-raised: #45475a;
     --monolog-hw-border: #585b70;
     --monolog-hw-label: var(--text-dim);
+    /* A lit button: the well and its legend. */
+    --monolog-lit-bg: var(--monolog-hw-bg);
+    --monolog-lit-label: var(--monolog-accent);
 
     /* BEATNIK (drum synth): peach accent + per-voice camaïeu. */
     --beatnik-accent: #fab387;
@@ -487,6 +490,10 @@ const lightColors = `
     --monolog-hw-raised: #bebcb7;
     --monolog-hw-border: #98968f;
     --monolog-hw-label: #57595c;
+    /* A lit button is a dark well with a bright legend, as on the shared
+       buttons: the accent itself is too close to an unlit legend here. */
+    --monolog-lit-bg: #141517;
+    --monolog-lit-label: #f5c518;
 
     --beatnik-accent: #c25a16;
     --beatnik-kick-panel-color: #e7ddd8;

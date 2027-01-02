@@ -549,8 +549,8 @@ export class MonologElement extends LitElement {
         --button-disposed-background-color: var(--monolog-hw-raised);
         --button-disposed-label-color: var(--monolog-hw-label);
         --button-border-color: var(--monolog-hw-border);
-        --button-active-background-color: var(--monolog-hw-bg);
-        --button-active-label-color: var(--monolog-accent);
+        --button-active-background-color: var(--monolog-lit-bg);
+        --button-active-label-color: var(--monolog-lit-label);
         --button-active-border-color: var(--monolog-accent);
         width: auto;
       }
@@ -578,8 +578,8 @@ export class MonologElement extends LitElement {
       }
 
       .dest-btn.active {
-        background: var(--monolog-hw-bg);
-        color: var(--monolog-accent);
+        background: var(--monolog-lit-bg);
+        color: var(--monolog-lit-label);
         border-color: var(--monolog-accent);
       }
 
@@ -601,8 +601,8 @@ export class MonologElement extends LitElement {
       }
 
       .toggle-btn.active {
-        background: var(--monolog-hw-bg);
-        color: var(--monolog-accent);
+        background: var(--monolog-lit-bg);
+        color: var(--monolog-lit-label);
         border-color: var(--monolog-accent);
       }
 
