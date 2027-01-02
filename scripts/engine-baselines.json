@@ -2,203 +2,203 @@
   "engines": {
     "polyticks": {
       "paramCount": 47,
-      "kernel": "746c25ada4d8988ee33c4621224ad6b7b458c85c7d9726d84cad272e3d134625",
+      "kernel": "91cbed944c3def0b2e2605f4d9a45b5194b61f583dbd332171ea7b3bbe45a745",
       "scenarios": {
         "preset INIT": {
-          "sha256": "d950935d52ec8b4b9d2337d6b78b23ad618530c795eeee90ec8c3273408e4e6a",
+          "sha256": "15d6f812489339564ff2cfa122221a6e98d4f19aed56478e44e812b2a6c08926",
           "inputs": "fedf83d3e2123f47c0c48d752f5ec586099433ba5eb522b3a03920c35377d978",
           "frames": 132992,
-          "peak": 1.2779251337051392,
-          "rms": 0.19740902398011137
+          "peak": 1.2738126516342163,
+          "rms": 0.19761558607432717
         },
         "preset THICK PAD": {
-          "sha256": "e5c98ca785fc0a99ee46dd74a62f532016fb67e9b440cbc4bbefdd7db16ab7d6",
+          "sha256": "bf0f16463b3ad6a18c930748b36c82ec9d79b23feac4f76252b817fc2ed8449a",
           "inputs": "dddb8e19908c5476ebdbb5d814481c2ad62fb075b4b00c0aca5835e9dff9ce74",
           "frames": 132992,
-          "peak": 0.9874354004859924,
-          "rms": 0.17643481117113227
+          "peak": 0.9874412417411804,
+          "rms": 0.17658505508042482
         },
         "preset ACID BASS": {
-          "sha256": "31dd78ed7b1ddbff50b972ce70191018b30f4dbe94957d12c8509bc5764c8cc4",
+          "sha256": "35f668e05cdd802151c4ac8221759c5c4b95fa2438fb34cc3d97d02a5f16af52",
           "inputs": "879cc1562dd1662b505a006f54f649a1ede7e4cc6e5b4f913990adcfb648c6f8",
           "frames": 132992,
-          "peak": 1.8149747848510742,
-          "rms": 0.19656687626484104
+          "peak": 1.7714707851409912,
+          "rms": 0.1971473778152188
         },
         "preset PLUCK": {
-          "sha256": "821f1419988ef6893a9eb2b2a2cccfbd0b1988c48af8a785e2069e882cb883d7",
+          "sha256": "c8a7fe347a5a85fa2afc8d179c256ba35ddb22bc471abb59eb3cc946c5409a71",
           "inputs": "2fcc5104d33c4e25cb51eb5b30bb81bce168b7962dafcbf1f9304618730a35e4",
           "frames": 132992,
-          "peak": 0.8925558924674988,
-          "rms": 0.13884886346455802
+          "peak": 0.892562747001648,
+          "rms": 0.13911277772329458
         },
         "preset STRINGS": {
-          "sha256": "d6ce41bbb454a79342e09dda1531b99ef152c7126ebc8f18fe53c2d3245123fb",
+          "sha256": "94fea5af252220c9d43b7f2dd7e1e2294d5b7881a788de94d480f3985fd44a9d",
           "inputs": "6ca726166b65f8e8b1b6a27d189132e2bdddc1c98b3f6aae4d68b038bfa9c72b",
           "frames": 132992,
-          "peak": 1.0334136486053467,
-          "rms": 0.20314730250972268
+          "peak": 1.0334103107452393,
+          "rms": 0.2033877481670926
         },
         "preset WOBBLE": {
-          "sha256": "b8375e4119b6d5d184e3cbe7dd5882f515c39dfca2ee1dc101c4a5aff3892b89",
+          "sha256": "86c8ceb41b96c4b894eb5c76c6b285ab7852db90bc442665ef224be168babfb1",
           "inputs": "eb99a5c586902ce4a3e749153e95777e14494fda74c07a8cda4690e03d78ee8d",
           "frames": 132992,
-          "peak": 1.413033366203308,
-          "rms": 0.31290674842605415
+          "peak": 1.4130290746688843,
+          "rms": 0.31361045060349446
         },
         "preset BRASS": {
-          "sha256": "6907705b9b01ea21a9169e772065ac620b53b96040d8b7c03efd7aca5648182f",
+          "sha256": "22b4d4a9cbc210db9bfd2635ae9bed867a032a1cf093901935f605dc2ddc798d",
           "inputs": "087e3def173166e1c835be97f8df9223777d4ce282914246f639a45074096f40",
           "frames": 132992,
-          "peak": 1.5569231510162354,
-          "rms": 0.2897222869765662
+          "peak": 1.5541584491729736,
+          "rms": 0.28993514594156033
         },
         "preset AMBIENT": {
-          "sha256": "e0a2f397e0d06a235ee22418f4b8a768fd791406e0605f4fe60d031cad96d7f4",
+          "sha256": "6b88daf9134a9552ec3530afd7e36b7d0d1eca425ea64a81d0b4abf7fa068f8d",
           "inputs": "ebb4ef4e52c4d77ac4f46f19a62f40ee8d3db7adcb6f04a7e6d144306d5be567",
           "frames": 132992,
-          "peak": 1.0921446084976196,
-          "rms": 0.19846590452509716
+          "peak": 1.0921510457992554,
+          "rms": 0.19859321866475235
         },
         "preset SUB BASS": {
-          "sha256": "e50ec9e5bd69c63895ca00e7e4922ee635ec852ce398db59380ca7af706ee02a",
+          "sha256": "37fc914d4fccc35c23a329f4da85d8eaaa31f7fc26aa9101bd704ced1fb0bc57",
           "inputs": "6fe6e6de1f288c76ba6a8bf3c54bf158215ed5a9a9d590795fa94fef167f67c1",
           "frames": 132992,
-          "peak": 0.7397708892822266,
-          "rms": 0.1730083855005538
+          "peak": 0.7380455136299133,
+          "rms": 0.17322362144650053
         },
         "preset RESO LEAD": {
-          "sha256": "5223cdffad8cd0594ae211a6fe0e64ffbe5424fffaeba6606a9c26421d5ad266",
+          "sha256": "a1085dd7a296a8574c1a46f5547b9c7dfd109220903dcac97a4ce44b0152bcbd",
           "inputs": "0e5dabc812fa98766d55e04b7e9fd64bd5da5bbf7a7816c616f6dfdfc9843fe6",
           "frames": 132992,
-          "peak": 1.3651165962219238,
-          "rms": 0.3182247794752725
+          "peak": 1.3651200532913208,
+          "rms": 0.31857900697756725
         },
         "preset FUNK BASS": {
-          "sha256": "24278a03fd31422d025860e75dc05550754a5fbd06fd6f094c4c581779d2a9b6",
+          "sha256": "8d18a50d6925cca2f9c72e8ef967db510222fa0d69b89cdb62b24da590daaf83",
           "inputs": "5c9c3e5b3fe5f84c2bb81aba20b5c4f3dc4d2885fa8b361384d6efb3f9323599",
           "frames": 132992,
-          "peak": 1.7419074773788452,
-          "rms": 0.22113625468126077
+          "peak": 1.7769306898117065,
+          "rms": 0.22192125256628392
         },
         "preset SYNC LEAD": {
-          "sha256": "41a53dda03f7e55576151cac369a183f82a349a0caa93059737390e6c358ce01",
+          "sha256": "c98e3be2831a842ee0142136d361ae3e564029ef37d75ff7176f843e0658a63f",
           "inputs": "640b8936c29a43bba3699c53c3f9c5cca0c86b502d620949cf46fd0d70f0985e",
           "frames": 132992,
-          "peak": 1.399204969406128,
-          "rms": 0.20421729507935396
+          "peak": 1.3549522161483765,
+          "rms": 0.2044374010709598
         },
         "preset ELECTRIC PIANO": {
-          "sha256": "1e6267e2d0c67b402bb07a199c5c45ef2c3f10180266cd386a44c1869040cd45",
+          "sha256": "679b3841e0fd2120554e8f886295e87c373cd3610313eb5c727e1ba377c5938b",
           "inputs": "3842d5b061cd8d47de0299f92a174f03df8c32bfb7f4adbf72b1454044f5dacc",
           "frames": 132992,
-          "peak": 0.8627623319625854,
-          "rms": 0.16781977535110065
+          "peak": 0.8798708915710449,
+          "rms": 0.16810340162790244
         },
         "preset CLAV": {
-          "sha256": "2fdbd411c97c55d9f5eada1b24c825e0ced695405621de16fb0ba827b8c83559",
+          "sha256": "75976a1915fffab3de22143d463c01c663faeb57a31dcfdb1435e5ee97915abc",
           "inputs": "7d1290efac0782d16cbd9d2b3b08282462c0592bb54d3f3b0265303c9c3080cb",
           "frames": 132992,
-          "peak": 0.6888818144798279,
-          "rms": 0.08362572060844091
+          "peak": 0.6837205290794373,
+          "rms": 0.08364098343453034
         },
         "preset NOISE SWEEP": {
-          "sha256": "1bdbe2f776b5443eeffdcb8cc13ff06641595b73ec83efe19bf7e06eb987e10e",
+          "sha256": "fbce2dcf7829bd3dabb3b11743d2fce638525501647c2a6372c3b71f28786922",
           "inputs": "297d80608d0ea228fc3f39afd4e68f1da7dc8f70acbd45274e67c0b4eaa4169c",
           "frames": 132992,
-          "peak": 1.2695229053497314,
-          "rms": 0.21904967418046084
+          "peak": 1.2695286273956299,
+          "rms": 0.21918261368678948
         },
         "preset RING MOD": {
-          "sha256": "416d7f6b6a08e3bca53af11d7914fdd7d1ac7344929faa425afa3240ae76b081",
+          "sha256": "dcf329ac4f738e5a450a94ee1594206c1128629c9e67a360d5527fc41f4fbdcf",
           "inputs": "e73593d8996c0644aba329afbd224e49a337c52625f09f279a17ee8ccb2ec675",
           "frames": 132992,
-          "peak": 0.6577550172805786,
-          "rms": 0.09158053455270083
+          "peak": 0.6577593684196472,
+          "rms": 0.09160317737311165
         },
         "preset CHIPTUNE": {
-          "sha256": "23fa00296fdeba827dbe814acc3d75b39d5f126dadedf614d586943b4e2838c1",
+          "sha256": "7eafa284153606eba5724188c00e9983d29fde06214c7ae58296865be83314c2",
           "inputs": "cf34edcc6cd9adaaacfbefed1af056a3a07fddb436f9d9c75456b72a704a8c65",
           "frames": 132992,
-          "peak": 1.8324486017227173,
-          "rms": 0.3843550555354371
+          "peak": 1.8186763525009155,
+          "rms": 0.3846270399064494
         },
         "preset DARK PAD": {
-          "sha256": "b9f43dfc52c58854da549cd753d9d854e1d4b45b20c61409d78418253daef001",
+          "sha256": "55210c825a268d72a32665883da1c270c42f396e6bc44c0717e9da5dedf34550",
           "inputs": "2f65dcb5a6dcb7af14914f867bdadc99d944122123986fee543d75a8727b6d76",
           "frames": 132992,
-          "peak": 0.5669203400611877,
-          "rms": 0.1416937667141863
+          "peak": 0.5669177770614624,
+          "rms": 0.1419007883263874
         },
         "preset SHIMMER": {
-          "sha256": "168f0faefe1b8e035b16e9c5b25c58fd31f510d0ae95f0fe1b42d87114c6e93d",
+          "sha256": "73c61d6874780f2685c660cff35efcf02d34de63d369c261221baa2764e6f7bc",
           "inputs": "7445132dc7b75be92f4cc127cd5ad6b1c1bc17f3950af0f35d984060663a2bc9",
           "frames": 132992,
-          "peak": 0.5254086256027222,
-          "rms": 0.06255173458188436
+          "peak": 0.5254089832305908,
+          "rms": 0.06255982021542794
         },
         "preset RAZOR LEAD": {
-          "sha256": "052ff37c469e3a3a486ad4b0929ded012a8f506899c9f9a245239dd1632228ac",
+          "sha256": "a917e909d501f27d3e739ac6075c17d030bd1e8ba5f425c5c8baa84b7dd4d25b",
           "inputs": "d41fafe7188188f4c7db592780aebe296a5cf43d8aed28c1ef00c1d13f60cd0b",
           "frames": 132992,
-          "peak": 1.3427464962005615,
-          "rms": 0.30600461819081193
+          "peak": 1.3372232913970947,
+          "rms": 0.3063849339593262
         },
         "preset GROWL BASS": {
-          "sha256": "1902b1b8b9b3f50ee4f50aaaeedf9c5980a09ef1607e1d7842d7300fb8d771cd",
+          "sha256": "bca9726828c7ab1e4467d04868c7c9914500e98001bd34d8920cbf7e821b3336",
           "inputs": "a446ca09deccc8cac039dc0e4c2100e1ea0b61b5d668db0d763bc04ab9a0fa85",
           "frames": 132992,
-          "peak": 1.5810271501541138,
-          "rms": 0.17806083735761283
+          "peak": 1.6054046154022217,
+          "rms": 0.1788423212790785
         },
         "preset DRIFT LEAD": {
-          "sha256": "06c948ea1ebfef1e4062e1ae8836aaa6ed5fefc2712cb0dc58dcf5452e1e9a72",
+          "sha256": "972b1916cfa931ec5e163bbfd2792f446f2ec2dd71b8f4ac73887cbff14e58b9",
           "inputs": "5f42fa1a16744b8b330b51cac5a5c585db228676b3c8a2e41023c7cfa898ba11",
           "frames": 132992,
-          "peak": 1.304039716720581,
-          "rms": 0.22986453048781458
+          "peak": 1.3018825054168701,
+          "rms": 0.23002859870998804
         },
         "preset CLAV FUNK": {
-          "sha256": "aa7054dabb748632e259fc4c1a6b1053d0252188330067a06d3e9adf1615b19b",
+          "sha256": "b4aff73bbccb1f8d037e7a9412cc686cf66917abde820c5659046fbe7222603a",
           "inputs": "7f46296f4f24371feb08d2eddab41c020889bfbd5ed8e4aeced2153ee992265d",
           "frames": 132992,
-          "peak": 1.343979835510254,
-          "rms": 0.1847172508538112
+          "peak": 1.3439817428588867,
+          "rms": 0.18543195492347478
         },
         "preset SYNC STAB": {
-          "sha256": "cf2ba3db701c27a433db3bb59ff2ba83c3552eddea470772bbd7832b2771ccb2",
+          "sha256": "b47ddad57d42760ab09cfb2de0f4fee1c325282daedaf8990afced2b4592dbb3",
           "inputs": "54f298fcf68f9a77ae9b1e86121665aff42b2d09d27095aad16c0537404e66b5",
           "frames": 132992,
-          "peak": 1.2538869380950928,
-          "rms": 0.21097792506215346
+          "peak": 1.2538917064666748,
+          "rms": 0.21116913380623129
         },
         "preset GLASS PAD": {
-          "sha256": "39a9bd15a7e8d6961330ccf51e607386edc140faa14b35a69e5f5dad41185ec7",
+          "sha256": "26d4f04a73d824152d128f0e09988ad79c7518cac2bdc2ca3f92fade9b8bac6d",
           "inputs": "41c18389d6eb374fe9028fab79bc9a45e41c0836b70f6f045f789618c70edd8d",
           "frames": 132992,
-          "peak": 1.407513976097107,
-          "rms": 0.19688343401098027
+          "peak": 1.4075204133987427,
+          "rms": 0.19704727776005534
         },
         "preset CHORD SPACE": {
-          "sha256": "2256af58e5da4f7004be4afc8830982a8864e1755c7b06e345f8e1eaf2114295",
+          "sha256": "e21c00553b476e7cd492013fe8f2b6b140a5ace9ce9c69f9c289613022859a69",
           "inputs": "24ded18920b2ca5941e15df1292b62132ece2dcacbfde00ad6c7285dedd1b620",
           "frames": 132992,
-          "peak": 0.9492763876914978,
-          "rms": 0.1681964572366568
+          "peak": 0.9492788910865784,
+          "rms": 0.16831037744143007
         },
         "preset WIDE STACK": {
-          "sha256": "35c2cb8f73763c933ec6fdcc7ac0b0a88217edaa2be57f7cd31f8eed9d2f3dc7",
+          "sha256": "febf9d8982f986dcbd0b1cc23cbf476ec5a9c761709051cb5435c927a3f3d5a7",
           "inputs": "f1e6a94ad72a0a6fa5001ba1ef16dc9d379e268040ca543d79b1e508838b7e46",
           "frames": 132992,
-          "peak": 1.0286518335342407,
-          "rms": 0.19415563241165687
+          "peak": 1.0212254524230957,
+          "rms": 0.19424019182030272
         },
         "preset THICK BASS": {
-          "sha256": "c152e176e863a3a4514c92712760a628499e04bd27b93e95f8e72e42ab0aa0e3",
+          "sha256": "a7152a355966c54dbd73a9084e33bcfb304769299907927cf1e395a9e635de06",
           "inputs": "324596f10ab9c55afab6aaa948df7e6f29be7dd679113c0fa42b00dd85be2685",
           "frames": 132992,
-          "peak": 1.3730950355529785,
-          "rms": 0.29268443593648846
+          "peak": 1.3736138343811035,
+          "rms": 0.29317010323245374
         },
         "saw 1k, drive 0, cutoff 90": {
           "sha256": "0ab6793e01d0f253e0bfed25b02305cd1c1e44944cd2528df0fb5f90236eb08f",
@@ -417,26 +417,54 @@
           "peak": 1.525923490524292,
           "rms": 0.24127481999145184
         },
+        "re-strike in release, velocity 127 30 127": {
+          "sha256": "1f8b0c6d07aab6a771444efb5f241190149d9fdef3ed1e60ac28e65d07d5c85d",
+          "inputs": "e918abf68f52927de3f3ce1065198ceb0c8d38d52aa79fdba02e8b2b7156016e",
+          "frames": 75008,
+          "peak": 0.467759370803833,
+          "rms": 0.1703601316498936
+        },
+        "re-strike in release, one velocity": {
+          "sha256": "cbac4eed607209ef91d671fbde7b074dc9c0eaffd7228514d355b325c86490b9",
+          "inputs": "93472172e5671d6a1e008f1b4282b13d5ba26638d108552f715c5e4599ee6854",
+          "frames": 75008,
+          "peak": 0.399993360042572,
+          "rms": 0.17163371833262436
+        },
+        "mono legato, velocity and place move": {
+          "sha256": "cff09918319d01a056fcbf7d58cca07b52da8567971f488fb5d25a55ebbf8294",
+          "inputs": "6c681609f87e5f8699ae800fe5ced04ed9e947c5772b48ded0a455b875db0b2f",
+          "frames": 113920,
+          "peak": 0.6833646893501282,
+          "rms": 0.1561785530148271
+        },
+        "mono retrigger, velocity and place move": {
+          "sha256": "f79583705ed08ad7bf0501399798639d2d4220b3f3f02a139dad330fc5e3bbee",
+          "inputs": "3c32fea22a5113d4ea9a023246a12960e371039c1b98e2b1291b7151faeef1bb",
+          "frames": 113920,
+          "peak": 0.6908715963363647,
+          "rms": 0.17714863273406387
+        },
         "mono, glide, legato": {
-          "sha256": "1063133464e3b3bdf42f2230e81e4dada845108d37d4c3589bc1415a0c83b99a",
+          "sha256": "a0409907532abe914815c8b434dd985c2e881b9611673a60f89e39e40aef8704",
           "inputs": "c1f7859e88df3fe91086c8eaf972ffa3931639f666b439504da120c599c6aac2",
           "frames": 132992,
-          "peak": 0.4904971122741699,
-          "rms": 0.08503093323392907
+          "peak": 0.48592284321784973,
+          "rms": 0.08521913413804072
         },
         "mono, glide, retrigger": {
-          "sha256": "c69dc45cef506fd583e3e8b2d0119ca9bcb23060e76022bee53d7d93b95e125b",
+          "sha256": "3b007874832500ccfd327574762793010a525b3cbe990bcebc61a6a4a62018e0",
           "inputs": "0994c11faeb5c70bafe516f75ee16e3913a3f8477600bbdabd2e122523a13829",
           "frames": 132992,
-          "peak": 0.5732908844947815,
-          "rms": 0.10837421249312108
+          "peak": 0.5661958456039429,
+          "rms": 0.10823235035404721
         },
         "synced LFOs, drift, noise": {
-          "sha256": "97f98e7a2a1b386196ffe262a8c956df1bdd31cb25d486a16acd332605c310fb",
+          "sha256": "6cdf3ef14de43f210896b7f3fb7bd841f1ef87691e998d8f03cd3b6b6cf47329",
           "inputs": "e6a320bdd0b2e63c7d34a3c2f3bdf1495038572c5f0f5166d6fb2fe3efcfe9a1",
           "frames": 132992,
-          "peak": 1.2166683673858643,
-          "rms": 0.19026636535698513
+          "peak": 1.2166709899902344,
+          "rms": 0.19033558455063163
         },
         "poly: tie (on, off)": {
           "sha256": "d794bf01b991d8287b80e6113ed92777ebfcdfb80638c0609dc321d261883313",
@@ -723,6 +751,20 @@
           "frames": 132992,
           "peak": 0.7205260992050171,
           "rms": 0.3130752568070756
+        },
+        "legato off, velocity moves, accent": {
+          "sha256": "e2a2828d17d0d759766dcc1865a3cab60ac14d585990d950e824aba61bc7fde1",
+          "inputs": "a428fc8696f3466d0e117bbfff21e71ef0eaa7f7d0b77bfcb438058ef2a0d3ef",
+          "frames": 113920,
+          "peak": 0.921210527420044,
+          "rms": 0.4105202588197918
+        },
+        "legato on, velocity moves, accent": {
+          "sha256": "a41734f398abea509e4dd0d6298646e21dccd9853a8828082b1f9587271c1dbd",
+          "inputs": "5b05ab98b0d51d627ceffee89a7e7e8a5c10c59156beb387c42ad2d8e799bebd",
+          "frames": 113920,
+          "peak": 0.941085696220398,
+          "rms": 0.5193433792683431
         },
         "legato off: tie (on, off)": {
           "sha256": "bfb2d0c39f54d5a4b33c0a3af360dd576a082fa1596342dbd419b409f6641abb",

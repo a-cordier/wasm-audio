@@ -858,8 +858,12 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   saws/squares alias — the template shows the JS-side idiom.
 - **Smooth every param that reaches the audio path** (ramped block buffers or
   ~10 ms one-poles; snap to targets on fresh voices so attacks stay
-  percussive). Mixer/graph gains ramp via `setTargetAtTime`, never
-  `setValueAtTime`.
+  percussive). **What a note brings to a voice already sounding is a param
+  too**: its velocity and, in mono, its place in the field glide in over
+  10 ms (`advanceNote` on polyticks, `sVelocity` on monolog), and a
+  smoother already on its target stays exactly on it, so a re-strike at one
+  velocity is bit-identical. Mixer/graph gains ramp via `setTargetAtTime`,
+  never `setValueAtTime`.
 - **One half-band, three copies**: the 31-tap kernel lives in
   `dsp/oversampling.h` (recipe there) and is mirrored by hand in BEATNIK's
   and TAPE's processors (`check:conventions` compares the taps). It delays:
@@ -876,8 +880,8 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   waits.** POLYTICKS: a stolen note renders one more block on its slot's
   spare kernel (`handOver`, half a cosine) while the new one starts from a
   full reset, as on a free voice; the compensation does not count the
-  fading one. BEATNIK's kick: the last sample is held and ramps to zero
-  over 3 ms under the new hit (`KICK_TAIL`) — it adds to the new hit, so
+  fading one. BEATNIK's kick and tom: the last sample is held and ramps to
+  zero over 3 ms under the new hit (`CutTail`) — it adds to the new hit, so
   retriggers inside a ring are louder than before. Spare kernels are
   COPIES: constructing one draws from the instance's shared seed counters
   and moves every later note's noise.
@@ -925,7 +929,7 @@ Any **new worklet file** (`*-processor.js`, `*.wasmmodule.js`) must be added to 
   clap saturators, ahead of velocity so the colour never moves.
 - **A wasm engine change is held to a render, not to a reading**
   (`scripts/measure-engines.mjs`): `npm run measure:engines -- --check`
-  re-renders 114 fixed scenarios through the real controller → processor →
+  re-renders 120 fixed scenarios through the real controller → processor →
   kernel chain and fails on any sample that moved; `measure:polyticks` /
   `measure:monolog` print level, inharmonic residue and CPU. A change that
   should not sound passes `--check`; one that should says which scenarios

@@ -250,7 +250,64 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   FM, drive), any other block the same as before. 27 presets on phrases
   without a steal: 54 renders bit-identical.
 
+## Re-strikes (2027-01-02)
+
+- **A new velocity glides in on a voice that is sounding** (`advanceNote`,
+  POLYTICKS `voice-kernel.h`): one-pole, 10 ms, landing exactly on its target;
+  a voice that starts from a full reset is born on it. It landed in one sample,
+  on the gain and on CUT VEL's depth. A mono note's place in the field (SPREAD
+  up) did the same, legato, retriggered or falling back to a held note, and
+  glides with it. Largest step at the strike, dark saw, worst of 10 instants
+  (in brackets: the tone's own):
+
+  | strike | before | after |
+  |---|---|---|
+  | poly, in the release, 127 → 30, ATTACK 5 | 0.153 (0.009) | 0.007 |
+  | poly, in the release, 30 → 127, ATTACK 5 | 0.154 (0.009) | 0.003 |
+  | the same with CUT VEL 127, 127 → 30 | 0.165 (0.014) | 0.008 |
+  | mono, legato or retrigger, 127 → 30 | 0.183 (0.009) | 0.008 |
+  | mono, legato or retrigger, 30 → 127 | 0.185 (0.008) | 0.003 |
+  | mono, one velocity, SPREAD 127, C3 → C5 | 0.245 (0.006) | 0.011 (0.011) |
+
+  With every note at one velocity the scenarios are bit-identical, the two
+  with a moving pan apart. CPU unchanged. Monolog already glided: legato on or
+  off, accent crossed or not, no velocity step above the tone's own (0.0076
+  against 0.0081 at worst), so nothing changed there.
+- **BEATNIK's tom has the kick's tail** (`CutTail`, one class for both). Step
+  the cut-off hit leaves, DECAY 127, 1 to 60 ms apart, across TUNE and the
+  three pitches: 0.19 to 0.58 → 0.001 to 0.011 (own 0.084 to 0.098). The
+  attack and everything past 3 ms are untouched; the kick, and toms never
+  struck inside their ring, are byte-identical. Level, as on the kick, goes up;
+  INIT, 16 hits, peak / RMS in dBFS:
+
+  | apart | before | after |
+  |---|---|---|
+  | 1.6 ms | −4.2 / −8.4 | +1.7 / −0.5 |
+  | 3.1 ms | −4.5 / −8.3 | −3.4 / −7.4 |
+  | 7.8 ms | −4.4 / −9.3 | −1.6 / −7.4 |
+  | 15.6 ms | −4.5 / −10.1 | −2.1 / −9.0 |
+  | 31.3 ms | −4.4 / −11.5 | −3.0 / −11.1 |
+  | 62.5 ms | −4.6 / −13.8 | −4.0 / −13.7 |
+
 ## Deferred — no owner yet (pick up opportunistically)
+
+- **Re-strikes left as they are (2027-01-02, measured)**:
+  - At ATTACK 0 a voice struck again inside its release jumps to full level
+    in one sample, at any velocity: POLYTICKS 0.054 against 0.009 in the tone
+    (10 ms into the release), 0.205 with the cutoff envelope at ATTACK 0 too;
+    monolog 0.030 against 0.008. It is what ATTACK 0 asks for; a floor of 1
+    to 3 ms on re-attacks alone would remove it, and changes how every such
+    patch re-strikes. With it, a soft note after a hard one under CUT VEL now
+    opens the filter like the hard one for its first 10 ms (step 0.164 →
+    0.202).
+  - BEATNIK snare: steps at SNAP 0, where no noise hides it (0.45 against
+    0.05, 5 ms apart; 0.09 to 0.13 at 20 to 60 ms). At SNAP 70 and 127 its own
+    noise steps as much (1.07 against 1.00 at worst). Clap: under its own
+    step at TONE 60 and 127, up to 3.6 dB over at TONE 0 (0.42 against 0.28).
+    Rim: under it, except TUNE 0 5 ms apart (0.14 against 0.11).
+  - Monolog's LFO DELAY re-arms on a retrigger, so a cutoff LFO drops to zero
+    in one sample: no step in the output (0.005 against 0.037), 15 dB more
+    energy above 5 kHz there than in the tone.
 
 - **From samples in BEATNIK (2026-12)**:
   - A sample tuned UP is not band-limited: the read is 4-point Hermite at
@@ -329,8 +386,9 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
     hit now adds to the new knock instead of vanishing. INIT, 16 hits: 7.8 ms
     apart peak +0.0 dB, 31 ms +3.9; PUNCH 127 +1.4 to +3.8; RMS −0.8 to +1.2
     from 7.8 ms up. Under 3 ms the tails pile up: 1.6 ms apart (RUDIMENT ×16
-    on 32nds at 300 BPM) peak +6.4, RMS +7.2. The tom restarts the same way
-    and was not touched (read in the code, not measured).
+    on 32nds at 300 BPM) peak +6.4, RMS +7.2. ~~The tom restarts the same way
+    and was not touched (read in the code, not measured).~~ *(Measured and
+    fixed the same day: "Re-strikes" above.)*
   - ~~The 7-tap half-band shows its limit again: a steady 907 Hz body at
     full DRIVE leaves −43.6 dB of residue, nearly all of it near
     23.5 kHz (−87.7 dB below 10 kHz).~~ *(31 taps: −47.4, and −96.7 below
@@ -384,11 +442,12 @@ pair and DRIVE, monolog DIRT, the BEATNIK kick, TAPE's SAT). Recipe and taps:
   two-stage fade would be strictly cleaner.~~ *(It was continuous only
   between notes of one velocity and one place in the field. Fixed
   2027-01-02: "Hard sync and steals" below.)*
-- **The same pitch struck again inside its release still steps** (found
+- ~~**The same pitch struck again inside its release still steps** (found
   2027-01-02, not fixed): that is a re-attack, not a steal, and the new
   velocity lands in one sample. Dark saw, velocity 127 → 30 and back: 0.11
   between two samples, against 0.0085 in the tone. A mono note at another
-  velocity takes the same path (read in the code, not measured).
+  velocity takes the same path (read in the code, not measured).~~ *(Fixed
+  2027-01-02, mono included: "Re-strikes" above.)*
 - Sub-oscillator crossfade conventions differ between engines (poly `SubOsc`
   helper vs monolog inline); the drum synth should pick one and promote it to
   `dsp/`.

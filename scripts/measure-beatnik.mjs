@@ -21,7 +21,7 @@
 //   npm run measure:beatnik                    every table
 //   npm run measure:beatnik -- --targets       the level check (exit 1 if off)
 //   npm run measure:beatnik -- --samples       the sample-voice checks (exit 1 if any fails)
-//   npm run measure:beatnik -- --retriggers    the kick struck while it rings (exit 1 if it steps)
+//   npm run measure:beatnik -- --retriggers    the kick and the tom struck while they ring (exit 1 if one steps)
 //   npm run measure:beatnik -- --wav <dir>     adds a folder of 16-bit WAVs
 //   node scripts/measure-beatnik.mjs <file>    measures another processor file
 //
@@ -413,7 +413,7 @@ const HOLD = Math.round(0.005 * SR);
 const T0 = BLOCK; // frame 0 of every take below: one idle block snaps the smoothers
 
 /** Render `seconds` from T0 on a fresh instance: every output, both channels.
- * hits: [voice, frame after T0, note offset] · posts: [frame after T0, message],
+ * hits: [voice, frame after T0, note offset, velocity] · posts: [frame after T0, message],
  * delivered ahead of the block that holds the frame, as a port would. */
 function take(params, { samples = {}, hits, posts = [], seconds }) {
   const proc = new Beatnik();
@@ -422,8 +422,8 @@ function take(params, { samples = {}, hits, posts = [], seconds }) {
   for (const [v, s] of Object.entries(samples)) post(sampleMessage(v, s));
   const total = Math.ceil((seconds * SR) / BLOCK) * BLOCK;
   const outs = Array.from({ length: 10 }, () => [new Float32Array(total), new Float32Array(total)]);
-  for (const [v, at, offset = 0] of hits) {
-    queue.push({ note: params[P[`${v}_NOTE`]] + offset, velocity: 127, frame: T0 + at });
+  for (const [v, at, offset = 0, velocity = 127] of hits) {
+    queue.push({ note: params[P[`${v}_NOTE`]] + offset, velocity, frame: T0 + at });
   }
   const due = [...posts];
   clock.frame = 0;
@@ -610,17 +610,57 @@ function checkSamples() {
   return failures === 0;
 }
 
-// ---------------------------------------------------------------- the kick, struck while it rings
+// ---------------------------------------------------------------- the kick and the tom, struck while they ring
 
 const RETRIGGER_HITS = 16;
 const RETRIGGER_MS = [1, 5, 20, 60];
 
-/** The jump on the frame of each retrigger against the largest step one hit
- * makes by itself; the new hit's attack against the same hit from silence; the
- * fade gone after 3 ms; and a second hit past the end of the first untouched. */
-function checkRetriggers() {
-  console.log(`\n== kick struck while it rings: ${RETRIGGER_HITS} hits, DECAY 127, velocity 127 ==`);
+function retriggerHeader(voice) {
+  console.log(`\n== ${voice} struck while it rings: ${RETRIGGER_HITS} hits, DECAY 127, velocity 127 ==`);
   console.log("".padEnd(28) + "step at hit".padStart(12) + "own step".padStart(10) + "after fade".padStart(12) + "peak dBFS".padStart(11) + "rms dBFS".padStart(10));
+}
+
+/** One case: `step` at the worst retrigger against the hit's `own` largest,
+ * what is `left` of the old hit once its fade is over, the level of `during`. */
+function retriggerRow(name, step, own, left, during) {
+  const rms = Math.sqrt(during.reduce((sum, y) => sum + y * y, 0) / during.length);
+  const ok = step <= own && left === 0;
+  console.log(
+    `${ok ? "ok  " : "FAIL"} ${name.padEnd(23)}` +
+    step.toFixed(5).padStart(12) + own.toFixed(5).padStart(10) + left.toExponential(1).padStart(12) +
+    cell(toDb(maxAbs(during)), 11, 2) + cell(toDb(rms), 10, 2)
+  );
+  return ok;
+}
+
+/** The separate out carries the same fade, and two hits on one frame are one. */
+function retriggerRoutes(voice, decay) {
+  const hits = [0, 480, 960, 1008];
+  const play = (at, route = 0) =>
+    take(paramsOf({ [`${voice}_DECAY`]: decay, [`${voice}_ROUTE`]: route }), { hits: at.map((t) => [voice, t]), seconds: 0.2 });
+  const main = play(hits)[0][0];
+  const out = play(hits, 1)[VOICES.indexOf(voice) + 1][0];
+  const twice = play([0, 0, 480, 480, 960, 1008])[0][0];
+  let failures = 0;
+  for (const [name, x] of [["separate out against the main output", out], ["two hits on one frame against one", twice]]) {
+    const diff = maxDiff(x, main, 0, main.length);
+    if (diff !== 0) failures++;
+    console.log(`${diff === 0 ? "ok  " : "FAIL"} ${name.padEnd(46)} largest difference ${diff}`);
+  }
+  return failures;
+}
+
+function checkRetriggers() {
+  const failures = kickRetriggers() + tomRetriggers();
+  console.log(failures ? `${failures} retrigger check(s) failed` : "all retrigger checks hold");
+  return failures === 0;
+}
+
+/** The jump on the frame of each retrigger against the largest step one hit
+ * makes by itself, and the fade gone after 3 ms: from there the last hit is
+ * the same hit from silence. */
+function kickRetriggers() {
+  retriggerHeader("kick");
   let failures = 0;
   const kick = (params, hits, seconds) => take(params, { hits: hits.map((at) => ["KICK", at]), seconds });
   for (const punch of [0, INIT.KICK_PUNCH, 127]) {
@@ -639,30 +679,54 @@ function checkRetriggers() {
         let left = 0;
         for (let i = FADE; i < FADE + 2000; i++) left = Math.max(left, Math.abs(x[last + i] - one[i]));
         const during = x.subarray(0, RETRIGGER_HITS * gap);
-        const rms = Math.sqrt(during.reduce((sum, y) => sum + y * y, 0) / during.length);
-        const ok = step <= own && left === 0;
-        if (!ok) failures++;
-        console.log(
-          `${ok ? "ok  " : "FAIL"} ${`PUNCH ${punch} DRIVE ${drive}, ${ms} ms`.padEnd(23)}` +
-          step.toFixed(5).padStart(12) + own.toFixed(5).padStart(10) + left.toExponential(1).padStart(12) +
-          cell(toDb(maxAbs(during)), 11, 2) + cell(toDb(rms), 10, 2)
-        );
+        if (!retriggerRow(`PUNCH ${punch} DRIVE ${drive}, ${ms} ms`, step, own, left, during)) failures++;
       }
     }
   }
-  // The separate out carries the same fade, and two hits on one frame are one.
-  const params = paramsOf({ KICK_DECAY: 127 });
-  const hits = [0, 480, 960, 1008];
-  const main = kick(params, hits, 0.2)[0][0];
-  const out = kick(paramsOf({ KICK_DECAY: 127, KICK_ROUTE: 1 }), hits, 0.2)[VOICES.indexOf("KICK") + 1][0];
-  const twice = kick(params, [0, 0, 480, 480, 960, 1008], 0.2)[0][0];
-  for (const [name, x] of [["separate out against the main output", out], ["two hits on one frame against one", twice]]) {
-    const diff = maxDiff(x, main, 0, main.length);
-    if (diff !== 0) failures++;
-    console.log(`${diff === 0 ? "ok  " : "FAIL"} ${name.padEnd(46)} largest difference ${diff}`);
+  return failures + retriggerRoutes("KICK", 127);
+}
+
+// Note offsets: the base pitch over and over, then the three pitches in turn.
+const TOM_LINES = { base: [0], fill: [2, 0, -2] };
+const SOFT = 1; // velocity of the soft run; 0 is a note-off
+const SOFT_GAIN = (SOFT / 127) ** 0.6; // what it plays at, ACCENT 127
+
+/** As for the kick, but the tom's skin noise never restarts: a hit opens on a
+ * different sample each time, from silence too, and that step is its own. So
+ * each hit is also rendered after SOFT ones. The output is linear in the gain
+ * of the hits before, which gives the hit alone: the step at the hit is what
+ * is left without it, and a fade that is over leaves the two runs equal. */
+function tomRetriggers() {
+  retriggerHeader("tom");
+  let failures = 0;
+  for (const tune of [0, INIT.TOM_TUNE, 127]) {
+    for (const [line, offsets] of Object.entries(TOM_LINES)) {
+      const params = paramsOf({ TOM_TUNE: tune, TOM_DECAY: 127, ACCENT: 127 });
+      const own = Math.min(...offsets.map((offset) => {
+        const one = take(params, { hits: [["TOM", 0, offset]], seconds: 0.3 })[0][0];
+        return maxStep(one, 1, one.length);
+      }));
+      for (const ms of RETRIGGER_MS) {
+        const gap = Math.round((ms * SR) / 1000);
+        const at = Array.from({ length: RETRIGGER_HITS }, (_, k) => k * gap);
+        const play = (before, count, tail) => take(params, {
+          hits: at.slice(0, count).map((t, k) => ["TOM", t, offsets[k % offsets.length], k === count - 1 ? 127 : before]),
+          seconds: (at[count - 1] + tail) / SR,
+        })[0][0];
+        const x = play(127, RETRIGGER_HITS, gap + FADE + 2000);
+        let step = 0;
+        for (let k = 1; k < RETRIGGER_HITS; k++) {
+          const soft = play(SOFT, k + 1, 1);
+          const [before, now] = [at[k] - 1, at[k]].map((i) => (x[i] - soft[i]) / (1 - SOFT_GAIN));
+          step = Math.max(step, Math.abs(now - before));
+        }
+        const last = at.at(-1);
+        const left = maxDiff(x, play(SOFT, RETRIGGER_HITS, gap + FADE + 2000), last + FADE, last + FADE + 2000);
+        if (!retriggerRow(`TUNE ${tune} ${line}, ${ms} ms`, step, own, left, x.subarray(0, RETRIGGER_HITS * gap))) failures++;
+      }
+    }
   }
-  console.log(failures ? `${failures} retrigger check(s) failed` : "all retrigger checks hold");
-  return failures === 0;
+  return failures + retriggerRoutes("TOM", 127);
 }
 
 // 16-bit PCM WAV → mono Float32Array, or null when it is anything else.

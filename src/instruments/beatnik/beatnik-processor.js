@@ -196,7 +196,6 @@ const KICK_HOLD_MAX = 0.03; // seconds at full level before the decay, at most
 const KICK_HOLD_SHARE = 0.15; // ...and never more than this share of the T60
 const KICK_BODY_GAIN = 1.8; // tanh pre-gain at DRIVE 0
 const KICK_DRIVE_OCT = 3; // octaves of pre-gain DRIVE adds at full throw (x8)
-const KICK_TAIL = Math.round(0.003 * sampleRate); // frames a cut-off hit takes to fade
 const KICK_CLICK_K = decayK(0.008); // click T60 8 ms
 const KICK_CLICK_SEED = 0xd1ce5eed; // the burst every hit replays
 const KICK_CLICK_LP_HZ = 5000; // one-pole lowpass on the burst
@@ -332,6 +331,35 @@ const flush = (v) => (v > -1e-15 && v < 1e-15 ? 0 : v);
 // Dead-voice floor: −80 dB. Exponential tails then deactivate instead of
 // rendering forever in subnormal territory (JS has no FTZ either).
 const ENV_FLOOR = 1e-4;
+
+// The kick and the tom restart their sine on the spot. Struck while it rings,
+// the new hit starts at once, its attack untouched; what was sounding is held
+// where it stood and ramps to zero under it, in place of stepping there. A
+// straight line has the smallest step any 3 ms fade can have, and a hit inside
+// a fade carries the whole sum on, so nothing is ever cut. (A second body
+// ringing out costs a render and cuts again on the third hit.)
+const CUT_TAIL = Math.round(0.003 * sampleRate); // frames a cut-off hit takes to fade
+class CutTail {
+  constructor() {
+    this._out = 0; // the voice's last sample, ahead of LEVEL
+    this._from = 0; // where the hit before this one was cut off
+    this._left = 0; // frames its fade still has to run
+  }
+
+  // A new hit, on a voice that is `ringing` or silent.
+  strike(ringing) {
+    if (!ringing) this._out = 0;
+    this._from = this._out;
+    this._left = this._out === 0 ? 0 : CUT_TAIL;
+  }
+
+  // One frame of the voice, with what is left of the hit it cut off.
+  over(hit) {
+    if (this._left > 0) hit += (this._from * this._left--) / (CUT_TAIL + 1);
+    this._out = hit;
+    return hit;
+  }
+}
 
 // One metallic bank: polyBLEP squares summed through parallel bandpasses, then
 // one highpass. `strike()` restarts it from its start phases with silent
@@ -660,9 +688,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._kGain = 0;
     this._kNoise = makeNoise(KICK_CLICK_SEED);
     this._kDecim = new HalfBandDecimator();
-    this._kOut = 0; // the voice's last sample, ahead of LEVEL
-    this._kTail = 0; // where the hit before this one was cut off
-    this._kTailLeft = 0; // frames its fade still has to run
+    this._kCut = new CutTail();
 
     // SNARE — two bending sines + full-band noise, SNAP balances them.
     this._sActive = false;
@@ -731,6 +757,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
     this._tF0 = 120;
     this._tAmpK = 0;
     this._tGain = 0;
+    this._tCut = new CutTail();
     this._tNz = 0;
     this._tNoise = makeNoise(0x70a070a1);
 
@@ -1069,6 +1096,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   }
 
   _triggerTom(p, gain, semis) {
+    this._tCut.strike(this._tActive);
     this._tF0 = expMap(p[TOM_TUNE], 70, 240) * Math.pow(2, semis / 12);
     this._tAmpK = decayK(expMap(p[TOM_DECAY], 0.08, 0.9));
     this._tPhase = 0; // sine restarts at a zero crossing
@@ -1080,15 +1108,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
   }
 
   _triggerKick(p, gain) {
-    // Struck while it rings, the kick restarts at once; what was sounding is
-    // held where it stood and ramps to zero under the new hit, in place of
-    // stepping there. A straight line has the smallest step any 3 ms fade can
-    // have, and a hit inside a fade carries the whole sum on, so nothing is
-    // ever cut. (A second body ringing out costs a render and cuts again on
-    // the third hit.)
-    if (!this._kActive) this._kOut = 0;
-    this._kTail = this._kOut;
-    this._kTailLeft = this._kOut === 0 ? 0 : KICK_TAIL;
+    this._kCut.strike(this._kActive);
     this._kF0 = expMap(p[KICK_TUNE], 35, 90);
     const punch = p[KICK_PUNCH] / 127;
     this._kKnock = punch * KICK_KNOCK_ST;
@@ -1211,9 +1231,7 @@ class BeatnikProcessor extends AudioWorkletProcessor {
           this._kClick = flush(this._kClick * KICK_CLICK_K);
           this._kClickLp += KICK_CLICK_ALPHA * (this._kNoise() - this._kClickLp);
         }
-        let hit = (body + this._kClick * this._kClickLp) * this._kEnv * this._kGain;
-        if (this._kTailLeft > 0) hit += (this._kTail * this._kTailLeft--) / (KICK_TAIL + 1);
-        this._kOut = hit;
+        const hit = this._kCut.over((body + this._kClick * this._kClickLp) * this._kEnv * this._kGain);
         sum += this._mix(0, hit * this._lvlKick, outputs, i);
         if (this._kEnv < ENV_FLOOR) this._kActive = false;
       }
@@ -1290,7 +1308,8 @@ class BeatnikProcessor extends AudioWorkletProcessor {
         if (this._tPhase >= 1) this._tPhase -= 1;
         const body = Math.tanh(1.2 * Math.sin(TWO_PI * this._tPhase));
         this._tNz += TOM_NOISE_ALPHA * (this._tNoise() - this._tNz); // skin noise, lowpassed
-        sum += this._mix(5, (body + 0.5 * this._tNz * this._tNEnv) * this._tEnv * this._tGain * this._lvlTom, outputs, i);
+        const hit = this._tCut.over((body + 0.5 * this._tNz * this._tNEnv) * this._tEnv * this._tGain);
+        sum += this._mix(5, hit * this._lvlTom, outputs, i);
         if (this._tEnv < ENV_FLOOR) this._tActive = false;
       }
 

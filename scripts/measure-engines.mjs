@@ -226,6 +226,21 @@ const MONO_PHRASE = {
   ]),
 };
 
+// One pitch struck again and again inside its release, at these velocities.
+const restrike = (note, velocities) => ({
+  seconds: velocities.length * 0.33 + 0.4,
+  events: velocities.flatMap((velocity, i) => [on(i * 0.33, note, velocity), off(i * 0.33 + 0.3, note)]),
+});
+// A line on one sounding voice, loud and soft, low and high: three notes over a
+// held one, a fall back to it, then one struck inside the release.
+const VELOCITY_LINE = {
+  seconds: 2.2,
+  events: [
+    on(0, 36, 127), on(0.3, 60, 30), off(0.6, 60), on(0.7, 55, 127), off(1.0, 55), on(1.1, 72, 60), off(1.4, 72),
+    off(1.5, 36), on(1.52, 48, 127), off(1.8, 48),
+  ],
+};
+
 // One pitch struck again while it is held. `heard` says which note sounds in a
 // window (seconds, null = silence); a render that disagrees fails, whatever its
 // hash. The LEGACY stream is what SEQUELS sent for a tie until 2026-12-31: with
@@ -278,6 +293,11 @@ async function polyticks() {
   const chord16 = Array.from({ length: 16 }, (_, i) => on(0, 36 + 3 * i));
   const held16 = Array.from({ length: 16 }, (_, i) => on(0, 36 + 2 * i, 127));
   const stack = v({ voices: 7, detune: 52, spread: 100 });
+  // 20 ms attacks: the envelopes restart without a step of their own.
+  const swelling = (values = {}) => plain({
+    envelope: v({ attack: 5, decay: 0, sustain: 127, release: 20 }), filter: filter(45, 0),
+    cutoffMod: v({ attack: 5, decay: 40, amount: 40, velocity: 127 }), ...values,
+  });
 
   return {
     create: (context) => new SynthController(context),
@@ -332,6 +352,15 @@ async function polyticks() {
         name: "steal: 20 notes in one block", seconds: 1, state: plain({ filter: filter(70, 0) }),
         events: [...held16, ...Array.from({ length: 20 }, (_, i) => on(0.5, 70 + i, 90))],
       },
+
+      // A new velocity, or in mono a new place in the field, on a voice that is
+      // sounding: it glides in. At one velocity there is nothing to glide.
+      { name: "re-strike in release, velocity 127 30 127", state: swelling(), ...restrike(48, [127, 30, 127]) },
+      { name: "re-strike in release, one velocity", state: swelling(), ...restrike(48, [100, 100, 100]) },
+      ...[["legato", 0], ["retrigger", 1]].map(([name, retrigger]) => ({
+        name: `mono ${name}, velocity and place move`, state: swelling({ space: v({ spread: 127 }) }), voices: 1, ...VELOCITY_LINE,
+        setup: (c) => c.setVoiceMode(VoiceMode.MONO).setRetrigger(retrigger),
+      })),
 
       // Paths no preset and no tone above reaches.
       {
@@ -416,6 +445,14 @@ async function monolog() {
         name: "synced LFO on pitch", ...MONO_PHRASE,
         state: plain({ lfo: v({ mode: Osc.SQUARE, amount: 60, destination: MonologLfoDestination.PITCH, sync: 127, div: 5 }) }),
       },
+
+      ...[["off", 0], ["on", 127]].map(([name, legato]) => ({
+        name: `legato ${name}, velocity moves, accent`, ...VELOCITY_LINE,
+        state: plain({
+          filter: v({ cutoff: 45, resonance: 0, drive: 0 }), filterEnv: v({ attack: 5, decay: 40, amount: 40, velocity: 60 }),
+          performance: v({ glide: 0, legato, accent: 127 }),
+        }),
+      })),
 
       ...repeats("legato off", { state: plain({ performance: v({ glide: 0, legato: 0 }) }) }),
       ...repeats("legato on", { state: plain({ performance: v({ glide: 0, legato: 127 }) }) }),

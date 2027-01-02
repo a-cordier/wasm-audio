@@ -168,6 +168,7 @@ namespace Voice {
 			sampleRate(sampleRate),
 			renderFrames(renderFrames) {
 			unisonAlpha = 1.f - std::exp(-1.f / (0.005f * sampleRate));
+			noteAlpha = 1.f - std::exp(-1.f / (0.010f * sampleRate));
 			extras.reserve(PolyticksConstants::unisonMaxVoices - 1);
 			for (int i = 1; i < PolyticksConstants::unisonMaxVoices; ++i) {
 				extras.emplace_back(sampleRate);
@@ -223,7 +224,7 @@ namespace Voice {
 		}
 
 		void setVelocity(float velocityValue) {
-			velocity = zeroOneRange.map(velocityValue, midiRange);
+			velocityTarget = zeroOneRange.map(velocityValue, midiRange);
 		}
 
 		void setParameters(uintptr_t blockPtr) {
@@ -231,7 +232,7 @@ namespace Voice {
 
 			// Perceptual velocity curve: linear velocity-to-gain leaves the
 			// bottom half of the keybed nearly inaudible.
-			velocity = std::pow(zeroOneRange.map(block->velocity, midiRange), 0.6f);
+			velocityTarget = std::pow(zeroOneRange.map(block->velocity, midiRange), 0.6f);
 
 			osc1.setMode(static_cast<Oscillator::Mode>(block->osc1Mode));
 			subOsc.setOsc1Mode(static_cast<Oscillator::Mode>(block->osc1Mode));
@@ -297,7 +298,12 @@ namespace Voice {
 			float width = zeroOneRange.map(block->stereoWidth, midiRange);
 			osc1Pan = computePanGains(-width);
 			osc2Pan = computePanGains(width);
-			voicePan = computePanGains(std::max(-1.f, std::min(1.f, block->pan)));
+			voicePanTarget = computePanGains(std::max(-1.f, std::min(1.f, block->pan)));
+			if (noteSnap) {
+				velocity = velocityTarget;
+				voicePan = voicePanTarget;
+				noteSnap = false;
+			}
 
 			// Squared taper on the detune: most of the throw sits in the
 			// 0-15 cent band where a stack thickens without going sour.
@@ -455,7 +461,8 @@ namespace Voice {
 		// mono retrigger): the envelopes restart from their
 		// CURRENT level and every phase-carrying state (oscillators, filter,
 		// DC blockers) is left untouched, so the waveform stays continuous
-		// instead of clicking to zero. A full reset() is for silent voices.
+		// instead of clicking to zero. The new note's velocity and place in the
+		// field glide in (advanceNote). A full reset() is for silent voices.
 		void retrigger() {
 			amplitudeEnvelope.enterAttackStage();
 			cutoffEnvelope.enterAttackStage();
@@ -487,6 +494,7 @@ namespace Voice {
 				extras[i].osc2.reset(fan + drift * extras[i].osc2.randomPhase());
 			}
 			unisonSnap = true;
+			noteSnap = true;
 			subOsc.reset(drift);
 			noise.reset();
 			filter.reset();
@@ -526,6 +534,7 @@ namespace Voice {
 
 		void assignParameters(unsigned int sampleCursor) {
 			sampleParameters.fetchValues(sampleCursor);
+			advanceNote();
 			applyModulations();
 			osc1.setSemiShift(sampleParameters.osc1SemiShift);
 			subOsc.setOsc1SemiShift(sampleParameters.osc1SemiShift);
@@ -832,24 +841,33 @@ namespace Voice {
 				return;
 			}
 			if (!unisonMoving) return;
-			bool moving = glideGain(mainGain, mainTarget);
+			bool moving = glideGain(mainGain, mainTarget, unisonAlpha);
 			for (auto &copy : extras) {
-				moving = glideGain(copy.gain, copy.target) || moving;
+				moving = glideGain(copy.gain, copy.target, unisonAlpha) || moving;
 			}
 			unisonMoving = moving;
 		}
 
-		bool glideGain(PanGains &gain, const PanGains &target) const {
-			bool left = glideGain(gain.left, target.left);
-			bool right = glideGain(gain.right, target.right);
+		// Per sample: what a note brings to a voice that is already sounding
+		// (a pitch struck again in its release, any mono note) glides in over
+		// ~10 ms. In one sample it stepped by up to 0.24. A voice that starts
+		// from a full reset is born on both, so its attack stays percussive.
+		void advanceNote() {
+			glideGain(velocity, velocityTarget, noteAlpha);
+			glideGain(voicePan, voicePanTarget, noteAlpha);
+		}
+
+		bool glideGain(PanGains &gain, const PanGains &target, float alpha) const {
+			bool left = glideGain(gain.left, target.left, alpha);
+			bool right = glideGain(gain.right, target.right, alpha);
 			return left || right;
 		}
 
 		// Lands exactly on the target (a one-pole alone never does), so a
 		// settled gain of 1 or 0 is bit-exact.
-		bool glideGain(float &gain, float target) const {
+		bool glideGain(float &gain, float target, float alpha) const {
 			if (gain == target) return false;
-			gain += unisonAlpha * (target - gain);
+			gain += alpha * (target - gain);
 			if (std::fabs(target - gain) < 1e-5f) {
 				gain = target;
 				return false;
@@ -1038,11 +1056,18 @@ namespace Voice {
 		float subLevel = PolyticksConstants::subOscPresence;
 		PanGains osc1Pan;
 		PanGains osc2Pan;
+
+		// The note's velocity and place in the field: where they are now and
+		// where the note wants them (advanceNote).
+		float noteAlpha;
+		bool noteSnap = true;
+		float velocity = 1.f;
+		float velocityTarget = 1.f;
 		PanGains voicePan;
+		PanGains voicePanTarget;
 
 		float sampleRate;
 		unsigned renderFrames;
-		float velocity = 1.f;
 	};
 
 } // namespace Voice
